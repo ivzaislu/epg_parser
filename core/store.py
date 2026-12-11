@@ -103,8 +103,8 @@ class Store:
         with self.db() as c:
             c.execute('DELETE FROM programmes WHERE start<?',((datetime.now(timezone.utc)-timedelta(days=2)).isoformat(),))
             c.execute('DELETE FROM schedule_updates WHERE NOT EXISTS (SELECT 1 FROM programmes p WHERE p.channel=schedule_updates.channel AND p.day=schedule_updates.day)')
-    def xml(self,enabled,picon_url=None,remote_channel_icons=True):
-        channels,rows=self.snapshot(); allowed={c[0] for c in channels if c[1] in enabled}
+    def xml(self,enabled,picon_url=None,remote_channel_icons=True,channel_filter=None):
+        channels,rows=self.snapshot(); allowed={c[0] for c in channels if c[1] in enabled and (channel_filter is None or channel_filter(c[0],c[1]))}
         root=ET.Element('tv',{'generator-info-name':'Modular EPG'})
         for cid,source,name,logo in channels:
             if cid in allowed:

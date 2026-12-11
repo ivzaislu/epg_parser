@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from webui import render_home
 from core.store import Store
+from core.export_selection import current_selection, validate_selection, included
 from core.quality import Quality
 from core.progress import Progress, collection_scope
 from core.diagnostics import new_result, mark as mark_day, finish as finish_diagnostic
@@ -375,9 +376,16 @@ def enabled(): return {k for k,v in settings()['sources'].items() if k in REGIST
 def export_base(request):
     return settings().get('export_base_url','') or str(request.base_url).rstrip('/')
 
+def export_context():
+    cfg=settings()
+    active={k for k,v in cfg['sources'].items() if k in REGISTRY and v.get('enabled')}
+    return cfg,active,current_selection(cfg,REGISTRY)
+
 def export_xml(request):
-    base=export_base(request)
-    return store.xml(enabled(),lambda cid: export_picon(base,cid),remote_channel_icons=False)
+    cfg,active,selection=export_context()
+    base=cfg.get('export_base_url','') or str(request.base_url).rstrip('/')
+    return store.xml(set(REGISTRY),lambda cid: export_picon(base,cid),remote_channel_icons=False,
+                     channel_filter=lambda cid,source: included(cid,source,active,selection))
 
 @app.get('/epg.xml')
 def xml(request: Request):
@@ -414,13 +422,53 @@ def validate_export_base(value):
 
 @app.get('/api/export')
 def export_info(request: Request):
-    configured=settings().get('export_base_url','')
-    base=export_base(request)
-    rows=channels()
-    local=sum(bool(r['picon']) for r in rows)
+    cfg,active,selection=export_context()
+    configured=cfg.get('export_base_url','')
+    base=configured or str(request.base_url).rstrip('/')
+    with store.db() as db:
+        rows=[cid for cid,source in db.execute('SELECT id,source FROM channels')
+              if source in REGISTRY and included(cid,source,active,selection)]
+    local=sum(bool(picons.get(cid)[0]) for cid in rows)
     return {'base_url':configured,'effective_base_url':base,
             'xml_url':base+'/epg.xml','gzip_url':base+'/epg.xml.gz',
             'channels':len(rows),'local_icons':local,'missing_icons':len(rows)-local}
+
+@app.get('/api/export/selection')
+def export_selection():
+    cfg,active,selection=export_context()
+    sources={name:{'id':name,'title':meta['title'],'collection_enabled':name in active,
+                   'total':0,'included':0} for name,(_,meta) in REGISTRY.items()}
+    with store.db() as db:
+        rows=db.execute('SELECT id,source,name,name_verified FROM channels ORDER BY name COLLATE NOCASE,id').fetchall()
+    result=[]
+    for cid,source,name,verified in rows:
+        if source not in sources: continue
+        selected=included(cid,source,active,selection)
+        sources[source]['total']+=1
+        sources[source]['included']+=int(selected)
+        result.append({'id':cid,'source':source,'name':name,'name_verified':bool(verified),
+                       'included':selected,'picon':picons.url(cid)})
+    return {'selection':selection,'sources':list(sources.values()),'channels':result,
+            'total':len(result),'included':sum(r['included'] for r in result)}
+
+@app.put('/api/export/selection')
+async def configure_export_selection(request: Request):
+    if request.headers.get('content-type','').split(';')[0]!='application/json':
+        raise HTTPException(415,'JSON required')
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>1024*1024: raise HTTPException(413,'Selection too large')
+        raw.extend(chunk)
+    try:
+        data=json.loads(raw)
+        if not isinstance(data,dict) or set(data)!={'selection'}: raise ValueError('Invalid selection request')
+        selection=validate_selection(data['selection'],REGISTRY)
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+    with config_lock:
+        cfg=json.loads(CONFIG.read_text()); cfg['export_selection']=selection
+        tmp=CONFIG.with_suffix('.tmp')
+        tmp.write_text(json.dumps(cfg,ensure_ascii=False,indent=2)); tmp.replace(CONFIG)
+    return export_selection()
 
 @app.put('/api/export')
 async def configure_export(request: Request):

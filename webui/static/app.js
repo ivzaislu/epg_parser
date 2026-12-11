@@ -5,6 +5,7 @@ const size=n=>n>=1024**3?(n/1024**3).toFixed(1)+' ГиБ':(n/1024**2).toFixed(1)
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 const titles={overview:'Обзор',sources:'Источники',channels:'Телеканалы',picons:'Пиконы',guide:'Телепрограмма',queue:'Очередь сбора',logs:'Журнал',export:'Экспорт',settings:'Настройки',system:'Система'};
 let currentPage='overview', channelData=[], sourceData=[], status={}, guideRequest=0, refreshing=false;
+let exportSelectionData=null,exportDraft={},exportDirty=false,exportSelectionBusy=false;
 function feedback(text){$('feedback').textContent=text;$('feedback').hidden=!text}
 async function api(url,opts){const r=await fetch(url,opts);if(!r.ok){let msg='HTTP '+r.status;try{msg=(await r.json()).detail||msg}catch{}throw Error(msg)}return r}
 async function json(url){return (await api(url)).json()}
@@ -66,7 +67,7 @@ async function comparePicon(c){const seq=++previewSeq;try{const r=await api('/ap
 $('comparison-close').onclick=()=>{previewSeq++;$('picon-comparison').hidden=true;if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=''}};
 
 function renderExport(d){$('export-base').value=d.base_url;$('xml-url').value=d.xml_url;$('gz-url').value=d.gzip_url;$('export-icons').textContent='Каналов: '+fmt(d.channels)+' · локальных пиконов: '+fmt(d.local_icons)+' · без пикона: '+fmt(d.missing_icons);const host=new URL(d.effective_base_url).hostname;$('export-warning').textContent=['localhost','127.0.0.1','[::1]','0.0.0.0'].includes(host)?'Адрес локальный: на другом устройстве пиконы и XMLTV могут быть недоступны.':''}
-async function loadExport(){renderExport(await json('/api/export'))}
+async function loadExport(){renderExport(await json('/api/export'));if(!exportDirty)await loadExportSelection()}
 $('export-save').onclick=async()=>{try{const r=await api('/api/export',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_url:$('export-base').value})});renderExport(await r.json());feedback('Адрес экспорта сохранён')}catch(e){feedback(e.message)}};
 $('export-refresh').onclick=()=>loadExport().catch(e=>feedback(e.message));
 
@@ -94,3 +95,47 @@ $('background-upload').onclick=async()=>{try{const file=$('background-file').fil
 $('diagnostic-retry').onclick=async()=>{try{if(!diagnosticData||diagnosticData.source!=='yandex')return;const q=$('diagnostic-search').value.toLowerCase(),f=$('diagnostic-filter').value;const ids=diagnosticData.channels.filter(r=>r.retry_ready&&!['complete','cached'].includes(r.status)&&(r.name+' '+r.id).toLowerCase().includes(q)&&(!f||f==='problem'||r.status===f)).slice(0,50).map(r=>r.id);if(!ids.length)throw Error('Нет готовых проблемных каналов');const r=await api('/api/channel-retry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});const d=await r.json();feedback('Повторный сбор: '+d.selected+' каналов');await refresh()}catch(e){feedback(e.message)}};
 
 $('picon-source').onchange=()=>loadPicons().catch(e=>feedback(e.message));
+
+function exportPolicy(source){return exportDraft[source]||{mode:'follow',channels:{}}}
+function exportSelected(row){const p=exportPolicy(row.source);if(Object.hasOwn(p.channels,row.id))return p.channels[row.id];return p.mode==='all'||(p.mode==='follow'&&!!exportSelectionData.sources.find(s=>s.id===row.source)?.collection_enabled)}
+function exportVisible(){if(!exportSelectionData)return [];const src=$('export-source-filter').value,q=$('export-search').value.toLowerCase(),f=$('export-inclusion-filter').value;return exportSelectionData.channels.filter(r=>(!src||r.source===src)&&(r.name+' '+r.id).toLowerCase().includes(q)&&(!f||(f==='included')===exportSelected(r)))}
+function setExportChannel(row,value){const p=exportPolicy(row.source);exportDraft[row.source]=p;if(p.mode!=='follow'&&value===(p.mode==='all'))delete p.channels[row.id];else p.channels[row.id]=value}
+function markExportDirty(){exportDirty=true;renderExportSelection()}
+function renderExportSelection(){
+    if(!exportSelectionData)return;
+    const modeList=$('export-source-modes'),counts={};modeList.replaceChildren();
+    for(const r of exportSelectionData.channels){counts[r.source]=(counts[r.source]||0)+Number(exportSelected(r))}
+    for(const s of exportSelectionData.sources){
+        const line=el('div',undefined,'export-mode-row'),info=el('div');info.append(el('strong',s.title),el('div',fmt(counts[s.id]||0)+' / '+fmt(s.total)+' в EPG · сбор '+(s.collection_enabled?'включён':'выключен'),'muted'));line.append(info);
+        const controls=el('div',undefined,'export-mode-buttons');
+        for(const [mode,label] of [['follow','Как сбор'],['all','Все'],['none','Ни одного']]){
+            const b=el('button',label,'secondary');b.type='button';b.disabled=exportSelectionBusy;b.setAttribute('aria-pressed',String(exportPolicy(s.id).mode===mode));
+            b.onclick=()=>{exportDraft[s.id]={mode,channels:{}};markExportDirty()};controls.append(b)
+        }
+        line.append(controls);modeList.append(line)
+    }
+    const rows=exportVisible(),body=$('export-channel-rows');body.replaceChildren();
+    for(const r of rows){
+        const tr=el('tr'),cell=el('td'),check=el('input');check.type='checkbox';check.checked=exportSelected(r);check.disabled=exportSelectionBusy;check.setAttribute('aria-label','Включить '+r.name+' ('+r.id+')');check.onchange=()=>{setExportChannel(r,check.checked);markExportDirty()};cell.append(check);
+        const pic=el('td');if(r.picon){const img=el('img');img.src=r.picon;img.alt='';img.loading='lazy';img.className='export-picon';pic.append(img)}else pic.textContent='—';
+        const name=el('td');name.append(el('div',r.name+(r.name_verified?'':' · не подтверждено')),el('small',r.id,'muted'));tr.append(cell,pic,name,el('td',r.source));body.append(tr)
+    }
+    if(!rows.length){const tr=el('tr'),td=el('td','Нет каналов по выбранному фильтру','muted');td.colSpan=4;tr.append(td);body.append(tr)}
+    const selected=exportSelectionData.channels.filter(exportSelected).length;
+    $('export-selection-count').textContent='В EPG: '+fmt(selected)+' из '+fmt(exportSelectionData.total)+' · показано '+fmt(rows.length)+(exportDirty?' · есть несохранённые изменения':'');
+    $('export-selection-save').disabled=!exportDirty||exportSelectionBusy;
+    $('export-selection-discard').disabled=!exportDirty||exportSelectionBusy;
+    $('export-selection-reload').disabled=exportSelectionBusy;
+    $('export-select-visible').disabled=!rows.length||exportSelectionBusy;$('export-deselect-visible').disabled=!rows.length||exportSelectionBusy;
+}
+async function loadExportSelection(force=false){
+    if(exportSelectionBusy||(!force&&exportDirty))return;
+    exportSelectionBusy=true;
+    try{const d=await json('/api/export/selection');exportSelectionData=d;exportDraft=JSON.parse(JSON.stringify(d.selection));exportDirty=false;options($('export-source-filter'),d.sources.map(s=>[s.id,s.title]),true);$('export-selection-message').textContent='Сохранённый состав применяется к обоим форматам XMLTV.'}
+    finally{exportSelectionBusy=false;renderExportSelection()}
+}
+$('export-source-filter').onchange=renderExportSelection;$('export-search').oninput=renderExportSelection;$('export-inclusion-filter').onchange=renderExportSelection;
+for(const [id,value] of [['export-select-visible',true],['export-deselect-visible',false]])$(id).onclick=()=>{for(const r of exportVisible())setExportChannel(r,value);markExportDirty()};
+$('export-selection-discard').onclick=()=>{if(exportSelectionData){exportDraft=JSON.parse(JSON.stringify(exportSelectionData.selection));exportDirty=false;renderExportSelection()}};
+$('export-selection-reload').onclick=()=>{if(!exportDirty||confirm('Отменить несохранённые изменения и обновить список?'))loadExportSelection(true).catch(e=>feedback(e.message))};
+$('export-selection-save').onclick=async()=>{if(exportSelectionBusy||!exportDirty)return;exportSelectionBusy=true;renderExportSelection();try{const d=await (await api('/api/export/selection',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({selection:exportDraft})})).json();exportSelectionData=d;exportDraft=JSON.parse(JSON.stringify(d.selection));exportDirty=false;options($('export-source-filter'),d.sources.map(s=>[s.id,s.title]),true);$('export-selection-message').textContent='Состав сохранён. XMLTV и XMLTV.GZ обновлены.';renderExport(await json('/api/export'));feedback('Состав EPG сохранён')}catch(e){feedback(e.message)}finally{exportSelectionBusy=false;renderExportSelection()}};
