@@ -15,12 +15,18 @@ AGENT = 'ModularEPG/' + (Path(__file__).resolve().parents[1] / 'VERSION').read_t
 CHANNEL = re.compile(r'^/\d+/channel/([^/]+)-(\d+)/?$')
 CLOCK = re.compile(r'(?:[01]\d|2[0-3]):[0-5]\d')
 
-def discover(html, base=HOST):
+class CatalogueNotRecognized(ValueError):
+    """The response was accessible but the channel list was not recognized."""
+
+
+def discover(html, base=HOST, region=None):
     out = {}
     for a in BeautifulSoup(html, 'html.parser').find_all('a', href=True):
         url = urlsplit(urljoin(base, a['href']))
         m = CHANNEL.fullmatch(url.path)
         if url.scheme != 'https' or url.netloc != 'tv.yandex.ru' or not m:
+            continue
+        if region is not None and url.path.split('/')[1] != str(region):
             continue
         label = a.get('aria-label') or a.get('title') or a.get_text(' ', strip=True)
         if not label or len(label) > 100 or CLOCK.search(label):
@@ -96,8 +102,8 @@ class Source:
             raise StopSource('Possible CAPTCHA; stopping')
         return r.text
     def channels(self):
-        items=discover(self._get(f'{HOST}/{self.region}'))
-        if not items: raise StopSource('Catalogue not recognized; full channel discovery unverified')
+        items=discover(self._get(f'{HOST}/{self.region}'), region=self.region)
+        if not items: raise CatalogueNotRecognized('Catalogue not recognized; full channel discovery unverified')
         return items
     def schedule(self,channel,day):
         html=self._get(f'{channel.url}?date={day.isoformat()}')
