@@ -7,6 +7,9 @@ from sources.yandex import discover, parse_schedule, CatalogueNotRecognized, par
 from core.models import StopSource
 from tests.live_yandex import probe
 from unittest.mock import Mock
+import httpx
+import warnings
+from bs4 import XMLParsedAsHTMLWarning
 from sources.demo import Source
 from core.store import Store
 from core.images import image_url
@@ -66,6 +69,41 @@ class Tests(unittest.TestCase):
         source._get=Mock(side_effect=StopSource('HTTP 403'))
         with self.assertRaises(StopSource): source.channels()
         source._get.assert_called_once()
+    def test_real_sitemap_canonical_paths(self):
+        # URL shapes observed in the user's server diagnostic, not copied schedules.
+        urls=['https://tv.yandex.ru/channel/2x2-29',
+              'https://tv.yandex.ru/channel/11-kanal-164',
+              'https://tv.yandex.ru/channel/2x2-29',
+              'https://tv.yandex.ru/213/channel/2x2-29',
+              'https://tv.yandex.ru/2/channel/other-13',
+              'https://tv.yandex.ru/channel/8-kanal-1111',
+              'https://tv.yandex.ru/channel/8-kanal-1197',
+              'https://evil.example/channel/evil-42',
+              'https://tv.yandex.ru/channel/2x2-29?date=2026-12-11']
+        xml='<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+''.join(f'<url><loc>{u}</loc></url>' for u in urls)+'</urlset>'
+        channels,_=parse_sitemap(xml,'213')
+        self.assertEqual([c.id for c in channels],['29','164','1111','1197'])
+        self.assertEqual(channels[0].url,'https://tv.yandex.ru/213/channel/2x2-29')
+        self.assertEqual(channels[1].url,'https://tv.yandex.ru/channel/11-kanal-164')
+    def test_global_catalogue_single_channel_default(self):
+        source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
+        self.addCleanup(source.close)
+        xml='<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://tv.yandex.ru/channel/2x2-29</loc></url><url><loc>https://tv.yandex.ru/channel/moskva-doverie-641</loc></url></urlset>'
+        source._get=Mock(side_effect=['<html></html>',xml])
+        self.assertEqual([c.id for c in source.channels()],['641'])
+        source.all_channels=True
+        source._get=Mock(side_effect=['<html></html>',xml])
+        self.assertEqual([c.id for c in source.channels()],['29','641'])
+    def test_xml_response_does_not_use_html_parser(self):
+        source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
+        self.addCleanup(source.close)
+        xml='<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"/>'
+        source._request=Mock(side_effect=[
+            httpx.Response(200,text='User-agent: *\nAllow: /',request=httpx.Request('GET','https://tv.yandex.ru/robots.txt')),
+            httpx.Response(200,text=xml,headers={'content-type':'application/xml'},request=httpx.Request('GET',SITEMAP))])
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', XMLParsedAsHTMLWarning)
+            self.assertEqual(source._get(SITEMAP),xml)
     def test_midnight(self):
         html='<ul><li><span>23:00</span><h3>A</h3></li><li><span>00:30</span><h3>B</h3></li></ul>'
         events=parse_schedule(html,date(2026,12,11),ZoneInfo('Europe/Moscow'))
