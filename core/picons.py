@@ -1,0 +1,153 @@
+"""Local raster picons, bounded image fetching and persistent retry state."""
+import io
+import re
+import os
+import tempfile
+from pathlib import Path
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
+from urllib.robotparser import RobotFileParser
+import httpx
+from PIL import Image, UnidentifiedImageError
+from core.images import image_url
+from core.models import StopSource
+
+MAX_BYTES=2*1024*1024
+MAX_PIXELS=4_000_000
+# Fixed public CDN hostnames only. No arbitrary user-supplied URL fetch,
+# no redirects, no environment proxies. Actual Yandex logo hosts unverified.
+CDN_HOSTS={'avatars.mds.yandex.net','yastatic.net'}
+ID=re.compile(r'[a-z][a-z0-9_]*\.[A-Za-z0-9_-]{1,100}')
+
+def png_bytes(data):
+    if not data or len(data)>MAX_BYTES:
+        raise ValueError('Image must be 1–2097152 bytes')
+    try:
+        with Image.open(io.BytesIO(data),formats=['PNG','JPEG','WEBP']) as img:
+            if img.width*img.height>MAX_PIXELS or getattr(img,'n_frames',1)!=1:
+                raise ValueError('Image too large or animated')
+            img.load()
+            img=img.convert('RGBA')
+            img.thumbnail((512,512),Image.Resampling.LANCZOS)
+            out=io.BytesIO()
+            img.save(out,format='PNG')
+            return out.getvalue()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise ValueError('Invalid PNG, JPEG or WebP') from exc
+
+class Picons:
+    def __init__(self,store,root):
+        self.store=store
+        self.root=Path(root)
+        for kind in ('manual','auto'):
+            (self.root/kind).mkdir(parents=True,exist_ok=True)
+        with store.db() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS picon_attempts(
+                channel TEXT NOT NULL, scope TEXT NOT NULL,
+                attempted_at TEXT NOT NULL, result TEXT NOT NULL,
+                PRIMARY KEY(channel,scope))""")
+
+    def path(self,cid,kind):
+        if not ID.fullmatch(cid) or kind not in ('manual','auto'):
+            raise ValueError('Invalid picon ID')
+        return self.root/kind/(cid+'.png')
+
+    def get(self,cid):
+        if not ID.fullmatch(cid): return None,None
+        for kind in ('manual','auto'):
+            p=self.path(cid,kind)
+            if p.is_file(): return p,kind
+        return None,None
+
+    def url(self,cid):
+        p,kind=self.get(cid)
+        return '/picons/'+cid+'.png' if p else ''
+
+    def save(self,cid,data,kind='manual'):
+        target=self.path(cid,kind)
+        encoded=png_bytes(data)
+        # Re-encode to strip metadata and serve only verified raster PNG.
+        fd,tmp=tempfile.mkstemp(dir=target.parent,prefix='.picon-')
+        try:
+            with os.fdopen(fd,'wb') as f:
+                f.write(encoded)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp,target)
+        finally:
+            if os.path.exists(tmp): os.unlink(tmp)
+
+    def remove(self,cid):
+        for kind in ('manual','auto'):
+            self.path(cid,kind).unlink(missing_ok=True)
+        with self.store.db() as c:
+            c.execute('DELETE FROM picon_attempts WHERE channel=?',(cid,))
+
+    def select(self,ids,scope,interval,limit,now=None):
+        now=now or datetime.now(timezone.utc)
+        cutoff=now-timedelta(hours=interval)
+        with self.store.db() as c:
+            attempts=dict(c.execute('SELECT channel,attempted_at FROM picon_attempts WHERE scope=?',(scope,)))
+        due=[]
+        for cid in ids:
+            if not ID.fullmatch(cid): continue
+            path,kind=self.get(cid)
+            if kind=='manual': continue
+            stamp=attempts.get(cid)
+            if stamp and datetime.fromisoformat(stamp)>cutoff: continue
+            due.append((bool(path),stamp or '',cid))
+        return [cid for _,_,cid in sorted(due)[:limit]]
+
+    def record(self,cid,scope,result,now=None):
+        with self.store.db() as c:
+            c.execute('INSERT OR REPLACE INTO picon_attempts VALUES (?,?,?,?)',
+                      (cid,scope,(now or datetime.now(timezone.utc)).isoformat(),result[:250]))
+
+    def attempts(self,scope):
+        with self.store.db() as c:
+            return {cid:{'last_attempt':stamp,'result':result} for cid,stamp,result in c.execute(
+                'SELECT channel,attempted_at,result FROM picon_attempts WHERE scope=?',(scope,))}
+
+class CDN:
+    def __init__(self,agent,wait):
+        self.agent=agent
+        self.wait=wait
+        self.robots={}
+        self.client=httpx.Client(timeout=15,follow_redirects=False,trust_env=False,
+                                 headers={'User-Agent':agent,'Accept-Encoding':'identity'})
+    def close(self): self.client.close()
+    def read(self,url,limit):
+        self.wait()
+        try:
+            with self.client.stream('GET',url) as r:
+                if r.status_code in (401,403,429) or 300<=r.status_code<400 or r.status_code>=500:
+                    raise StopSource(f'CDN HTTP {r.status_code}: stopping (no bypass)')
+                if r.status_code!=200: raise ValueError(f'CDN HTTP {r.status_code}')
+                if r.headers.get('content-encoding','identity').lower()!='identity':
+                    raise ValueError('Unexpected compressed response')
+                out=bytearray()
+                for chunk in r.iter_bytes(chunk_size=65536):
+                    out.extend(chunk)
+                    if len(out)>limit: raise ValueError('CDN response too large')
+                return bytes(out)
+        except httpx.HTTPError as exc:
+            raise StopSource(f'CDN network error: {exc}') from exc
+    def fetch(self,url):
+        url=image_url(url)
+        if not url or urlsplit(url).netloc not in CDN_HOSTS:
+            raise ValueError('Unverified image host; not downloaded')
+        host=urlsplit(url).netloc
+        if host not in self.robots:
+            try: raw=self.read('https://'+host+'/robots.txt',256*1024)
+            except ValueError as exc: raise StopSource('Cannot verify CDN robots.txt') from exc
+            robots=RobotFileParser()
+            robots.parse(raw.decode('utf-8',errors='replace').splitlines())
+            self.robots[host]=robots
+        robots=self.robots[host]
+        if not robots.can_fetch(self.agent,url):
+            raise StopSource('CDN robots.txt disallows image')
+        # Conservative extra wait when CDN advertises a longer crawl delay.
+        import time
+        delay=robots.crawl_delay(self.agent) or 0
+        if delay: time.sleep(delay)
+        return self.read(url,MAX_BYTES)

@@ -40,6 +40,25 @@ def marked_image(row, prop, base=HOST):
     return ''
 
 
+def channel_logo(html, channel):
+    """Use only a logo explicitly associated with the channel, not site OG art."""
+    soup=BeautifulSoup(html,'html.parser')
+    urls={ch.logo for ch in discover(html) if ch.id==channel.id and ch.logo}
+    # Explicit schema.org broadcasting entities, with a matching channel URL.
+    for node in soup.select('[itemscope][itemtype]'):
+        if not any(t.rstrip('/').rsplit('/',1)[-1] in ('BroadcastService','TelevisionStation')
+                   for t in node.get('itemtype','').split()):
+            continue
+        link=node.find(attrs={'itemprop':'url'})
+        if link is None: continue
+        target=urlsplit(urljoin(HOST,link.get('content') or link.get('href') or ''))
+        m=CHANNEL.fullmatch(target.path) or GLOBAL_CHANNEL.fullmatch(target.path)
+        if target.scheme=='https' and target.netloc=='tv.yandex.ru' and m and m[2]==channel.id:
+            logo=marked_image(node,'logo')
+            if logo: urls.add(logo)
+    return next(iter(urls)) if len(urls)==1 else ''
+
+
 def discover(html, base=HOST, region=None):
     out = {}
     for a in BeautifulSoup(html, 'html.parser').find_all('a', href=True):
@@ -294,7 +313,7 @@ class Source:
                      len(selected), len(items), ','.join(ch.id for ch in selected))
             return selected
         return items
-    def schedule(self,channel,day):
+    def channel_page(self,channel,day):
         # The public sitemap uses canonical paths; the live Moscow test
         # confirmed the regional path, not the canonical redirect to '/'.
         url = urlsplit(channel.url)
@@ -310,11 +329,15 @@ class Source:
         else:
             raise ValueError('Channel URL does not match configured region or ID')
         try:
-            html = self._get(f'{HOST}{path}?date={day.isoformat()}')
+            return self._get(f'{HOST}{path}?date={day.isoformat()}')
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 404:
                 raise ScheduleUnavailable('HTTP 404: schedule unavailable') from exc
             raise
+    def schedule(self,channel,day):
+        self.last_channel_logo=''
+        html=self.channel_page(channel,day)
+        self.last_channel_logo=channel_logo(html,channel)
         try:
             events = parse_schedule(html, day, self.zone)
         except ScheduleNotPublished:

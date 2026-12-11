@@ -87,14 +87,15 @@ class Store:
         with self.db() as c:
             c.execute('DELETE FROM programmes WHERE start<?',((datetime.now(timezone.utc)-timedelta(days=2)).isoformat(),))
             c.execute('DELETE FROM schedule_updates WHERE NOT EXISTS (SELECT 1 FROM programmes p WHERE p.channel=schedule_updates.channel AND p.day=schedule_updates.day)')
-    def xml(self,enabled):
+    def xml(self,enabled,picon_url=None):
         channels,rows=self.snapshot(); allowed={c[0] for c in channels if c[1] in enabled}
         root=ET.Element('tv',{'generator-info-name':'Modular EPG'})
         for cid,source,name,logo in channels:
             if cid in allowed:
                 node=ET.SubElement(root,'channel',id=cid)
                 ET.SubElement(node,'display-name').text=name
-                if image_url(logo): ET.SubElement(node,'icon',src=image_url(logo))
+                icon=(picon_url(cid) if picon_url else '') or image_url(logo)
+                if icon: ET.SubElement(node,'icon',src=icon)
         def stamp(s): return datetime.fromisoformat(s).strftime('%Y%m%d%H%M%S +0000')
         rows=[r for r in rows if r[0] in allowed]
         for cid,start,stop,title,desc,cat,subtitle,episode,rating,image in rows:

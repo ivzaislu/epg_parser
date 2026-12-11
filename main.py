@@ -5,13 +5,15 @@ from zoneinfo import ZoneInfo
 from contextlib import asynccontextmanager
 from urllib.parse import parse_qs
 from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import HTMLResponse, Response, RedirectResponse, JSONResponse
+from fastapi.responses import HTMLResponse, Response, RedirectResponse, JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from webui import render_home
 from core.store import Store
 from core.quality import Quality
 from core.progress import Progress, collection_scope
 from core.images import image_url
+from core.picons import Picons, CDN, MAX_BYTES, ID
+from dataclasses import replace
 from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
 from core.registry import discover_modules, merged_config, fields_for, apply_form, due_sources
 
@@ -25,6 +27,8 @@ store=Store(DATA/'epg.sqlite')
 REGISTRY=discover_modules()
 quality=Quality(store)
 progress=Progress(store)
+picons=Picons(store,DATA/'picons')
+picon_state={'running':False,'selected':0,'done':0,'saved':0,'missing':0,'errors':0,'message':''}
 lock=threading.Lock(); config_lock=threading.Lock(); stop=threading.Event()
 cancel=threading.Event(); paused=threading.Event()
 class StorageFailure(RuntimeError): pass
@@ -93,6 +97,8 @@ def collect(names):
                             else:
                                 disk_guard(c)
                                 events=source.schedule(channel,d)
+                                logo=getattr(source,'last_channel_logo','')
+                                if logo: channel=replace(channel,logo=logo)
                                 if rotating:
                                     store.put(name,channel,d,events,cache_scope=collection_scope(cfg))
                                 else:
@@ -182,13 +188,147 @@ app.mount('/static',StaticFiles(directory=Path(__file__).with_name('webui')/'sta
 def esc(s): return html.escape(str(s))
 def enabled(): return {k for k,v in settings()['sources'].items() if k in REGISTRY and v.get('enabled')}
 @app.get('/epg.xml')
-def xml(): return Response(store.xml(enabled()),media_type='application/xml')
+def xml(request: Request): return Response(store.xml(enabled(),lambda cid: export_picon(request,cid)),media_type='application/xml')
 @app.get('/epg.xml.gz')
-def zipped(): return Response(gzip.compress(store.xml(enabled())),media_type='application/gzip')
+def zipped(request: Request): return Response(gzip.compress(store.xml(enabled(),lambda cid: export_picon(request,cid))),media_type='application/gzip')
 @app.get('/api/status')
 def status(): return JSONResponse({**state,'paused':paused.is_set(),'stopping':cancel.is_set() and state['running']})
 @app.get('/api/channels')
-def channels(): return [{'id':r[0],'source':r[1],'name':r[2],'logo':image_url(r[3])} for r in store.snapshot()[0] if r[1] in enabled()]
+def channels():
+    with store.db() as c: rows=c.execute('SELECT id,source,name,logo FROM channels ORDER BY id').fetchall()
+    allowed=enabled()
+    return [{'id':r[0],'source':r[1],'name':r[2],'logo':picons.url(r[0]) or image_url(r[3]),'picon':picons.url(r[0]),'remote_logo':image_url(r[3])} for r in rows if r[1] in allowed]
+def export_picon(request,cid):
+    path=picons.url(cid)
+    return str(request.base_url).rstrip('/')+path if path else ''
+
+def known_channel(cid):
+    if not ID.fullmatch(cid): raise HTTPException(404,'Unknown channel')
+    with store.db() as c:
+        row=c.execute('SELECT id FROM channels WHERE id=?',(cid,)).fetchone()
+    if not row: raise HTTPException(404,'Unknown channel')
+
+@app.get('/picons/{cid}.png')
+def picon_file(cid: str):
+    known_channel(cid)
+    path,_=picons.get(cid)
+    if not path: raise HTTPException(404,'No local picon')
+    return FileResponse(path,media_type='image/png',headers={'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'})
+
+@app.get('/api/picons')
+def picon_list():
+    cfg=settings()['sources'].get('yandex',{})
+    attempts=picons.attempts(collection_scope(cfg)) if cfg else {}
+    rows=channels()
+    for row in rows:
+        _,kind=picons.get(row['id'])
+        row.update(kind=kind,**attempts.get(row['id'],{}))
+    return {'channels':rows,'total':len(rows),'local':sum(bool(r['picon']) for r in rows),
+            'job':picon_state.copy()}
+
+@app.put('/api/picons/{cid}')
+async def upload_picon(cid: str,request: Request):
+    known_channel(cid)
+    if request.headers.get('x-epg-upload')!='1': raise HTTPException(400,'Upload header required')
+    if request.headers.get('content-type','').split(';')[0] not in ('image/png','image/jpeg','image/webp','application/octet-stream'):
+        raise HTTPException(415,'PNG, JPEG or WebP required')
+    data=bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data)>MAX_BYTES: raise HTTPException(413,'Maximum 2 MiB')
+    try:
+        disk_guard(settings()); picons.save(cid,bytes(data))
+    except ValueError as exc: raise HTTPException(400,str(exc))
+    except (OSError,StorageFailure) as exc: raise HTTPException(507,str(exc))
+    return {'picon':picons.url(cid)}
+
+@app.delete('/api/picons/{cid}')
+def delete_picon(cid: str,request: Request):
+    known_channel(cid)
+    if request.headers.get('x-epg-upload')!='1': raise HTTPException(400,'Upload header required')
+    if picon_state['running']: raise HTTPException(409,'Picon job running')
+    picons.remove(cid)
+    return {'removed':True}
+
+def collect_picons(cfg,interval,limit):
+    source=cdn=None
+    try:
+        c=settings(); disk_guard(c)
+        source=REGISTRY['yandex'][0].Source(cfg)
+        # Reuse the official discovery route; do not construct slugs from names.
+        items={ch.id:ch for ch in source.collection_candidates()}
+        with store.db() as db:
+            known={r[0]:r[1] for r in db.execute("SELECT id,logo FROM channels WHERE source='yandex'")}
+        scope=collection_scope(cfg)
+        selected=picons.select([cid for cid in known if cid.split('.',1)[1] in items],scope,interval,limit)
+        picon_state['selected']=len(selected)
+        def wait():
+            if halted(): raise StopSource('Picon job stopped')
+            time.sleep(max(0,source.delay-(time.monotonic()-source.last)))
+            source.last=time.monotonic()
+        from sources.yandex import channel_logo, AGENT
+        cdn=CDN(AGENT,wait)
+        for cid in selected:
+            if halted(): break
+            disk_guard(c)
+            if picons.get(cid)[1]=='manual': continue
+            ch=items[cid.split('.',1)[1]]
+            picon_state['message']=cid
+            try:
+                # A confirmed catalogue logo can avoid a page request.
+                # Otherwise fetch one public channel page, not its week of schedules.
+                logo=ch.logo or channel_logo(source.channel_page(ch,datetime.now(source.zone).date()),ch)
+                if not logo:
+                    picons.record(cid,scope,'Логотип не распознан')
+                    picon_state['missing']+=1
+                else:
+                    data=cdn.fetch(logo)
+                    picons.save(cid,data,'auto')
+                    with store.db() as db:
+                        db.execute('UPDATE channels SET logo=? WHERE id=?',(logo,cid))
+                    picons.record(cid,scope,'Сохранён')
+                    picon_state['saved']+=1
+            except (ChannelUnavailable,ScheduleUnavailable,ValueError) as exc:
+                picons.record(cid,scope,str(exc))
+                picon_state['errors']+=1
+            picon_state['done']+=1
+        picon_state['message']='Остановлено' if halted() else 'Завершено'
+    except Exception as exc:
+        picon_state['errors']+=1; picon_state['message']=str(exc)
+        log.info('Picons: %s',exc)
+        if isinstance(exc,(sqlite3.DatabaseError,OSError,StorageFailure,StopSource)):
+            paused.set()
+    finally:
+        try:
+            if cdn: cdn.close()
+            if source: source.close()
+        finally:
+            picon_state['running']=False
+            lock.release()
+
+@app.post('/api/picons/update')
+async def update_picons(request: Request):
+    if request.headers.get('content-type','').split(';')[0]!='application/json':
+        raise HTTPException(415,'JSON required')
+    raw=await request.body()
+    try:
+        if len(raw)>1024: raise ValueError()
+        data=json.loads(raw)
+        if data.get('authorized') is not True: raise ValueError('Подтвердите права на загрузку и хранение изображений')
+        interval=data.get('interval',168); limit=data.get('limit',20)
+        if type(interval) is not int or not 1<=interval<=720 or type(limit) is not int or not 1<=limit<=50: raise ValueError('Invalid interval or limit')
+    except (ValueError,TypeError,AttributeError) as exc: raise HTTPException(400,str(exc))
+    cfg=settings()['sources'].get('yandex',{})
+    if not cfg.get('enabled') or cfg.get('authorized') is not True:
+        raise HTTPException(409,'Yandex source not authorized/enabled')
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора EPG')
+    cancel.clear()
+    picon_state.update(running=True,selected=0,done=0,saved=0,missing=0,errors=0,message='Обнаружение каталога')
+    try: threading.Thread(target=collect_picons,args=(cfg,interval,limit),daemon=True).start()
+    except Exception:
+        picon_state['running']=False; lock.release(); raise
+    return {'started':True}
+
 @app.get('/api/programmes')
 def programmes(channel: str):
     if channel.split('.')[0] not in enabled(): return []
@@ -284,7 +424,7 @@ def dashboard():
         counts=c.execute('SELECT p.channel,COUNT(DISTINCT p.start) FROM programmes p WHERE p.start>=? GROUP BY p.channel',(cutoff,)).fetchall()
     ids={cid for cid,source in ch if source in allowed}
     return {'channels':len(ids),'programmes':sum(n for cid,n in counts if cid in ids),
-            'status':{**state,'paused':paused.is_set(),'stopping':cancel.is_set() and state['running']},
+            'status':{**state,'paused':paused.is_set(),'stopping':cancel.is_set() and state['running'],'picons_running':picon_state['running']},
             'system':system_info()}
 
 @app.get('/api/guide')

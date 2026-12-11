@@ -48,7 +48,7 @@ assert quality["last_success"]
 history=json.loads(get("/api/history/demo"))
 assert history and history[0]["success"] == history[0]["expected"]
 assert "История обновлений".encode() in get("/")
-for page in ('overview','sources','channels','guide','queue','logs','export','settings','system'):
+for page in ('overview','sources','channels','picons','guide','queue','logs','export','settings','system'):
     assert ('id="'+page+'"').encode() in get("/")
 assert b"timeline" in get("/static/app.css")
 assert b"/api/dashboard" in get("/static/app.js")
@@ -60,4 +60,21 @@ from datetime import datetime
 day=programmes[0]["start"][:10]
 guide=json.loads(get("/api/guide?day="+day+"&ids=demo.1"))
 assert guide and all(p["channel"]=="demo.1" for p in guide)
+from urllib.request import Request
+from urllib.error import HTTPError
+import base64
+# Tiny valid PNG fixture from stdlib (no host Pillow dependency).
+import struct,zlib
+def chunk(kind,data):
+    return struct.pack('!I',len(data))+kind+data+struct.pack('!I',zlib.crc32(kind+data)&0xffffffff)
+png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!2I5B',1,1,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(b'\x00\xff\x00\x00\xff'))+chunk(b'IEND',b'')
+with urlopen(Request(BASE+'/api/picons/demo.1',data=png,method='PUT',headers={'X-EPG-Upload':'1','Content-Type':'image/png'}),timeout=5) as r:
+    assert json.load(r)['picon']=='/picons/demo.1.png'
+assert get('/picons/demo.1.png').startswith(b'\x89PNG')
+assert json.loads(get('/api/picons'))['local']==1
+assert ET.fromstring(get('/epg.xml')).find("channel[@id='demo.1']/icon").get('src')==BASE+'/picons/demo.1.png'
+assert ET.fromstring(gzip.decompress(get('/epg.xml.gz'))).find("channel[@id='demo.1']/icon").get('src')==BASE+'/picons/demo.1.png'
+with urlopen(Request(BASE+'/api/picons/demo.1',method='DELETE',headers={'X-EPG-Upload':'1'}),timeout=5) as r:
+    assert json.load(r)['removed']
+assert json.loads(get('/api/picons'))['local']==0
 print("Docker smoke test passed")
