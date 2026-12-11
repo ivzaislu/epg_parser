@@ -67,3 +67,26 @@ class DzenTests(unittest.TestCase):
         ch=channel_record(g['channel'],'moscow')
         g['channel']['events']=[]
         with self.assertRaises(ScheduleNotPublished): parse_schedule(g,ch,DAY,ZONE,'moscow')
+
+    def test_redirect_is_logged_but_never_followed(self):
+        for location,expected in [
+            ('/tv/moscow/','TV path /tv/moscow/'),
+            ('/showcaptcha?token=private-value','challenge'),
+            ('https://passport.example.org/auth?code=private-value','authentication'),
+            ('https://example.org/secret/private-value','external or noncanonical origin'),
+            ('https://user:private-value@dzen.ru/tv/moscow','credentials; hidden'),
+            ('','Location missing'),
+        ]:
+            with self.subTest(location=location):
+                calls=[]
+                def handler(req):
+                    calls.append(req.url.path)
+                    if req.url.path=='/robots.txt':
+                        return httpx.Response(200,text='User-agent: *\nDisallow:\n')
+                    return httpx.Response(302,headers={'Location':location} if location else {})
+                with httpx.Client(transport=httpx.MockTransport(handler)) as client,patch('sources.dzen.time.sleep'):
+                    s=Source({'authorized':True,'region':'moscow','timezone':'Europe/Moscow'},client)
+                    with self.assertRaises(StopSource) as ctx: s.collection_candidates()
+                    self.assertIn(expected,str(ctx.exception))
+                    self.assertNotIn('private-value',str(ctx.exception))
+                    self.assertEqual(calls,['/robots.txt','/tv/moscow'])

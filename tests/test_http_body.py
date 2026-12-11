@@ -100,7 +100,7 @@ class BodyTests(unittest.TestCase):
                 if req.url.path=='/robots.txt':
                     data=('%x\r\n'%len(raw)).encode()+raw+b'\r\n0\r\n\r\n' if framed else raw
                     return response(data,'aws-chunked')
-                return httpx.Response(200,text='<html>test</html>')
+                return httpx.Response(200,text='<html>test</html>',headers={'Content-Type':'text/html'})
             with httpx.Client(transport=httpx.MockTransport(handler)) as client,patch('sources.dzen.time.sleep'):
                 s=Source({'authorized':True,'region':'moscow','timezone':'Europe/Moscow'},client)
                 with self.assertRaisesRegex(StopSource,'robots.txt disallows'): s._get('https://dzen.ru/blocked')

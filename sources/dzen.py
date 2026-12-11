@@ -5,7 +5,7 @@ No execution of page scripts, authentication data, private APIs or redirects.
 import json,logging,re,time
 from datetime import datetime,timedelta,timezone,date
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urljoin, unquote
 from urllib.robotparser import RobotFileParser
 from zoneinfo import ZoneInfo
 import httpx
@@ -123,6 +123,36 @@ def parse_schedule(g,channel,day,zone,city):
         if a.start>=b.start or a.stop>b.start: raise ValueError('Duplicate, unordered or overlapping events')
     return actual,events
 
+def redirect_summary(url,location):
+    """Describe a redirect without following it or logging credentials/tokens."""
+    if not location: return 'Location missing'
+    if len(location)>8192 or any(ord(c)<32 or ord(c)==127 for c in location):
+        return 'Invalid Location'
+    try:
+        p=urlsplit(urljoin(url,location))
+        if p.scheme not in ('http','https') or not p.hostname or p.username is not None or p.password is not None:
+            return 'Unexpected Location scheme or credentials; hidden'
+        host=p.hostname
+        if not re.fullmatch(r'[A-Za-z0-9.-]{1,253}',host):
+            return 'Invalid Location host'
+        # Show only known TV paths and conventional public challenge/auth
+        # labels. Never print arbitrary paths, query strings or fragments.
+        path=unquote(p.path)
+        labels=set(re.split(r'[^a-z0-9]+',(host+' '+path).lower()))
+        if labels & {'captcha','smartcaptcha','showcaptcha','challenge','checkcaptcha','verify','verification'}:
+            kind='challenge'
+        elif labels & {'login','signin','sign','auth','oauth','passport','sso','authorize'}:
+            kind='authentication'
+        elif p.scheme=='https' and p.netloc=='dzen.ru' and re.fullmatch(r'/tv/[a-z0-9-]{1,160}(?:/channel/[a-z0-9-]{1,160}(?:/(?:yesterday|tomorrow|\d{4}-\d{2}-\d{2}))?)?/?',p.path):
+            kind='TV path '+p.path
+        elif p.scheme=='https' and p.netloc=='dzen.ru':
+            kind='other same-site path (hidden)'
+        else:
+            kind='external or noncanonical origin'
+        return f'Location host={host}; {kind}; query={"present" if p.query else "absent"}'
+    except (ValueError,TypeError):
+        return 'Invalid Location'
+
 class Source:
     all_channels=False
     def __init__(self,cfg,client=None):
@@ -146,6 +176,9 @@ class Source:
         try:
             with self.client.stream('GET',url) as r:
                 if r.status_code==404 and not robots: raise ScheduleUnavailable('HTTP 404: unavailable page')
+                if 300<=r.status_code<400:
+                    detail=redirect_summary(url,r.headers.get('location'))
+                    raise StopSource(f'Dzen HTTP {r.status_code}: {detail}; redirect not followed')
                 if r.status_code!=200: raise StopSource(f'Dzen HTTP {r.status_code}: stopping source (no bypass)')
                 if not robots and 'text/html' not in r.headers.get('content-type','').lower(): raise StopSource('Expected HTML')
                 encoding=r.headers.get('content-encoding','identity')
