@@ -49,9 +49,25 @@ def channel_name(html):
     return match[1].strip() if match else ''
 
 
-def channel_logo(html, channel):
+def channel_logo(html, channel, *, page_is_channel=False):
     """Use only a logo explicitly associated with the channel, not site OG art."""
     soup=BeautifulSoup(html,'html.parser')
+    # Only use the header selector for a directly requested channel page
+    # (channel_page validates the URL and refuses redirects).
+    # Observed on the live First Channel page on 2026-12-11.
+    if page_is_channel:
+        headers=soup.select('figure.channel-header__logo.channel-logo img.image__img')
+        if headers:
+            urls=set()
+            for node in headers:
+                url=image_url(node.get('src'),HOST)
+                parts=urlsplit(url)
+                if (parts.netloc=='avatars.mds.yandex.net'
+                        and parts.path.startswith('/get-tv-channel-logos/')):
+                    urls.add(url)
+                else:
+                    return ''
+            return next(iter(urls)) if len(urls)==1 else ''
     urls={ch.logo for ch in discover(html) if ch.id==channel.id and ch.logo}
     # Explicit schema.org broadcasting entities, with a matching channel URL.
     for node in soup.select('[itemscope][itemtype]'):
@@ -348,7 +364,7 @@ class Source:
         self.last_channel_name=''
         html=self.channel_page(channel,day)
         self.last_channel_name=channel_name(html)
-        self.last_channel_logo=channel_logo(html,channel)
+        self.last_channel_logo=channel_logo(html,channel,page_is_channel=True)
         try:
             events = parse_schedule(html, day, self.zone)
         except ScheduleNotPublished:

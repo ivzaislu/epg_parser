@@ -28,7 +28,7 @@ REGISTRY=discover_modules()
 quality=Quality(store)
 progress=Progress(store)
 picons=Picons(store,DATA/'picons')
-picon_state={'running':False,'selected':0,'done':0,'saved':0,'missing':0,'errors':0,'message':''}
+picon_state={'running':False,'selected':0,'done':0,'saved':0,'missing':0,'errors':0,'recognized':0,'message':''}
 lock=threading.Lock(); config_lock=threading.Lock(); stop=threading.Event()
 cancel=threading.Event(); paused=threading.Event()
 class StorageFailure(RuntimeError): pass
@@ -310,20 +310,26 @@ def collect_picons(cfg,interval,limit,names_only=False):
                     picon_state['saved' if original else 'missing']+=1
                     picon_state['done']+=1
                     continue
-                logo=ch.logo or channel_logo(page,ch)
+                logo=(channel_logo(page,ch,page_is_channel=True) if page else '') or ch.logo
                 if not logo:
                     picons.record(cid,scope,'Логотип не распознан')
                     picon_state['missing']+=1
+                    log.info('Picons: %s: logo not recognized',picon_state['message'])
                 else:
-                    data=cdn.fetch(logo)
-                    picons.save(cid,data,'auto')
+                    picon_state['recognized']+=1
+                    log.info('Picons: %s: logo found %s',picon_state['message'],logo)
                     with store.db() as db:
                         db.execute('UPDATE channels SET logo=? WHERE id=?',(logo,cid))
+                    data=cdn.fetch(logo)
+                    picons.save(cid,data,'auto')
+                    path=picons.path(cid,'auto')
+                    log.info('Picons: %s: saved %d bytes',picon_state['message'],path.stat().st_size)
                     picons.record(cid,scope,'Сохранён')
                     picon_state['saved']+=1
             except (ChannelUnavailable,ScheduleUnavailable,ValueError) as exc:
                 picons.record(cid,scope,str(exc))
                 picon_state['errors']+=1
+                log.info('Picons: %s: %s',picon_state['message'],exc)
             picon_state['done']+=1
         picon_state['message']='Остановлено' if halted() else 'Завершено'
     except Exception as exc:
@@ -357,7 +363,7 @@ async def update_picons(request: Request):
         raise HTTPException(409,'Yandex source not authorized/enabled')
     if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора EPG')
     cancel.clear()
-    picon_state.update(running=True,selected=0,done=0,saved=0,missing=0,errors=0,names_updated=0,names_only=names_only,message='Обнаружение каталога')
+    picon_state.update(running=True,selected=0,done=0,saved=0,missing=0,errors=0,recognized=0,names_updated=0,names_only=names_only,message='Обнаружение каталога')
     try: threading.Thread(target=collect_picons,args=(cfg,interval,limit,names_only),daemon=True).start()
     except Exception:
         picon_state['running']=False; lock.release(); raise

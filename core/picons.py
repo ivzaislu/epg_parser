@@ -15,7 +15,7 @@ from core.models import StopSource
 MAX_BYTES=2*1024*1024
 MAX_PIXELS=4_000_000
 # Fixed public CDN hostnames only. No arbitrary user-supplied URL fetch,
-# no redirects, no environment proxies. Actual Yandex logo hosts unverified.
+# no redirects, no environment proxies. avatars.mds.yandex.net observed on channel page.
 CDN_HOSTS={'avatars.mds.yandex.net','yastatic.net'}
 ID=re.compile(r'[a-z][a-z0-9_]*\.[A-Za-z0-9_-]{1,100}')
 
@@ -46,6 +46,11 @@ class Picons:
                 channel TEXT NOT NULL, scope TEXT NOT NULL,
                 attempted_at TEXT NOT NULL, result TEXT NOT NULL,
                 PRIMARY KEY(channel,scope))""")
+            c.execute("CREATE TABLE IF NOT EXISTS picon_migrations (id TEXT PRIMARY KEY)")
+            c.execute("BEGIN IMMEDIATE")
+            if not c.execute("SELECT 1 FROM picon_migrations WHERE id=?",("header-selector-v20",)).fetchone():
+                c.execute("DELETE FROM picon_attempts WHERE result=?",("Логотип не распознан",))
+                c.execute("INSERT INTO picon_migrations VALUES (?)",("header-selector-v20",))
 
     def path(self,cid,kind):
         if not ID.fullmatch(cid) or kind not in ('manual','auto'):

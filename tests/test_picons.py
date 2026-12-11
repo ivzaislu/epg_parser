@@ -62,3 +62,25 @@ class PiconTests(unittest.TestCase):
         for url in ('https://127.0.0.1/a','https://evil.example/a','https://yastatic.net.evil.example/a'):
             with self.assertRaises(ValueError): cdn.fetch(url)
         self.assertEqual(calls,[])
+
+    def test_observed_header_logo(self):
+        ch=Channel('16','Первый канал')
+        html='<div class="header__logo"><img src="https://avatars.mds.yandex.net/get-tv-channel-logos/site"></div><figure class="image image_size_l channel-logo channel-logo_size_l channel-header__logo"><img class="image__img" src="//avatars.mds.yandex.net/get-tv-channel-logos/70787/2a000001600801d5c4aa045cec97f5f97429/orig"/></figure>'
+        expected='https://avatars.mds.yandex.net/get-tv-channel-logos/70787/2a000001600801d5c4aa045cec97f5f97429/orig'
+        self.assertEqual(channel_logo(html,ch,page_is_channel=True),expected)
+        self.assertEqual(channel_logo(html,ch),'')
+        self.assertEqual(channel_logo(html.replace('avatars.mds.yandex.net','example.org'),ch,page_is_channel=True),'')
+        self.assertEqual(channel_logo(html+html.replace('70787','12345'),ch,page_is_channel=True),'')
+
+    def test_old_missing_only_reset_once(self):
+        with self.store.db() as db:
+            db.execute("DELETE FROM picon_migrations")
+        self.p.record('demo.1','scope','Логотип не распознан')
+        self.p.record('demo.2','scope','Сохранён')
+        self.p.record('demo.3','scope','CDN HTTP 403')
+        p=Picons(self.store,self.p.root)
+        self.assertNotIn('demo.1',p.attempts('scope'))
+        self.assertIn('demo.2',p.attempts('scope'))
+        self.assertIn('demo.3',p.attempts('scope'))
+        p.record('demo.1','scope','Логотип не распознан')
+        self.assertIn('demo.1',Picons(self.store,self.p.root).attempts('scope'))
