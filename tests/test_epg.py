@@ -1,6 +1,6 @@
 import unittest, tempfile
 from pathlib import Path
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from xml.etree import ElementTree as ET
 from sources.yandex import discover, parse_schedule, CatalogueNotRecognized, parse_sitemap, discover_sitemaps, SITEMAP, Source as Yandex
@@ -78,6 +78,56 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError): store.put('demo',ch,today,[])
             root=ET.fromstring(store.xml({'demo'})); self.assertEqual(root.find('channel/display-name').text,'A & B'); self.assertEqual(root.find('programme/title').text,'<test>')
             self.assertEqual(len(ET.fromstring(store.xml(set()))),0)
+    def test_schedule_conflicting_and_reversed(self):
+        for html in [
+            '<li>12:00<h3>A</h3></li><li>12:00<h3>B</h3></li>',
+            '<li>12:00<h3>A</h3></li><li>11:00<h3>B</h3></li>',
+            '<li>23:00<h3>A</h3></li><li>00:00<h3>B</h3></li><li>23:00<h3>C</h3></li><li>00:00<h3>D</h3></li>',
+        ]:
+            with self.subTest(html=html), self.assertRaises(ValueError):
+                parse_schedule(html,date.today(),ZoneInfo('UTC'))
+    def test_schedule_duplicate_and_last_stop(self):
+        html='<li>23:00<h3>A</h3></li><li>23:00<h3>A</h3></li><li>00:30<h3>B</h3></li>'
+        events=parse_schedule(html,date.today(),ZoneInfo('Europe/Moscow'))
+        self.assertEqual(len(events),2)
+        self.assertEqual(events[0].stop,events[1].start)
+        self.assertIsNone(events[-1].stop)
+    def test_store_preserves_partial_yandex(self):
+        with tempfile.TemporaryDirectory() as d:
+            store=Store(Path(d)/'db'); ch=Channel('1','Test')
+            start=datetime.now(timezone.utc).replace(minute=0,second=0,microsecond=0)
+            events=[Programme(start+timedelta(hours=i),str(i)) for i in range(10)]
+            store.put('yandex',ch,start.date(),events)
+            for partial in [events[:3],events[3:],events[:7]]:
+                with self.assertRaisesRegex(ValueError,'partial schedule'):
+                    store.put('yandex',ch,start.date(),partial)
+                self.assertEqual(len(store.snapshot()[1]),10)
+            revised=[Programme(p.start,'Revised '+p.title) for p in events]
+            store.put('yandex',ch,start.date(),revised)
+            self.assertEqual(store.snapshot()[1][0][3],'Revised 0')
+    def test_store_rejects_invalid_sequence(self):
+        with tempfile.TemporaryDirectory() as d:
+            store=Store(Path(d)/'db'); ch=Channel('1','Test')
+            start=datetime.now(timezone.utc)
+            good=Programme(start,'Good')
+            store.put('demo',ch,start.date(),[good])
+            for bad in [[Programme(start,' ')],[good,good],[Programme(start+timedelta(hours=1),'Later'),good]]:
+                with self.assertRaises(ValueError): store.put('demo',ch,start.date(),bad)
+                self.assertEqual(store.snapshot()[1][0][3],'Good')
+    def test_store_cross_day_stop_and_large_gap(self):
+        with tempfile.TemporaryDirectory() as d:
+            store=Store(Path(d)/'db'); ch=Channel('1','Test')
+            start=datetime.now(timezone.utc).replace(hour=23,minute=0,second=0,microsecond=0)
+            next_start=start+timedelta(hours=2)
+            store.put('demo',ch,start.date(),[Programme(start,'Night')])
+            store.put('demo',ch,next_start.date(),[Programme(next_start,'Morning')])
+            rows=store.snapshot()[1]
+            self.assertEqual(rows[0][2],rows[1][1])
+            self.assertIsNone(rows[1][2])
+            self.assertIn('stop',ET.fromstring(store.xml({'demo'})).find('programme').attrib)
+            far=start+timedelta(hours=10)
+            store.put('demo',ch,far.date(),[Programme(far,'Late')])
+            self.assertIsNone(store.snapshot()[1][0][2])
     def test_demo(self):
         source=Source({'timezone':'Europe/Moscow'}); self.assertEqual(len(source.schedule(source.channels()[0],date.today())),12)
 if __name__=='__main__': unittest.main()

@@ -1,4 +1,4 @@
-import sqlite3, gzip
+import sqlite3
 from datetime import timezone, datetime, timedelta
 from xml.etree import ElementTree as ET
 
@@ -14,11 +14,26 @@ class Store:
         if not events: raise ValueError('Empty schedule; preserving previous data')
         cid=f'{source}.{channel.id}'
         def utc(d):
-            if d.tzinfo is None: raise ValueError('Naive datetime')
+            if d.tzinfo is None or d.utcoffset() is None: raise ValueError('Naive datetime')
             return d.astimezone(timezone.utc).isoformat()
         rows=[(cid,day.isoformat(),utc(p.start),utc(p.stop) if p.stop else None,p.title,p.description,p.category) for p in events]
+        if any(not isinstance(r[4], str) or not r[4].strip() for r in rows):
+            raise ValueError('Empty programme title')
         if any(r[3] and r[3]<=r[2] for r in rows): raise ValueError('Invalid stop')
+        if any(a[2]>=b[2] for a,b in zip(rows,rows[1:])):
+            raise ValueError('Non-increasing or duplicate programme starts')
         with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if source == 'yandex':
+                count, first, last = c.execute(
+                    'SELECT COUNT(*), MIN(start), MAX(start) FROM programmes WHERE channel=? AND day=?',
+                    (cid,day.isoformat())).fetchone()
+                if count >= 5:
+                    tolerance=timedelta(hours=2)
+                    if (len(rows)*5 < count*3
+                        or datetime.fromisoformat(rows[0][2]) > datetime.fromisoformat(first)+tolerance
+                        or datetime.fromisoformat(rows[-1][2]) < datetime.fromisoformat(last)-tolerance):
+                        raise ValueError('Possible partial schedule; preserving previous data')
             c.execute('INSERT OR REPLACE INTO channels VALUES (?,?,?)',(cid,source,channel.name))
             c.execute('DELETE FROM programmes WHERE channel=? AND day=?',(cid,day.isoformat()))
             c.executemany('INSERT INTO programmes VALUES (?,?,?,?,?,?,?)',rows)
@@ -26,12 +41,26 @@ class Store:
         with self.db() as c:
             c.execute('BEGIN')
             ch=c.execute('SELECT id,source,name FROM channels ORDER BY id').fetchall()
-            rows=c.execute('SELECT channel,start,stop,title,description,category FROM programmes WHERE start>=? ORDER BY channel,start,day DESC',((datetime.now(timezone.utc)-timedelta(days=2)).isoformat(),)).fetchall()
+            rows=c.execute('SELECT channel,start,stop,title,description,category,day FROM programmes WHERE start>=? ORDER BY channel,start,day DESC',((datetime.now(timezone.utc)-timedelta(days=2)).isoformat(),)).fetchall()
         seen=set(); result=[]
         for row in rows:
             key=row[:2]
             if key not in seen: result.append(row); seen.add(key)
-        return ch,result
+        # Reconcile neighbouring broadcast days, only infer a missing stop
+        # when the next known start is close and comes from the adjacent day.
+        normalized=[]
+        for i,(cid,start,stop,title,desc,cat,day) in enumerate(result):
+            if i+1<len(result) and result[i+1][0]==cid:
+                nxt=result[i+1][1]
+                next_day=result[i+1][6]
+                if stop and stop>nxt:
+                    stop=nxt
+                elif not stop and (datetime.fromisoformat(next_day)-datetime.fromisoformat(day)).days==1:
+                    gap=datetime.fromisoformat(nxt)-datetime.fromisoformat(start)
+                    if timedelta(0)<gap<=timedelta(hours=6):
+                        stop=nxt
+            normalized.append((cid,start,stop,title,desc,cat))
+        return ch,normalized
     def prune(self):
         with self.db() as c:
             c.execute('DELETE FROM programmes WHERE start<?',((datetime.now(timezone.utc)-timedelta(days=2)).isoformat(),))
@@ -42,10 +71,7 @@ class Store:
             if cid in allowed: ET.SubElement(ET.SubElement(root,'channel',id=cid),'display-name').text=name
         def stamp(s): return datetime.fromisoformat(s).strftime('%Y%m%d%H%M%S +0000')
         rows=[r for r in rows if r[0] in allowed]
-        for i,(cid,start,stop,title,desc,cat) in enumerate(rows):
-            if i+1<len(rows) and rows[i+1][0]==cid:
-                nxt=rows[i+1][1]
-                if stop and stop>nxt: stop=nxt
+        for cid,start,stop,title,desc,cat in rows:
             attrs={'channel':cid,'start':stamp(start)}
             if stop: attrs['stop']=stamp(stop)
             p=ET.SubElement(root,'programme',attrs)

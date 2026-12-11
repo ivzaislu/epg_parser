@@ -5,7 +5,7 @@ from collections import deque
 from xml.etree import ElementTree as ET
 from pathlib import Path
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 from zoneinfo import ZoneInfo
@@ -123,6 +123,12 @@ def parse_schedule(html, day, zone):
         previous = clock
     if not events:
         raise ValueError('No programme rows found; HTML structure not recognized')
+    # Compare absolute times, including DST changes in configurable zones.
+    starts = [event.start.astimezone(timezone.utc) for event in events]
+    if any(a >= b for a, b in zip(starts, starts[1:])):
+        raise ValueError('Non-increasing UTC programme times')
+    if starts[-1] - starts[0] > timedelta(hours=26):
+        raise ValueError('Schedule exceeds 26-hour broadcast window')
     return [Programme(p.start, p.title, events[i+1].start if i+1<len(events) else None) for i,p in enumerate(events)]
 
 class Source:
