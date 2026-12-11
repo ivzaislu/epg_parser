@@ -47,3 +47,22 @@ class ProgressTests(unittest.TestCase):
         with self.store.db() as c:
             c.execute('DELETE FROM programmes')
         self.assertEqual(self.p.fresh_days('yandex',self.cfg,ch,now),set())
+
+    def test_scoped_negative_cache_and_reassignment(self):
+        from core.progress import retry_after
+        ch=self.channels[0]
+        self.p.save_diagnostic('yandex',self.cfg,ch,{'status':'region_unavailable','days':{}})
+        now=datetime.now(timezone.utc)
+        self.assertNotIn(ch,self.p.select('yandex',self.cfg,self.channels,None,now=now))
+        self.assertIn(ch,self.p.select('yandex',self.cfg,self.channels,None,now=now+timedelta(days=8)))
+        assignments={ch.id:{'region':'47','timezone':'Europe/Moscow'}}
+        self.assertIn(ch,self.p.select('yandex',self.cfg,self.channels,None,assignments=assignments,now=now))
+        row=self.p.current_diagnostics('yandex',self.cfg,assignments,now)[0]
+        self.assertEqual(row['status'],'unknown')
+        self.assertEqual(row['previous_status'],'region_unavailable')
+        self.assertTrue(row['retry_ready'])
+        self.p.save_diagnostic('yandex',dict(self.cfg,region='47'),ch,{'status':'not_published','days':{}})
+        self.assertNotIn(ch,self.p.select('yandex',self.cfg,self.channels,None,assignments=assignments))
+        self.assertIn(ch,self.p.select('yandex',self.cfg,self.channels,None,assignments=assignments,now=now+timedelta(hours=25)))
+        self.assertFalse(self.p.current_diagnostics('yandex',self.cfg,assignments)[0]['retry_ready'])
+        self.assertEqual(retry_after({'status':'complete','attempted_at':now.isoformat()},self.cfg),None)

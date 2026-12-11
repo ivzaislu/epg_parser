@@ -150,7 +150,8 @@ def collect(names,target=None):
             state['sources'][name]=stat
             source=None; inline=None; diagnostic=None; channel=None; channel_cfg=cfg
             assignments=regions.all() if name=='yandex' else {}
-            stat['targeted']=bool(target)
+            targets=set(target if isinstance(target,(list,tuple,set)) else [target]) if target else set()
+            stat['targeted']=bool(targets)
             stat['channel_results']={}
             try:
                 disk_guard(c)
@@ -161,18 +162,32 @@ def collect(names,target=None):
                     inline=InlinePicons(source,cfg,c,stat)
                 rotating=callable(getattr(source,'collection_candidates',None))
                 if rotating:
-                    if target and assignments.get(target,{}).get('url'):
-                        candidates=[Channel(target,target,assignments[target]['url'])]
+                    saved_links=progress.saved_links(name) if targets else {}
+                    resolved={}
+                    for cid in targets:
+                        a=assignments.get(cid,{})
+                        row=saved_links.get(cid,{})
+                        url=a.get('url') or row.get('url')
+                        if url and name=='yandex':
+                            try: _,url=channel_link(url,cid)
+                            except ValueError: continue
+                            resolved[cid]=Channel(cid,row.get('name',cid),url,name_verified=bool(row.get('name_verified')))
+                    if targets and targets<=resolved.keys():
+                        candidates=list(resolved.values())
                     else:
                         candidates=list({ch.id:ch for ch in source.collection_candidates()}.values())
+                        candidates.extend(resolved.values())
                     by_id={ch.id:ch for ch in candidates}
                     for cid,a in assignments.items():
                         if a.get('url') and cid not in by_id:
                             by_id[cid]=Channel(cid,cid,a['url'])
                     candidates=[ch for ch in by_id.values() if not assignments.get(ch.id,{}).get('excluded')]
                     limit=None if source.all_channels else source.test_channel_limit
-                    channels=[ch for ch in candidates if ch.id==target] if target else progress.select(name,cfg,candidates,limit)
-                    if target and not channels: raise ValueError('Канал не найден в каталоге или исключён; проверьте ссылку и настройки')
+                    channels=[ch for ch in candidates if ch.id in targets] if targets else progress.select(name,cfg,candidates,limit,assignments=assignments)
+                    stat['deferred_channels']=len(candidates)-len(progress.select(name,cfg,candidates,None,assignments=assignments)) if not targets else 0
+                    if targets and not channels: raise ValueError('Канал не найден в каталоге или исключён; проверьте ссылку и настройки')
+                    if not channels:
+                        message(f'{name}: нет каналов, готовых к сбору; отложено {stat["deferred_channels"]}',stat)
                     stat['selected_ids']=[ch.id for ch in channels]
                     message(f"{name}: очередь: выбрано {len(channels)} из {len(candidates)}, ID: {','.join(stat['selected_ids'])}",stat)
                 else:
@@ -185,7 +200,7 @@ def collect(names,target=None):
                 stat['selected_ids']=[ch.id for ch in channels]
                 stat['channel_names']={ch.id:ch.name for ch in channels}
                 stat['verified_names']=[ch.id for ch in channels if ch.name_verified]
-                if not target: quality.catalogue(name,cfg,channels)
+                if not target and channels: quality.catalogue(name,cfg,channels)
                 stat['channels']=len(channels)
                 stat['candidate_count']=getattr(source,'candidate_count',len(channels))
                 stat['expected']=len(channels)*(cfg['days_forward']+1)
@@ -210,7 +225,7 @@ def collect(names,target=None):
                     stat['channel_results'][channel.id]=diagnostic
                     cid=name+'.'+channel.id
                     if inline: inline.eligible(cid)
-                    fresh=progress.fresh_days(name,channel_cfg,channel) if rotating and not target else set()
+                    fresh=progress.fresh_days(name,channel_cfg,channel) if rotating and not isinstance(target,str) else set()
                     for delta in range(-1,cfg['days_forward']):
                         if halted(): break
                         d=day+timedelta(days=delta)
@@ -275,7 +290,7 @@ def collect(names,target=None):
                     diagnostic=None
                     if not halted():
                         if inline and fetched and not (channel.logo or known_logos.get(cid,'')): inline.missing(cid,channel)
-                        if rotating and not target: progress.finish_channel(name,cfg,channel)
+                        if rotating: progress.finish_channel(name,channel_cfg,channel)
                         stat['finished_ids'].append(channel.id)
                     if saved==cfg['days_forward']+1:
                         stat['completed_channels']+=1
@@ -723,16 +738,23 @@ def quality_report():
 def channel_diagnostics(name: str):
     if name not in REGISTRY: raise HTTPException(404,'Unknown source')
     cfg=settings()['sources'][name]
-    rows=progress.diagnostics(name,cfg)
     assignments=regions.all() if name=='yandex' else {}
-    by_id={r['id']:r for r in rows}
-    for cid,a in assignments.items():
-        local=next((r for r in progress.diagnostics(name,effective(cfg,a)) if r['id']==cid),None)
-        if local: by_id[cid]=local
-        if cid not in by_id: by_id[cid]={'id':cid,'name':cid,'status':'unknown','expected':0,'days':{},'attempted_at':None}
-    for cid,row in by_id.items(): row['assignment']=assignments.get(cid,{})
     return {'source':name,'region':str(cfg.get('region','')),'timezone':cfg['timezone'],
-            'cities':CITIES if name=='yandex' else [],'channels':list(by_id.values())}
+            'cities':CITIES if name=='yandex' else [],'channels':progress.current_diagnostics(name,cfg,assignments)}
+
+@app.post('/api/channel-retry')
+async def retry_channels(request: Request):
+    data=await picon_json(request)
+    ids=data.get('ids',[])
+    if not isinstance(ids,list) or not 1<=len(ids)<=50 or any(not isinstance(cid,str) or not re.fullmatch(r'[0-9]{1,12}',cid) for cid in ids):
+        raise HTTPException(400,'Выберите от 1 до 50 каналов')
+    if 'yandex' not in enabled(): raise HTTPException(409,'Источник Яндекс выключен')
+    cfg=settings()['sources']['yandex']
+    rows={r['id']:r for r in progress.current_diagnostics('yandex',cfg,regions.all())}
+    selected=[cid for cid in dict.fromkeys(ids) if cid in rows and rows[cid]['retry_ready'] and rows[cid]['status'] not in ('complete','cached')]
+    if not selected: raise HTTPException(409,'Нет проблемных каналов, готовых к повторной попытке')
+    if not launch(['yandex'],manual=True,target=selected): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    return {'started':True,'selected':len(selected),'deferred':len(set(ids))-len(selected)}
 
 @app.put('/api/channel-region/{cid}')
 async def set_channel_region(cid: str,request: Request):
@@ -743,7 +765,7 @@ async def set_channel_region(cid: str,request: Request):
         if not data.get('url') and data.get('region'):
             cfg=settings()['sources']['yandex']
             old=regions.all().get(cid,{})
-            row=next((r for r in progress.diagnostics('yandex',effective(cfg,old)) if r['id']==cid),{})
+            row=progress.saved_links('yandex').get(cid,{})
             url=old.get('url') or row.get('url','')
             if url: data['url']=channel_link(url,cid)[1]
         return regions.set(cid,data)

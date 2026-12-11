@@ -324,3 +324,37 @@ assert not calls,calls
 """
             result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_retry_saved_paths_uses_cache_and_avoids_catalogue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = """
+import main
+from datetime import datetime, timedelta, timezone
+from core.models import Channel, Programme
+from core.progress import collection_scope
+from unittest.mock import Mock
+from zoneinfo import ZoneInfo
+cfg={'enabled':True,'authorized':True,'timezone':'Europe/Moscow','region':'213','days_forward':2,'interval_hours':6}
+day=datetime.now(ZoneInfo(cfg['timezone'])).date()
+ch=Channel('1','Test','https://tv.yandex.ru/channel/test-1',name_verified=True)
+main.store.put('yandex',ch,day,[Programme(datetime.combine(day,datetime.min.time(),ZoneInfo(cfg['timezone'])),'Cached')],cache_scope=collection_scope(cfg))
+main.progress.save_diagnostic('yandex',cfg,ch,{'status':'partial','days':{}})
+calls=[]
+class Source:
+    all_channels=False;test_channel_limit=50
+    def __init__(self,cfg): self.region=cfg['region']
+    def collection_candidates(self): raise AssertionError('No catalogue request')
+    def schedule(self,ch,d):
+        calls.append((ch.id,d))
+        return [Programme(datetime.combine(d,datetime.min.time(),self.zone),'Test')]
+    def close(self): pass
+main.REGISTRY={'yandex':(Mock(Source=Source),{})}
+main.settings=lambda: {'sources':{'yandex':cfg}}
+main.lock.acquire();main.collect(['yandex'],['1'])
+assert calls==[('1',day-timedelta(days=1)),('1',day+timedelta(days=1))],calls
+r=main.progress.diagnostics('yandex',cfg)[0]
+assert r['status']=='complete' and r['reused']==1,r
+assert not main.quality.history('yandex')
+"""
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
