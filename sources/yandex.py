@@ -256,8 +256,8 @@ def parse_schedule(html, day, zone):
 SOURCE_META = {
     'title': 'Яндекс — экспериментальный модуль',
     'notice': 'Глобальный sitemap и расписания шести каналов в Москве подтверждены серверным тестом; доступность полного каталога не проверена. По умолчанию тестируется один канал. Используйте только при наличии необходимых прав: https://yandex.ru/legal/tv_termsofuse/ru/',
-    'defaults': {'enabled': False, 'timezone': 'Europe/Moscow', 'region': '213', 'delay': 2, 'authorized': False, 'all_channels': False, 'test_channel_limit': 1},
-    'fields': {'region': {'label': 'Регион', 'type': 'region'}, 'delay': {'label': 'Пауза между запросами, сек.', 'type': 'int', 'min': 2, 'max': 120}, 'authorized': {'label': 'Подтверждаю наличие необходимых разрешений', 'type': 'bool'}, 'test_channel_limit': {'label': 'Количество тестовых каналов (1–50)', 'type': 'int', 'min': 1, 'max': 50}, 'all_channels': {'label': 'Собирать весь обнаруженный каталог (вместо тестового лимита)', 'type': 'bool'}},
+    'defaults': {'enabled': False, 'timezone': 'Europe/Moscow', 'region': '213', 'delay': 2, 'authorized': False, 'auto_picons': False, 'all_channels': False, 'test_channel_limit': 1},
+    'fields': {'region': {'label': 'Регион', 'type': 'region'}, 'delay': {'label': 'Пауза между запросами, сек.', 'type': 'int', 'min': 2, 'max': 120}, 'authorized': {'label': 'Подтверждаю наличие необходимых разрешений', 'type': 'bool'}, 'auto_picons': {'label': 'Автоматически скачивать отсутствующие пиконы при сборе EPG (подтверждаю права на изображения)', 'type': 'bool'}, 'test_channel_limit': {'label': 'Количество тестовых каналов (1–50)', 'type': 'int', 'min': 1, 'max': 50}, 'all_channels': {'label': 'Собирать весь обнаруженный каталог (вместо тестового лимита)', 'type': 'bool'}},
     'requires_authorization': True,
 }
 

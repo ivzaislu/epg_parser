@@ -10,7 +10,7 @@ def utcnow():
 def scope(cfg):
     # A config change invalidates catalogue coverage until rediscovery.
     return json.dumps({k:v for k,v in cfg.items() if k not in
-        ('enabled','days_forward','interval_hours','delay','authorized','module')},
+        ('enabled','days_forward','interval_hours','delay','authorized','auto_picons','module')},
         sort_keys=True, ensure_ascii=False)
 
 class Quality:

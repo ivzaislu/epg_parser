@@ -42,8 +42,8 @@ class PiconTests(unittest.TestCase):
         self.p.save('demo.3',raster(),'auto')
         ids=['demo.1','demo.2','demo.3','demo.4']
         p=Picons(self.store,self.p.root)
-        self.assertEqual(p.select(ids,'scope',24,2,now),['demo.4','demo.3'])
-        self.assertEqual(p.select(ids,'scope',24,3,now+timedelta(hours=25)),['demo.4','demo.2','demo.3'])
+        self.assertEqual(p.select(ids,'scope',24,2,now),['demo.4'])
+        self.assertEqual(p.select(ids,'scope',24,3,now+timedelta(hours=25)),['demo.4','demo.2'])
         self.assertIn('demo.2',p.select(ids,'other',24,4,now))
 
     def test_logo_is_bound_to_matching_id(self):

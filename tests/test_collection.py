@@ -100,3 +100,62 @@ assert not main.state['running']
 """
             result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_inline_picons_missing_only_and_cdn_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = """
+import main, io
+from PIL import Image
+from unittest.mock import Mock
+from core.models import Channel, Programme, StopSource
+from datetime import datetime, timezone
+cfg={'enabled':True,'authorized':True,'auto_picons':True,'timezone':'UTC','region':'213','days_forward':2,'interval_hours':6}
+calls=[]; downloads=[]
+buf=io.BytesIO(); Image.new('RGBA',(40,20),(0,0,255,255)).save(buf,format='PNG'); png=buf.getvalue()
+class TestSource:
+    delay=2; last=0
+    def __init__(self,cfg): pass
+    def channels(self): return [Channel(str(i),str(i)) for i in range(1,7)]
+    def close(self): pass
+    def schedule(self,ch,d):
+        calls.append((ch.id,d))
+        self.last_channel_logo='' if ch.id=='3' else 'https://avatars.mds.yandex.net/get-tv-channel-logos/'+ch.id
+        return [Programme(datetime.combine(d,datetime.min.time(),timezone.utc),'Test')]
+class TestCDN:
+    def __init__(self,*args): pass
+    def close(self): pass
+    def fetch(self,url):
+        downloads.append(url.rsplit('/',1)[1])
+        if url.endswith('/5'): raise StopSource('CDN HTTP 403')
+        return png
+main.CDN=TestCDN
+main.REGISTRY={'yandex':(Mock(Source=TestSource),{})}
+main.settings=lambda: {'sources':{'yandex':cfg}}
+main.picons.save('yandex.1',png,'auto')
+main.picons.save('yandex.2',png,'manual')
+main.lock.acquire(); main.collect(['yandex'])
+s=main.state['sources']['yandex']
+assert downloads==['4','5'],downloads
+assert len(calls)==18,calls
+assert (s['success'],s['errors'],s['picons_saved'],s['picons_existing'],s['picons_missing'],s['picons_errors'])==(18,0,1,2,1,1),s
+assert s['picons_blocked']
+assert main.picons.get('yandex.4')[1]=='auto'
+assert main.picons.original_path('yandex.4','auto').read_bytes()==png
+assert not main.picons.get('yandex.6')[0]
+assert main.picons.get('yandex.2')[1]=='manual'
+# Existing files, missing-logo cooldown and failed download cooldown.
+downloads.clear(); calls.clear()
+main.lock.acquire(); main.collect(['yandex'])
+assert downloads==['6'],downloads
+assert len(calls)==18,calls
+assert main.state['sources']['yandex']['picons_deferred']==2
+# Opt-out leaves EPG untouched and does not fetch another image.
+cfg['auto_picons']=False
+main.picons.remove('yandex.4')
+downloads.clear()
+main.lock.acquire(); main.collect(['yandex'])
+assert downloads==[]
+assert main.state['sources']['yandex']['success']==18
+"""
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp),capture_output=True,text=True,timeout=30)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)

@@ -51,6 +51,78 @@ def message(s, source=None):
     log.info(s); state['messages']=(state['messages']+[s])[-100:]
     if source is not None:
         source['messages']=(source['messages']+[s])[-50:]
+PICON_RETRY_HOURS=168
+
+def picon_wait(source):
+    if halted(): raise StopSource('Picon job stopped')
+    time.sleep(max(0,source.delay-(time.monotonic()-source.last)))
+    if halted(): raise StopSource('Picon job stopped')
+    source.last=time.monotonic()
+
+class InlinePicons:
+    """One bounded attempt per missing channel, on an existing EPG page."""
+    def __init__(self,source,cfg,global_cfg,stat):
+        self.source=source
+        self.scope=collection_scope(cfg)
+        self.global_cfg=global_cfg
+        self.stat=stat
+        self.attempts=picons.attempts(self.scope)
+        self.cutoff=datetime.now(timezone.utc)-timedelta(hours=PICON_RETRY_HOURS)
+        self.done=set()
+        self.cdn=None
+        self.blocked=False
+
+    def eligible(self,cid):
+        if self.blocked or halted() or cid in self.done or not ID.fullmatch(cid): return False
+        if picons.get(cid)[0]:
+            self.done.add(cid)
+            self.stat['picons_existing']+=1
+            return False
+        stamp=self.attempts.get(cid,{}).get('last_attempt')
+        if stamp and datetime.fromisoformat(stamp)>self.cutoff:
+            self.done.add(cid)
+            self.stat['picons_deferred']+=1
+            return False
+        return True
+
+    def attempt(self,cid,channel,logo):
+        if not self.eligible(cid) or not logo: return
+        self.done.add(cid)
+        label=f'{channel.name} ({cid})'
+        try:
+            disk_guard(self.global_cfg)
+            if self.cdn is None:
+                from sources.yandex import AGENT
+                self.cdn=CDN(AGENT,lambda:picon_wait(self.source))
+            message(f'Picons/EPG: {label}: logo found {logo}',self.stat)
+            data=self.cdn.fetch(logo)
+            disk_guard(self.global_cfg)
+            picons.save(cid,data,'auto')
+            picons.record(cid,self.scope,'Сохранён')
+            self.stat['picons_saved']+=1
+            message(f'Picons/EPG: {label}: saved',self.stat)
+        except StopSource as exc:
+            self.blocked=True
+            if halted(): return
+            picons.record(cid,self.scope,str(exc))
+            self.stat['picons_errors']+=1
+            self.stat['picons_blocked']=True
+            message(f'Picons/EPG: {label}: CDN остановлен до следующего запуска: {exc}',self.stat)
+        except ValueError as exc:
+            picons.record(cid,self.scope,str(exc))
+            self.stat['picons_errors']+=1
+            message(f'Picons/EPG: {label}: {exc}',self.stat)
+
+    def missing(self,cid,channel):
+        if not self.eligible(cid): return
+        self.done.add(cid)
+        picons.record(cid,self.scope,'Логотип не распознан')
+        self.stat['picons_missing']+=1
+        message(f'Picons/EPG: {channel.name} ({cid}): logo not recognized',self.stat)
+
+    def close(self):
+        if self.cdn: self.cdn.close()
+
 def collect(names):
     try:
         state.update(running=True,messages=[],success=0,errors=0,skipped=0,reused=0,current=None)
@@ -63,11 +135,14 @@ def collect(names):
             previous=state['sources'].get(name,{})
             stat={'running':True,'last_run':None,'last_success':previous.get('last_success'),'channels':0,'expected':0,'success':0,'errors':0,'skipped':0,'reused':0,'skipped_channels':0,'skipped_unrequested':0,'missing_schedule_days':0,'unavailable_schedule_days':0,'channels_with_data':0,'completed_channels':0,'messages':[]}
             state['sources'][name]=stat
-            source=None
+            source=None; inline=None
             try:
                 disk_guard(c)
                 state['current']={'source':name,'channel':None,'date':None}
                 source=REGISTRY[name][0].Source(cfg)
+                if name=='yandex' and cfg.get('authorized') is True and cfg.get('auto_picons') is True:
+                    stat.update(picons_saved=0,picons_existing=0,picons_missing=0,picons_errors=0,picons_deferred=0,picons_blocked=False)
+                    inline=InlinePicons(source,cfg,c,stat)
                 rotating=callable(getattr(source,'collection_candidates',None))
                 if rotating:
                     candidates=list({ch.id:ch for ch in source.collection_candidates()}.values())
@@ -80,6 +155,7 @@ def collect(names):
                 channels=list({ch.id:ch for ch in channels}.values())
                 with store.db() as db:
                     known_names={cid:(label,bool(verified)) for cid,label,verified in db.execute('SELECT id,name,name_verified FROM channels WHERE source=?',(name,))}
+                    known_logos=dict(db.execute('SELECT id,logo FROM channels WHERE source=?',(name,))) if inline else {}
                 channels=[replace(ch,name=known_names[name+'.'+ch.id][0],name_verified=True) if known_names.get(name+'.'+ch.id,('',False))[1] else ch for ch in channels]
                 stat['channel_names']={ch.id:ch.name for ch in channels}
                 stat['verified_names']=[ch.id for ch in channels if ch.name_verified]
@@ -92,7 +168,9 @@ def collect(names):
                 stat['finished_ids']=[]
                 for channel in channels:
                     if halted(): break
-                    saved=0
+                    saved=0; fetched=False
+                    cid=name+'.'+channel.id
+                    if inline: inline.eligible(cid)
                     fresh=progress.fresh_days(name,cfg,channel) if rotating else set()
                     for delta in range(-1,cfg['days_forward']):
                         if halted(): break
@@ -104,6 +182,7 @@ def collect(names):
                             else:
                                 disk_guard(c)
                                 events=source.schedule(channel,d)
+                                fetched=True
                                 original=getattr(source,'last_channel_name','')
                                 if original:
                                     channel=replace(channel,name=original,name_verified=True)
@@ -119,6 +198,8 @@ def collect(names):
                                 state['success']+=1; stat['success']+=1
                             saved+=1
                             if saved==1: stat['channels_with_data']+=1
+                            if inline:
+                                inline.attempt(cid,channel,channel.logo or known_logos.get(cid,''))
                         except ChannelUnavailable as exc:
                             remaining=cfg['days_forward']-delta
                             state['skipped']+=remaining; stat['skipped']+=remaining
@@ -137,6 +218,7 @@ def collect(names):
                             state['errors']+=1; stat['errors']+=1
                             message(f'{name}/{channel.id} ({channel.name})/{d}: {exc}',stat)
                     if not halted():
+                        if inline and fetched and not (channel.logo or known_logos.get(cid,'')): inline.missing(cid,channel)
                         if rotating: progress.finish_channel(name,cfg,channel)
                         stat['finished_ids'].append(channel.id)
                     if saved==cfg['days_forward']+1:
@@ -148,6 +230,7 @@ def collect(names):
                 state['errors']+=1; stat['errors']+=1; message(f'{name}: {exc}',stat)
             finally:
                 try:
+                    if inline: inline.close()
                     if source is not None: source.close()
                 except Exception as exc:
                     state['errors']+=1; stat['errors']+=1; message(f'{name}: close: {exc}',stat)
@@ -385,16 +468,13 @@ def collect_picons(cfg,interval,limit,names_only=False):
         else:
             selected=picons.select(eligible,scope,interval,limit)
         picon_state['selected']=len(selected)
-        def wait():
-            if halted(): raise StopSource('Picon job stopped')
-            time.sleep(max(0,source.delay-(time.monotonic()-source.last)))
-            source.last=time.monotonic()
+        def wait(): picon_wait(source)
         from sources.yandex import channel_logo, channel_name, AGENT
         if not names_only: cdn=CDN(AGENT,wait)
         for cid in selected:
             if halted(): break
             disk_guard(c)
-            if not names_only and picons.get(cid)[1]=='manual': continue
+            if not names_only and picons.get(cid)[0]: continue
             ch=items[cid.split('.',1)[1]]
             picon_state['message']=known[cid][0]+' ('+cid+')'
             try:

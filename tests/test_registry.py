@@ -13,6 +13,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(self.config['sources']['demo']['days_forward'],4)
         self.assertEqual(self.config['sources']['demo']['interval_hours'],9)
         self.assertFalse(self.config['sources']['yandex']['enabled'])
+        self.assertFalse(self.config['sources']['yandex']['auto_picons'])
     def test_form_validation(self):
         cfg=self.config['sources']['yandex']
         meta=self.registry['yandex'][1]

@@ -168,10 +168,10 @@ class Picons:
         for cid in ids:
             if not ID.fullmatch(cid): continue
             path,kind=self.get(cid)
-            if kind=='manual': continue
+            if path: continue
             stamp=attempts.get(cid)
             if stamp and datetime.fromisoformat(stamp)>cutoff: continue
-            due.append((bool(path),stamp or '',cid))
+            due.append((False,stamp or '',cid))
         return [cid for _,_,cid in sorted(due)[:limit]]
 
     def record(self,cid,scope,result,now=None):
