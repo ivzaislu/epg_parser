@@ -46,6 +46,11 @@ class Store:
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
             if source == 'yandex':
+                # One active regional schedule per stable channel ID. Switch only
+                # after a nonempty validated new schedule is ready to commit.
+                if cache_scope is not None and c.execute('SELECT 1 FROM schedule_updates WHERE channel=? AND cache_scope IS NOT NULL AND cache_scope<>?',(cid,cache_scope)).fetchone():
+                    c.execute('DELETE FROM programmes WHERE channel=?',(cid,))
+                    c.execute('DELETE FROM schedule_updates WHERE channel=?',(cid,))
                 count, first, last = c.execute(
                     'SELECT COUNT(*), MIN(start), MAX(start) FROM programmes WHERE channel=? AND day=?',
                     (cid,day.isoformat())).fetchone()

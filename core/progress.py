@@ -48,7 +48,7 @@ class Progress:
     def save_diagnostic(self,name,cfg,channel,result):
         stamp=datetime.now(timezone.utc).isoformat()
         payload={**result,'id':channel.id,'name':channel.name,'name_verified':channel.name_verified,
-                 'region':str(cfg.get('region','')),'timezone':cfg['timezone'],'attempted_at':stamp}
+                 'region':str(cfg.get('region','')),'timezone':cfg['timezone'],'attempted_at':stamp,'url':channel.url}
         with self.store.db() as c:
             c.execute('INSERT OR REPLACE INTO channel_diagnostics VALUES (?,?,?,?,?)',
                       (name,collection_scope(cfg),channel.id,stamp,json.dumps(payload,ensure_ascii=False)))

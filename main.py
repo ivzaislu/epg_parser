@@ -13,6 +13,8 @@ from core.store import Store
 from core.quality import Quality
 from core.progress import Progress, collection_scope
 from core.diagnostics import new_result, mark as mark_day, finish as finish_diagnostic
+from core.channel_regions import Regions, CITIES, effective, channel_link
+from core.models import Channel
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
 from core.picon_processing import profile as validate_picon_profile
@@ -32,6 +34,7 @@ TEST_MODE=os.environ.get('EPG_TEST_MODE')=='1'
 REGISTRY=discover_modules(include_test=TEST_MODE)
 quality=Quality(store)
 progress=Progress(store)
+regions=Regions(store)
 picons=Picons(store,DATA/'picons')
 if not TEST_MODE:
     remove_demo_data(store,picons)
@@ -133,7 +136,7 @@ class InlinePicons:
     def close(self):
         if self.cdn: self.cdn.close()
 
-def collect(names):
+def collect(names,target=None):
     try:
         state.update(running=True,messages=[],success=0,errors=0,skipped=0,reused=0,current=None)
         c=settings()
@@ -145,7 +148,9 @@ def collect(names):
             previous=state['sources'].get(name,{})
             stat={'running':True,'last_run':None,'last_success':previous.get('last_success'),'channels':0,'expected':0,'success':0,'errors':0,'skipped':0,'reused':0,'skipped_channels':0,'skipped_unrequested':0,'missing_schedule_days':0,'unavailable_schedule_days':0,'channels_with_data':0,'completed_channels':0,'messages':[]}
             state['sources'][name]=stat
-            source=None; inline=None; diagnostic=None; channel=None
+            source=None; inline=None; diagnostic=None; channel=None; channel_cfg=cfg
+            assignments=regions.all() if name=='yandex' else {}
+            stat['targeted']=bool(target)
             stat['channel_results']={}
             try:
                 disk_guard(c)
@@ -156,9 +161,18 @@ def collect(names):
                     inline=InlinePicons(source,cfg,c,stat)
                 rotating=callable(getattr(source,'collection_candidates',None))
                 if rotating:
-                    candidates=list({ch.id:ch for ch in source.collection_candidates()}.values())
+                    if target and assignments.get(target,{}).get('url'):
+                        candidates=[Channel(target,target,assignments[target]['url'])]
+                    else:
+                        candidates=list({ch.id:ch for ch in source.collection_candidates()}.values())
+                    by_id={ch.id:ch for ch in candidates}
+                    for cid,a in assignments.items():
+                        if a.get('url') and cid not in by_id:
+                            by_id[cid]=Channel(cid,cid,a['url'])
+                    candidates=[ch for ch in by_id.values() if not assignments.get(ch.id,{}).get('excluded')]
                     limit=None if source.all_channels else source.test_channel_limit
-                    channels=progress.select(name,cfg,candidates,limit)
+                    channels=[ch for ch in candidates if ch.id==target] if target else progress.select(name,cfg,candidates,limit)
+                    if target and not channels: raise ValueError('Канал не найден в каталоге или исключён; проверьте ссылку и настройки')
                     stat['selected_ids']=[ch.id for ch in channels]
                     message(f"{name}: очередь: выбрано {len(channels)} из {len(candidates)}, ID: {','.join(stat['selected_ids'])}",stat)
                 else:
@@ -171,21 +185,29 @@ def collect(names):
                 stat['selected_ids']=[ch.id for ch in channels]
                 stat['channel_names']={ch.id:ch.name for ch in channels}
                 stat['verified_names']=[ch.id for ch in channels if ch.name_verified]
-                quality.catalogue(name,cfg,channels)
+                if not target: quality.catalogue(name,cfg,channels)
                 stat['channels']=len(channels)
                 stat['candidate_count']=getattr(source,'candidate_count',len(channels))
                 stat['expected']=len(channels)*(cfg['days_forward']+1)
                 message(f'{name}: найдено каналов {len(channels)}',stat)
-                day=datetime.now(ZoneInfo(cfg['timezone'])).date()
                 stat['finished_ids']=[]
                 for channel in channels:
                     if halted(): break
                     saved=0; fetched=False
+                    assignment=assignments.get(channel.id,{})
+                    channel_cfg=effective(cfg,assignment)
+                    if name=='yandex' and rotating:
+                        source.region=str(channel_cfg['region']); source.zone=ZoneInfo(channel_cfg['timezone'])
+                        if assignment.get('url') or assignment.get('region'):
+                            _,url=channel_link(assignment.get('url') or channel.url,channel.id)
+                            channel=replace(channel,url=url)
+                        if inline: inline.scope=collection_scope(channel_cfg)
+                    day=datetime.now(ZoneInfo(channel_cfg['timezone'])).date()
                     diagnostic=new_result(cfg['days_forward']+1)
                     stat['channel_results'][channel.id]=diagnostic
                     cid=name+'.'+channel.id
                     if inline: inline.eligible(cid)
-                    fresh=progress.fresh_days(name,cfg,channel) if rotating else set()
+                    fresh=progress.fresh_days(name,channel_cfg,channel) if rotating and not target else set()
                     for delta in range(-1,cfg['days_forward']):
                         if halted(): break
                         d=day+timedelta(days=delta)
@@ -207,7 +229,7 @@ def collect(names):
                                 logo=getattr(source,'last_channel_logo','')
                                 if logo: channel=replace(channel,logo=logo)
                                 if rotating:
-                                    store.put(name,channel,d,events,cache_scope=collection_scope(cfg))
+                                    store.put(name,channel,d,events,cache_scope=collection_scope(channel_cfg))
                                 else:
                                     store.put(name,channel,d,events)
                                 state['success']+=1; stat['success']+=1
@@ -246,11 +268,11 @@ def collect(names):
                             state['errors']+=1; stat['errors']+=1
                             message(f'{name}/{channel.id} ({channel.name})/{d}: {exc}',stat)
                     finish_diagnostic(diagnostic,halted())
-                    stat['channel_results'][channel.id]=progress.save_diagnostic(name,cfg,channel,diagnostic)
+                    stat['channel_results'][channel.id]=progress.save_diagnostic(name,channel_cfg,channel,diagnostic)
                     diagnostic=None
                     if not halted():
                         if inline and fetched and not (channel.logo or known_logos.get(cid,'')): inline.missing(cid,channel)
-                        if rotating: progress.finish_channel(name,cfg,channel)
+                        if rotating and not target: progress.finish_channel(name,cfg,channel)
                         stat['finished_ids'].append(channel.id)
                     if saved==cfg['days_forward']+1:
                         stat['completed_channels']+=1
@@ -262,7 +284,7 @@ def collect(names):
             finally:
                 if diagnostic is not None and channel is not None:
                     finish_diagnostic(diagnostic,True)
-                    try: stat['channel_results'][channel.id]=progress.save_diagnostic(name,cfg,channel,diagnostic)
+                    try: stat['channel_results'][channel.id]=progress.save_diagnostic(name,channel_cfg,channel,diagnostic)
                     except (sqlite3.DatabaseError,OSError) as exc:
                         paused.set(); message(f'Диагностика не сохранена: {exc}',stat)
                 try:
@@ -273,10 +295,12 @@ def collect(names):
                 stat.update(running=False,last_run=datetime.now().astimezone().isoformat(timespec='seconds'))
                 if stat['expected'] and stat['success']+stat['reused']==stat['expected'] and not stat['errors']:
                     stat['last_success']=stat['last_run']
-                try: quality.finish(name,stat)
+                try:
+                    if not target: quality.finish(name,stat)
                 except (sqlite3.DatabaseError,OSError) as exc:
                     paused.set(); message(f'История не сохранена: {exc}',stat)
                     raise
+                if target: state['sources'][name]=previous
                 log.info('%s: использовано свежих расписаний из SQLite %d',name,stat['reused'])
                 log.info('%s: нет опубликованного расписания %d, недоступных отдельных дней %d',name,stat['missing_schedule_days'],stat['unavailable_schedule_days'])
                 log.info('%s: сохранено %d/%d, пропущено %d, ошибок %d; каналы с данными %d, полные %d, пропущенные %d',name,stat['success'],stat['expected'],stat['skipped'],stat['errors'],stat['channels_with_data'],stat['completed_channels'],stat['skipped_channels'])
@@ -287,7 +311,7 @@ def collect(names):
         state['errors']+=1; message(str(exc))
     finally:
         state.update(running=False,current=None,last_run=datetime.now().astimezone().isoformat(timespec='seconds')); lock.release()
-def launch(names=None, manual=False):
+def launch(names=None, manual=False,target=None):
     if not lock.acquire(blocking=False): return False
     if paused.is_set() and not manual:
         lock.release(); return False
@@ -295,7 +319,7 @@ def launch(names=None, manual=False):
     cancel.clear()
     state['running']=True
     try:
-        threading.Thread(target=collect,args=(list(REGISTRY) if names is None else list(names),),daemon=True).start()
+        threading.Thread(target=collect,args=(list(REGISTRY) if names is None else list(names),target),daemon=True).start()
     except Exception:
         state['running']=False; lock.release(); raise
     return True
@@ -664,8 +688,40 @@ def quality_report():
 def channel_diagnostics(name: str):
     if name not in REGISTRY: raise HTTPException(404,'Unknown source')
     cfg=settings()['sources'][name]
+    rows=progress.diagnostics(name,cfg)
+    assignments=regions.all() if name=='yandex' else {}
+    by_id={r['id']:r for r in rows}
+    for cid,a in assignments.items():
+        local=next((r for r in progress.diagnostics(name,effective(cfg,a)) if r['id']==cid),None)
+        if local: by_id[cid]=local
+        if cid not in by_id: by_id[cid]={'id':cid,'name':cid,'status':'unknown','expected':0,'days':{},'attempted_at':None}
+    for cid,row in by_id.items(): row['assignment']=assignments.get(cid,{})
     return {'source':name,'region':str(cfg.get('region','')),'timezone':cfg['timezone'],
-            'channels':progress.diagnostics(name,cfg)}
+            'cities':CITIES if name=='yandex' else [],'channels':list(by_id.values())}
+
+@app.put('/api/channel-region/{cid}')
+async def set_channel_region(cid: str,request: Request):
+    data=await picon_json(request)
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    try:
+        # Remember the catalogue path if known, without guessing a slug.
+        if not data.get('url') and data.get('region'):
+            cfg=settings()['sources']['yandex']
+            old=regions.all().get(cid,{})
+            row=next((r for r in progress.diagnostics('yandex',effective(cfg,old)) if r['id']==cid),{})
+            url=old.get('url') or row.get('url','')
+            if url: data['url']=channel_link(url,cid)[1]
+        return regions.set(cid,data)
+    except (ValueError,TypeError,AttributeError) as exc: raise HTTPException(400,str(exc))
+    finally: lock.release()
+
+@app.post('/api/channel-refresh/{cid}')
+def refresh_channel(cid: str):
+    if not re.fullmatch(r'[0-9]{1,12}',cid): raise HTTPException(400,'Invalid channel ID')
+    if 'yandex' not in enabled(): raise HTTPException(409,'Источник Яндекс выключен')
+    if regions.all().get(cid,{}).get('excluded'): raise HTTPException(409,'Канал исключён из сбора')
+    if not launch(['yandex'],manual=True,target=cid): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    return {'started':True}
 
 @app.get('/api/history/{name}')
 def source_history(name: str, limit: int=20):
