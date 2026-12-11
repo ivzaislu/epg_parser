@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from bs4 import BeautifulSoup
 from core.images import image_url
-from core.models import Channel, Programme, StopSource, ChannelUnavailable, ScheduleUnavailable
+from core.models import Channel, Programme, StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
 
 HOST = 'https://tv.yandex.ru'
 AGENT = 'ModularEPG/' + (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()
@@ -174,6 +174,12 @@ def parse_schedule(html, day, zone):
     previous = None
     current = day
     marked_rows = soup.select('.channel-schedule__event')
+    # AIVA, 2026-12-14: HTTP 200, no h3/event rows, explicit empty splash.
+    # Require both the observed selector and its text, not just empty HTML.
+    if not marked_rows and not soup.find('h3'):
+        if any(' '.join(node.get_text(' ', strip=True).split()) == 'Информация о сеансах отсутствует'
+               for node in soup.select('.channel-schedule__empty-splash')):
+            raise ScheduleNotPublished('No schedule published: Информация о сеансах отсутствует')
     for parent, heading, clock in schedule_rows(soup, marked_rows):
         title = heading.get_text(' ', strip=True)
         if previous is not None and clock < previous:
@@ -306,6 +312,8 @@ class Source:
             raise
         try:
             events = parse_schedule(html, day, self.zone)
+        except ScheduleNotPublished:
+            raise
         except ScheduleNotRecognized as exc:
             raise StopSource(f'Unrecognized schedule: {exc}') from exc
         except ValueError as exc:

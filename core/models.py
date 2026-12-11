@@ -36,3 +36,7 @@ class ChannelUnavailable(ValueError):
 
 class ScheduleUnavailable(ValueError):
     """Skip only this channel/date; preserve cached data."""
+
+
+class ScheduleNotPublished(ScheduleUnavailable):
+    """The source explicitly reports no schedule for the requested day."""

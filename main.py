@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, Response, RedirectResponse, JSONResp
 from core.store import Store
 from core.quality import Quality
 from core.images import image_url
-from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable
+from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
 from core.registry import discover_modules, merged_config, fields_for, apply_form, due_sources
 
 logging.basicConfig(level=logging.INFO)
@@ -42,7 +42,7 @@ def collect(names):
             cfg=c['sources'].get(name,{})
             if name not in REGISTRY or not cfg.get('enabled'): continue
             previous=state['sources'].get(name,{})
-            stat={'running':True,'last_run':None,'last_success':previous.get('last_success'),'channels':0,'expected':0,'success':0,'errors':0,'skipped':0,'skipped_channels':0,'skipped_unrequested':0,'channels_with_data':0,'completed_channels':0,'messages':[]}
+            stat={'running':True,'last_run':None,'last_success':previous.get('last_success'),'channels':0,'expected':0,'success':0,'errors':0,'skipped':0,'skipped_channels':0,'skipped_unrequested':0,'missing_schedule_days':0,'unavailable_schedule_days':0,'channels_with_data':0,'completed_channels':0,'messages':[]}
             state['sources'][name]=stat
             source=None
             try:
@@ -75,6 +75,8 @@ def collect(names):
                             break
                         except ScheduleUnavailable as exc:
                             state['skipped']+=1; stat['skipped']+=1
+                            key='missing_schedule_days' if isinstance(exc,ScheduleNotPublished) else 'unavailable_schedule_days'
+                            stat[key]+=1
                             message(f'{name}/{channel.id}/{d}: {exc}',stat)
                         except StopSource: raise
                         except Exception as exc:
@@ -93,6 +95,7 @@ def collect(names):
                 if stat['expected'] and stat['success']==stat['expected'] and not stat['errors']:
                     stat['last_success']=stat['last_run']
                 quality.finish(name,stat)
+                log.info('%s: нет опубликованного расписания %d, недоступных отдельных дней %d',name,stat['missing_schedule_days'],stat['unavailable_schedule_days'])
                 log.info('%s: сохранено %d/%d, пропущено %d, ошибок %d; каналы с данными %d, полные %d, пропущенные %d',name,stat['success'],stat['expected'],stat['skipped'],stat['errors'],stat['channels_with_data'],stat['completed_channels'],stat['skipped_channels'])
         store.prune()
     except Exception as exc:
@@ -196,6 +199,7 @@ def source_panel(name,meta,cfg):
     return f'''<section><h2>{esc(meta['title'])}</h2>{notice}
     <p>Кандидатов обнаружено: {stat.get('candidate_count',stat.get('channels',0))} · Каналов выбрано для сбора: {stat.get('channels',0)} · Расписаний: {stat.get('success',0)} · Пропущено дней: {stat.get('skipped',0)} · Ошибок: {stat.get('errors',0)} · Последний запуск: {esc(stat.get('last_run') or '—')}</p>
     <p>Каналов с сохранёнными данными в этом запуске: {stat.get('channels_with_data','—')} · Полностью собраны: {stat.get('completed_channels','—')} · Пропущены по региональному редиректу: {stat.get('skipped_channels',0)}</p>
+    <p>Дней без опубликованной программы: {stat.get('missing_schedule_days','—')} · Недоступных отдельных дней: {stat.get('unavailable_schedule_days','—')}</p>
     <p>Покрытие выбранных каналов: {esc(percent)} · Каналы на сегодня: {q['channels_today']} · Все дни: {q['channels_all_days']} · Пропуски дней: {esc(q['missing_channel_days'] if q['missing_channel_days'] is not None else '—')}</p>
     <p>Разрывы &gt; 5 мин: {q['gaps_over_5min']} · Пересечения: {q['overlaps']} · Неизвестный stop: {q['unknown_stops']} · Устаревших дней: {q['stale_channel_days']} · Неизвестная свежесть: {q['unknown_freshness_channel_days']}</p>
     <p>Последний полный успешный сбор: {esc(q['last_success'] or '—')}</p>

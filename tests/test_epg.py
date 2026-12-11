@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from xml.etree import ElementTree as ET
 from sources.yandex import discover, parse_schedule, CatalogueNotRecognized, parse_sitemap, discover_sitemaps, SITEMAP, Source as Yandex
-from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable
+from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
 from tests.live_yandex import probe
 from unittest.mock import Mock
 import httpx
@@ -174,6 +174,31 @@ class Tests(unittest.TestCase):
                 source.client.get.assert_called_once_with(url)
         with self.assertRaises(StopSource):
             source._request('https://tv.yandex.ru/213')
+    def test_explicit_empty_schedule_is_local(self):
+        source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
+        self.addCleanup(source.close)
+        ch=Channel('1326','Aiva','https://tv.yandex.ru/channel/aiva-1326')
+        day=date(2026,12,14)
+        source._get=Mock(return_value='<div class="channel-controller__schedule"><div class="channel-schedule__empty-splash">Информация о сеансах отсутствует</div></div>')
+        with self.assertRaises(ScheduleNotPublished):
+            source.schedule(ch,day)
+        source._get.assert_called_once_with('https://tv.yandex.ru/213/channel/aiva-1326?date=2026-12-14')
+
+    def test_empty_marker_requires_matching_text_and_no_events(self):
+        source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
+        self.addCleanup(source.close)
+        ch=Channel('1326','Aiva','https://tv.yandex.ru/channel/aiva-1326')
+        day=date(2026,12,14)
+        for markup in ('<p>Информация о сеансах отсутствует</p>',
+                       '<div class="channel-schedule__empty-splash">Unknown</div>',
+                       '<div class="channel-schedule__empty-splash"></div>'):
+            with self.subTest(markup=markup):
+                source._get=Mock(return_value=markup)
+                with self.assertRaises(StopSource):
+                    source.schedule(ch,day)
+        source._get=Mock(return_value='<div class="channel-schedule__empty-splash">Информация о сеансах отсутствует</div><div class="channel-schedule__event">12:00<h3>Test</h3></div>')
+        self.assertEqual(len(source.schedule(ch,day)),1)
+
     def test_schedule_404_is_local(self):
         source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
         self.addCleanup(source.close)
