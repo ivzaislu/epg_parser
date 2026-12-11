@@ -18,6 +18,7 @@ from core.models import Channel
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
 from core.picon_processing import profile as validate_picon_profile
+from core.picon_background import style as validate_background
 from core.test_cleanup import remove_demo_data
 from dataclasses import replace
 from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
@@ -201,7 +202,10 @@ def collect(names,target=None):
                         if assignment.get('url') or assignment.get('region'):
                             _,url=channel_link(assignment.get('url') or channel.url,channel.id)
                             channel=replace(channel,url=url)
-                        if inline: inline.scope=collection_scope(channel_cfg)
+                        if inline:
+                            scope=collection_scope(channel_cfg)
+                            if scope!=inline.scope:
+                                inline.scope=scope; inline.attempts=picons.attempts(scope)
                     day=datetime.now(ZoneInfo(channel_cfg['timezone'])).date()
                     diagnostic=new_result(cfg['days_forward']+1)
                     stat['channel_results'][channel.id]=diagnostic
@@ -229,7 +233,7 @@ def collect(names,target=None):
                                 logo=getattr(source,'last_channel_logo','')
                                 if logo: channel=replace(channel,logo=logo)
                                 if rotating:
-                                    store.put(name,channel,d,events,cache_scope=collection_scope(channel_cfg))
+                                    store.put(name,channel,d,events,cache_scope=collection_scope(channel_cfg),replace_scope=bool(assignment.get('region')))
                                 else:
                                     store.put(name,channel,d,events)
                                 state['success']+=1; stat['success']+=1
@@ -422,14 +426,15 @@ def picon_list():
     cfg=settings()['sources'].get('yandex',{})
     attempts=picons.attempts(collection_scope(cfg)) if cfg else {}
     rows=channels()
-    meta=picons.metadata(); current_profile=picons.profile()
+    meta=picons.metadata(); current_profile=picons.profile(); backgrounds=picons.backgrounds()
     for row in rows:
         _,kind=picons.get(row['id'])
         processing=meta.get((row['id'],kind),{})
-        row.update(kind=kind,processing=processing,standard=bool(kind and processing.get('profile')==current_profile),**attempts.get(row['id'],{}))
+        row.update(kind=kind,processing=processing,background_override=backgrounds.get(row['id']),standard=bool(kind and processing.get('profile')==current_profile),**attempts.get(row['id'],{}))
     return {'channels':rows,'total':len(rows),'local':sum(bool(r['picon']) for r in rows),
             'verified_names':sum(r['name_verified'] for r in rows),'profile':current_profile,
-            'standard':sum(r['standard'] for r in rows),
+            'standard':sum(r['standard'] for r in rows),'background':picons.background(),
+            'custom_background':(picons.root/'custom-background.bin').is_file(),
             'source_ready':bool(cfg.get('enabled') and cfg.get('authorized') is True),
             'download_ready':bool(cfg.get('enabled') and cfg.get('authorized') is True and cfg.get('picons_authorized') is True),
             'auto_picons':cfg.get('auto_picons') is True and cfg.get('picons_authorized') is True,
@@ -500,11 +505,13 @@ def original_preview(cid: str):
 async def preview_picon(cid: str,request: Request):
     known_channel(cid)
     data=await picon_json(request)
-    try: result=await run_in_threadpool(picons.preview,cid,validate_picon_profile(data))
+    try:
+        background=data.pop('background',None)
+        result=await run_in_threadpool(picons.preview,cid,validate_picon_profile(data),background=background)
     except ValueError as exc: raise HTTPException(400,str(exc))
     return Response(result,media_type='image/png',headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
-def process_local_picons(tasks,p,restore):
+def process_local_picons(tasks,p,restore,restyle=False):
     try:
         cfg=settings()
         for cid,kind in tasks:
@@ -512,7 +519,8 @@ def process_local_picons(tasks,p,restore):
             disk_guard(cfg)
             picon_state['message']=cid+' ('+kind+')'
             try:
-                picons.reprocess(cid,kind,p,restore=restore)
+                if restyle: picons.restyle(cid,kind)
+                else: picons.reprocess(cid,kind,p,restore=restore)
                 picon_state['saved']+=1
             except ValueError as exc:
                 picon_state['errors']+=1
@@ -532,9 +540,9 @@ async def process_picons(request: Request):
     data=await picon_json(request)
     mode=data.get('mode','all')
     ids=data.get('ids',[])
-    if mode not in ('all','outdated','selected','restore') or not isinstance(ids,list) or len(ids)>2000 or any(not isinstance(x,str) or not ID.fullmatch(x) for x in ids):
+    if mode not in ('all','outdated','selected','restore','background','background_selected') or not isinstance(ids,list) or len(ids)>2000 or any(not isinstance(x,str) or not ID.fullmatch(x) for x in ids):
         raise HTTPException(400,'Invalid processing selection')
-    if mode in ('selected','restore') and not ids: raise HTTPException(400,'Select channels')
+    if mode in ('selected','restore','background_selected') and not ids: raise HTTPException(400,'Select channels')
     if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
     try:
         p=picons.profile()
@@ -543,7 +551,7 @@ async def process_picons(request: Request):
             known={r[0] for r in db.execute('SELECT id FROM channels')}
         if any(cid not in known for cid in ids): raise HTTPException(404,'Unknown channel')
         tasks=[]
-        for cid in sorted(known if mode in ('all','outdated') else set(ids)):
+        for cid in sorted(known if mode in ('all','outdated','background') else set(ids)):
             for kind in ('manual','auto'):
                 if not ID.fullmatch(cid) or not picons.path(cid,kind).is_file(): continue
                 if mode=='restore' and picons.get(cid)[1]!=kind: continue
@@ -552,10 +560,38 @@ async def process_picons(request: Request):
         cancel.clear()
         picon_state.update(running=True,selected=len(tasks),done=0,saved=0,missing=0,errors=0,
                            recognized=0,names_updated=0,names_only=False,processing=True,message='Локальная обработка')
-        threading.Thread(target=process_local_picons,args=(tasks,p,mode=='restore'),daemon=True).start()
+        threading.Thread(target=process_local_picons,args=(tasks,p,mode=='restore',mode in ('background','background_selected')),daemon=True).start()
     except Exception:
         picon_state['running']=False; lock.release(); raise
     return {'started':True,'selected':len(tasks)}
+
+@app.put('/api/picon-background')
+async def set_background(request: Request):
+    data=await picon_json(request)
+    cid=data.get('channel','')
+    if not isinstance(cid,str): raise HTTPException(400,'Invalid channel')
+    if cid: known_channel(cid)
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    try:
+        disk_guard(settings())
+        return picons.set_background(cid,data.get('style'))
+    except ValueError as exc: raise HTTPException(400,str(exc))
+    finally: lock.release()
+
+@app.put('/api/picon-background/custom')
+async def upload_background(request: Request):
+    if request.headers.get('x-epg-upload')!='1': raise HTTPException(400,'Upload header required')
+    data=bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data)>MAX_BYTES: raise HTTPException(413,'Maximum 2 MiB')
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    try:
+        disk_guard(settings())
+        await run_in_threadpool(picons.upload_background,bytes(data))
+    except ValueError as exc: raise HTTPException(400,str(exc))
+    finally: lock.release()
+    return {'saved':True}
 
 def collect_picons(cfg,interval,limit,names_only=False):
     source=cdn=None

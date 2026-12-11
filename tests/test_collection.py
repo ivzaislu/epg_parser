@@ -283,3 +283,42 @@ assert [c.get('id') for c in ET.fromstring(client.get('/epg.xml').content).finda
 """
             result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='0'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_targeted_regional_refresh_and_normal_collection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = """
+import main
+from datetime import datetime, timezone
+from core.models import Channel, Programme
+from unittest.mock import Mock
+cfg={'enabled':True,'authorized':True,'timezone':'Europe/Moscow','region':'213','days_forward':1,'interval_hours':6}
+calls=[]; discoveries=[]
+class Source:
+    all_channels=True; test_channel_limit=1
+    def __init__(self,cfg): self.region=cfg['region']
+    def collection_candidates(self):
+        discoveries.append(self.region)
+        return [Channel('764','Test','https://tv.yandex.ru/channel/dzerjinsk-tv-764'),Channel('2','Other','https://tv.yandex.ru/channel/other-2')]
+    def schedule(self,ch,d):
+        calls.append((ch.id,self.region))
+        return [Programme(datetime.combine(d,datetime.min.time(),self.zone),'Test')]
+    def close(self): pass
+main.REGISTRY={'yandex':(Mock(Source=Source),{})}
+main.settings=lambda: {'sources':{'yandex':cfg}}
+main.regions.set('764',{'region':'47','timezone':'Europe/Moscow','url':'https://tv.yandex.ru/47/channel/dzerjinsk-tv-764'})
+main.lock.acquire(); main.collect(['yandex'],'764')
+assert calls==[('764','47')]*2,calls
+assert not discoveries,discoveries
+assert main.progress.diagnostics('yandex',{**cfg,'region':'47'})[0]['status']=='complete'
+assert not main.quality.history('yandex')
+calls.clear()
+main.lock.acquire(); main.collect(['yandex'])
+assert calls==[('2','213')]*2,calls
+assert discoveries==['213']
+main.regions.set('2',{'excluded':True})
+calls.clear()
+main.lock.acquire(); main.collect(['yandex'])
+assert not calls,calls
+"""
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)

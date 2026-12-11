@@ -31,7 +31,7 @@ class Store:
                 c.execute("ALTER TABLE channels ADD COLUMN name_verified INTEGER NOT NULL DEFAULT 0")
     def db(self):
         return sqlite3.connect(self.path,timeout=30)
-    def put(self,source,channel,day,events,cache_scope=None):
+    def put(self,source,channel,day,events,cache_scope=None,replace_scope=False):
         if not events: raise ValueError('Empty schedule; preserving previous data')
         cid=f'{source}.{channel.id}'
         def utc(d):
@@ -48,7 +48,7 @@ class Store:
             if source == 'yandex':
                 # One active regional schedule per stable channel ID. Switch only
                 # after a nonempty validated new schedule is ready to commit.
-                if cache_scope is not None and c.execute('SELECT 1 FROM schedule_updates WHERE channel=? AND cache_scope IS NOT NULL AND cache_scope<>?',(cid,cache_scope)).fetchone():
+                if cache_scope is not None and c.execute('SELECT 1 FROM schedule_updates WHERE channel=? AND (cache_scope<>? OR (cache_scope IS NULL AND ?))',(cid,cache_scope,int(replace_scope))).fetchone():
                     c.execute('DELETE FROM programmes WHERE channel=?',(cid,))
                     c.execute('DELETE FROM schedule_updates WHERE channel=?',(cid,))
                 count, first, last = c.execute(
