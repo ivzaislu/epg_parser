@@ -20,13 +20,106 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
   docker:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    name: docker (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose up -d --build
-      - run: python3 tests/docker_smoke.py
+      - name: Build native Docker image
+        run: |
+          set -euo pipefail
+          version="$(cat VERSION)"
+          [[ "$version" =~ ^0\.0\.1(\.[0-9]+)?$ ]]
+          docker compose build --build-arg EPG_VERSION="$version" --build-arg VCS_REF="$GITHUB_SHA"
+          docker compose up -d --no-build
+      - name: Smoke test
+        run: python3 tests/docker_smoke.py
+      - name: Export tested image for publishing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          id="$(docker compose images -q epg)"
+          test "$(docker image inspect --format '{{.Architecture}}' "$id")" = "$ARCH"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$id")" = "$GITHUB_SHA"
+          docker tag "$id" "epg-tested:$ARCH"
+          docker save -o "epg-$ARCH.tar" "epg-tested:$ARCH"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: epg-${{ matrix.arch }}
+          path: epg-${{ matrix.arch }}.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
       - if: always()
         run: docker compose logs --no-color
       - if: always()
         run: docker compose down -v
+  publish:
+    name: Publish multi-arch image to GHCR
+    needs: [unit, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: epg-ghcr-main
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that this is still the latest main commit
+        id: head
+        run: |
+          set -euo pipefail
+          current="$(git ls-remote origin refs/heads/main | cut -f1)"
+          test -n "$current"
+          if [ "$current" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "A newer main commit exists; skipping stale publish."
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.head.outputs.current == 'true'
+        with:
+          pattern: epg-*
+          path: images
+      - name: Publish tested images and multi-platform tags
+        if: steps.head.outputs.current == 'true'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(cat VERSION)"
+          [[ "$version" =~ ^0\.0\.1(\.[0-9]+)?$ ]]
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          for arch in amd64 arm64; do
+            docker load -i "images/epg-$arch/epg-$arch.tar"
+            local_image="epg-tested:$arch"
+            test "$(docker image inspect --format '{{.Architecture}}' "$local_image")" = "$arch"
+            test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$local_image")" = "$GITHUB_SHA"
+            test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$local_image")" = "$version"
+            docker tag "$local_image" "$image:sha-$GITHUB_SHA-$arch"
+            docker push "$image:sha-$GITHUB_SHA-$arch"
+          done
+          docker buildx imagetools create \
+            -t "$image:sha-$GITHUB_SHA" \
+            -t "$image:$version" \
+            -t "$image:latest" \
+            "$image:sha-$GITHUB_SHA-amd64" "$image:sha-$GITHUB_SHA-arm64"
+          docker buildx imagetools inspect --raw "$image:$version" | jq -e '[.manifests[].platform | select(.os=="linux") | .architecture] | sort == ["amd64","arm64"]'
+          echo "Published $image:$version" >> "$GITHUB_STEP_SUMMARY"

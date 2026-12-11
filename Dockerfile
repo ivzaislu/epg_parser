@@ -1,4 +1,10 @@
 FROM python:3.12-slim
+ARG EPG_VERSION=development
+ARG VCS_REF=unknown
+LABEL org.opencontainers.image.title="Modular EPG" \
+      org.opencontainers.image.source="https://github.com/ivzaislu/epg_parser" \
+      org.opencontainers.image.version="$EPG_VERSION" \
+      org.opencontainers.image.revision="$VCS_REF"
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 COPY requirements.txt .
