@@ -268,7 +268,7 @@ class Source:
         if 'captcha' in str(r.url).lower() or (not is_xml and BeautifulSoup(text,'html.parser').find('input',attrs={'name':'rep'})):
             raise StopSource('Possible CAPTCHA; stopping')
         return text
-    def channels(self):
+    def collection_candidates(self):
         items=discover(self._get(f'{HOST}/{self.region}'), region=self.region)
         if not items:
             log.info('No HTML channel links; checking official sitemap')
@@ -277,6 +277,11 @@ class Source:
         global_count = sum(bool(GLOBAL_CHANNEL.fullmatch(urlsplit(ch.url).path)) for ch in items)
         log.info('Yandex catalogue: %d unique candidates, %d canonical/global; regional availability not verified', len(items), global_count)
         self.candidate_count = len(items)
+        return items
+
+    def channels(self):
+        # Direct/standalone probes retain their explicit limited mode.
+        items = self.collection_candidates()
         if not self.all_channels:
             # Keep the verified channel first; the other IDs were present in
             # the observed sitemap but regional availability is unverified.

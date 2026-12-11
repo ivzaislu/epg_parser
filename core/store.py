@@ -12,19 +12,23 @@ class Store:
             CREATE TABLE IF NOT EXISTS schedule_updates(channel TEXT, day TEXT, updated_at TEXT NOT NULL, PRIMARY KEY(channel,day));
             CREATE TABLE IF NOT EXISTS source_catalogues(source TEXT PRIMARY KEY, discovered_at TEXT NOT NULL, scope TEXT NOT NULL, ids TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS source_runs(id INTEGER PRIMARY KEY, source TEXT NOT NULL, finished_at TEXT NOT NULL, payload TEXT NOT NULL);
-            CREATE INDEX IF NOT EXISTS source_runs_lookup ON source_runs(source,id);''')
+            CREATE INDEX IF NOT EXISTS source_runs_lookup ON source_runs(source,id);
+            CREATE TABLE IF NOT EXISTS channel_attempts(source TEXT NOT NULL, scope TEXT NOT NULL, channel TEXT NOT NULL, attempted_at TEXT NOT NULL, PRIMARY KEY(source,scope,channel));''')
             # Idempotent migration of existing 0.0.1–0.0.1.3 volumes.
             c.execute('BEGIN IMMEDIATE')
             columns = {row[1] for row in c.execute('PRAGMA table_info(programmes)')}
             for column in ('subtitle', 'episode', 'rating', 'image'):
                 if column not in columns:
                     c.execute(f"ALTER TABLE programmes ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+            update_columns = {row[1] for row in c.execute('PRAGMA table_info(schedule_updates)')}
+            if 'cache_scope' not in update_columns:
+                c.execute('ALTER TABLE schedule_updates ADD COLUMN cache_scope TEXT')
             channel_columns = {row[1] for row in c.execute('PRAGMA table_info(channels)')}
             if 'logo' not in channel_columns:
                 c.execute("ALTER TABLE channels ADD COLUMN logo TEXT NOT NULL DEFAULT ''")
     def db(self):
         return sqlite3.connect(self.path,timeout=30)
-    def put(self,source,channel,day,events):
+    def put(self,source,channel,day,events,cache_scope=None):
         if not events: raise ValueError('Empty schedule; preserving previous data')
         cid=f'{source}.{channel.id}'
         def utc(d):
@@ -53,8 +57,8 @@ class Store:
                 logo=COALESCE(NULLIF(excluded.logo,''),channels.logo)''',(cid,source,channel.name,image_url(channel.logo)))
             c.execute('DELETE FROM programmes WHERE channel=? AND day=?',(cid,day.isoformat()))
             c.executemany('INSERT INTO programmes(channel,day,start,stop,title,description,category,subtitle,episode,rating,image) VALUES (?,?,?,?,?,?,?,?,?,?,?)',rows)
-            c.execute('INSERT OR REPLACE INTO schedule_updates VALUES (?,?,?)',
-                      (cid,day.isoformat(),datetime.now(timezone.utc).isoformat()))
+            c.execute('INSERT OR REPLACE INTO schedule_updates(channel,day,updated_at,cache_scope) VALUES (?,?,?,?)',
+                      (cid,day.isoformat(),datetime.now(timezone.utc).isoformat(),cache_scope))
     def snapshot(self):
         with self.db() as c:
             c.execute('BEGIN')

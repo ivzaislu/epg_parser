@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, Response, RedirectResponse, JSONResponse
 from core.store import Store
 from core.quality import Quality
+from core.progress import Progress, collection_scope
 from core.images import image_url
 from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
 from core.registry import discover_modules, merged_config, fields_for, apply_form, due_sources
@@ -21,8 +22,9 @@ if not CONFIG.exists(): CONFIG.write_text(Path(__file__).with_name('config.json'
 store=Store(DATA/'epg.sqlite')
 REGISTRY=discover_modules()
 quality=Quality(store)
+progress=Progress(store)
 lock=threading.Lock(); config_lock=threading.Lock(); stop=threading.Event()
-state={'version':VERSION,'running':False,'last_run':None,'messages':[], 'success':0,'errors':0,'skipped':0,'sources':quality.latest(REGISTRY)}
+state={'version':VERSION,'running':False,'last_run':None,'messages':[], 'success':0,'errors':0,'skipped':0,'reused':0,'sources':quality.latest(REGISTRY)}
 
 def settings():
     with config_lock: return merged_config(json.loads(CONFIG.read_text()), REGISTRY)
@@ -35,19 +37,27 @@ def message(s, source=None):
         source['messages']=(source['messages']+[s])[-50:]
 def collect(names):
     try:
-        state.update(running=True,messages=[],success=0,errors=0,skipped=0)
+        state.update(running=True,messages=[],success=0,errors=0,skipped=0,reused=0)
         c=settings()
         for name in names:
             if stop.is_set(): break
             cfg=c['sources'].get(name,{})
             if name not in REGISTRY or not cfg.get('enabled'): continue
             previous=state['sources'].get(name,{})
-            stat={'running':True,'last_run':None,'last_success':previous.get('last_success'),'channels':0,'expected':0,'success':0,'errors':0,'skipped':0,'skipped_channels':0,'skipped_unrequested':0,'missing_schedule_days':0,'unavailable_schedule_days':0,'channels_with_data':0,'completed_channels':0,'messages':[]}
+            stat={'running':True,'last_run':None,'last_success':previous.get('last_success'),'channels':0,'expected':0,'success':0,'errors':0,'skipped':0,'reused':0,'skipped_channels':0,'skipped_unrequested':0,'missing_schedule_days':0,'unavailable_schedule_days':0,'channels_with_data':0,'completed_channels':0,'messages':[]}
             state['sources'][name]=stat
             source=None
             try:
                 source=REGISTRY[name][0].Source(cfg)
-                channels=source.channels()
+                rotating=callable(getattr(source,'collection_candidates',None))
+                if rotating:
+                    candidates=list({ch.id:ch for ch in source.collection_candidates()}.values())
+                    limit=None if source.all_channels else source.test_channel_limit
+                    channels=progress.select(name,cfg,candidates,limit)
+                    stat['selected_ids']=[ch.id for ch in channels]
+                    message(f"{name}: очередь: выбрано {len(channels)} из {len(candidates)}, ID: {','.join(stat['selected_ids'])}",stat)
+                else:
+                    channels=source.channels()
                 channels=list({ch.id:ch for ch in channels}.values())
                 quality.catalogue(name,cfg,channels)
                 stat['channels']=len(channels)
@@ -58,12 +68,20 @@ def collect(names):
                 for channel in channels:
                     if stop.is_set(): break
                     saved=0
+                    fresh=progress.fresh_days(name,cfg,channel) if rotating else set()
                     for delta in range(-1,cfg['days_forward']):
                         if stop.is_set(): break
                         d=day+timedelta(days=delta)
                         try:
-                            store.put(name,channel,d,source.schedule(channel,d))
-                            state['success']+=1; stat['success']+=1
+                            if d.isoformat() in fresh:
+                                state['reused']+=1; stat['reused']+=1
+                            else:
+                                events=source.schedule(channel,d)
+                                if rotating:
+                                    store.put(name,channel,d,events,cache_scope=collection_scope(cfg))
+                                else:
+                                    store.put(name,channel,d,events)
+                                state['success']+=1; stat['success']+=1
                             saved+=1
                             if saved==1: stat['channels_with_data']+=1
                         except ChannelUnavailable as exc:
@@ -82,6 +100,8 @@ def collect(names):
                         except Exception as exc:
                             state['errors']+=1; stat['errors']+=1
                             message(f'{name}/{channel.id}/{d}: {exc}',stat)
+                    if not stop.is_set() and rotating:
+                        progress.finish_channel(name,cfg,channel)
                     if saved==cfg['days_forward']+1:
                         stat['completed_channels']+=1
             except Exception as exc:
@@ -92,9 +112,10 @@ def collect(names):
                 except Exception as exc:
                     state['errors']+=1; stat['errors']+=1; message(f'{name}: close: {exc}',stat)
                 stat.update(running=False,last_run=datetime.now().astimezone().isoformat(timespec='seconds'))
-                if stat['expected'] and stat['success']==stat['expected'] and not stat['errors']:
+                if stat['expected'] and stat['success']+stat['reused']==stat['expected'] and not stat['errors']:
                     stat['last_success']=stat['last_run']
                 quality.finish(name,stat)
+                log.info('%s: использовано свежих расписаний из SQLite %d',name,stat['reused'])
                 log.info('%s: нет опубликованного расписания %d, недоступных отдельных дней %d',name,stat['missing_schedule_days'],stat['unavailable_schedule_days'])
                 log.info('%s: сохранено %d/%d, пропущено %d, ошибок %d; каналы с данными %d, полные %d, пропущенные %d',name,stat['success'],stat['expected'],stat['skipped'],stat['errors'],stat['channels_with_data'],stat['completed_channels'],stat['skipped_channels'])
         store.prune()
@@ -192,18 +213,18 @@ def source_panel(name,meta,cfg):
     q=quality.report(name,cfg)
     percent=str(q['coverage_percent'])+'%' if q['coverage_percent'] is not None else 'нет данных'
     recent=quality.history(name,5)
-    history_rows=''.join(f'<tr><td>{esc(r["last_run"])}</td><td>{r["success"]}/{r.get("expected",0)}</td><td>{r.get("skipped",0)}</td><td>{r["errors"]}</td></tr>' for r in recent)
+    history_rows=''.join(f'<tr><td>{esc(r["last_run"])}</td><td>{r["success"]}/{r.get("expected",0)}</td><td>{r.get("reused",0)}</td><td>{r.get("skipped",0)}</td><td>{r["errors"]}</td></tr>' for r in recent)
     messages=esc(chr(10).join(stat.get('messages',[])))
     notice=f'<p class="notice">{esc(meta["notice"])}</p>' if meta.get('notice') else ''
     disabled='disabled' if not cfg.get('enabled') or state['running'] else ''
     return f'''<section><h2>{esc(meta['title'])}</h2>{notice}
-    <p>Кандидатов обнаружено: {stat.get('candidate_count',stat.get('channels',0))} · Каналов выбрано для сбора: {stat.get('channels',0)} · Расписаний: {stat.get('success',0)} · Пропущено дней: {stat.get('skipped',0)} · Ошибок: {stat.get('errors',0)} · Последний запуск: {esc(stat.get('last_run') or '—')}</p>
-    <p>Каналов с сохранёнными данными в этом запуске: {stat.get('channels_with_data','—')} · Полностью собраны: {stat.get('completed_channels','—')} · Пропущены по региональному редиректу: {stat.get('skipped_channels',0)}</p>
+    <p>Кандидатов обнаружено: {stat.get('candidate_count',stat.get('channels',0))} · Каналов выбрано для сбора: {stat.get('channels',0)} · Сохранено: {stat.get('success',0)} · Из кэша: {stat.get('reused',0)} · Пропущено дней: {stat.get('skipped',0)} · Ошибок: {stat.get('errors',0)} · Последний запуск: {esc(stat.get('last_run') or '—')}</p>
+    <p>Каналов с данными в этом запуске (включая кэш): {stat.get('channels_with_data','—')} · Полностью собраны: {stat.get('completed_channels','—')} · Пропущены по региональному редиректу: {stat.get('skipped_channels',0)}</p>
     <p>Дней без опубликованной программы: {stat.get('missing_schedule_days','—')} · Недоступных отдельных дней: {stat.get('unavailable_schedule_days','—')}</p>
     <p>Покрытие выбранных каналов: {esc(percent)} · Каналы на сегодня: {q['channels_today']} · Все дни: {q['channels_all_days']} · Пропуски дней: {esc(q['missing_channel_days'] if q['missing_channel_days'] is not None else '—')}</p>
     <p>Разрывы &gt; 5 мин: {q['gaps_over_5min']} · Пересечения: {q['overlaps']} · Неизвестный stop: {q['unknown_stops']} · Устаревших дней: {q['stale_channel_days']} · Неизвестная свежесть: {q['unknown_freshness_channel_days']}</p>
     <p>Последний полный успешный сбор: {esc(q['last_success'] or '—')}</p>
-    <details><summary>История обновлений</summary><table><tr><th>Завершение</th><th>Сохранено / план</th><th>Пропущено</th><th>Ошибки</th></tr>{history_rows}</table></details>
+    <details><summary>История обновлений</summary><table><tr><th>Завершение</th><th>Сохранено / план</th><th>Из кэша</th><th>Пропущено</th><th>Ошибки</th></tr>{history_rows}</table></details>
     <form action="/settings/{esc(name)}" method="post">{''.join(inputs)}<button>Сохранить настройки</button></form>
     <form action="/update/{esc(name)}" method="post"><button {disabled}>Обновить источник</button></form>
     <details><summary>Журнал источника</summary><pre>{messages}</pre></details></section>'''
