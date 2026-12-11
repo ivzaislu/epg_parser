@@ -1,0 +1,25 @@
+from dataclasses import dataclass
+from datetime import datetime, date
+from typing import Protocol
+
+@dataclass(frozen=True)
+class Channel:
+    id: str
+    name: str
+    url: str = ''
+
+@dataclass(frozen=True)
+class Programme:
+    start: datetime
+    title: str
+    stop: datetime | None = None
+    description: str = ''
+    category: str = ''
+
+class Source(Protocol):
+    def channels(self) -> list[Channel]: ...
+    def schedule(self, channel: Channel, day: date) -> list[Programme]: ...
+    def close(self) -> None: ...
+
+class StopSource(RuntimeError):
+    """Stop requests to this source for the current run."""

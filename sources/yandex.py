@@ -1,0 +1,104 @@
+"""Experimental HTML adapter; no private API or anti-bot circumvention."""
+import re
+import time
+from datetime import datetime, timedelta
+from urllib.parse import urljoin, urlsplit
+from urllib.robotparser import RobotFileParser
+from zoneinfo import ZoneInfo
+import httpx
+from bs4 import BeautifulSoup
+from core.models import Channel, Programme, StopSource
+
+HOST = 'https://tv.yandex.ru'
+AGENT = 'ModularEPG/0.1'
+CHANNEL = re.compile(r'^/\d+/channel/([^/]+)-(\d+)/?$')
+CLOCK = re.compile(r'(?:[01]\d|2[0-3]):[0-5]\d')
+
+def discover(html, base=HOST):
+    out = {}
+    for a in BeautifulSoup(html, 'html.parser').find_all('a', href=True):
+        url = urlsplit(urljoin(base, a['href']))
+        m = CHANNEL.fullmatch(url.path)
+        if url.scheme != 'https' or url.netloc != 'tv.yandex.ru' or not m:
+            continue
+        label = a.get('aria-label') or a.get('title') or a.get_text(' ', strip=True)
+        if not label or len(label) > 100 or CLOCK.search(label):
+            label = m[1].replace('-', ' ')
+        out.setdefault(m[2], Channel(m[2], label, HOST+url.path))
+    return list(out.values())
+
+def parse_schedule(html, day, zone):
+    soup = BeautifulSoup(html, 'html.parser')
+    events = []
+    previous = None
+    current = day
+    for heading in soup.find_all('h3'):
+        title = heading.get_text(' ', strip=True)
+        if not title: continue
+        clock = None
+        # Structural heuristic: a single programme heading and a clock before it.
+        for parent in heading.parents:
+            if parent.name in ('body', 'html') or len(parent.find_all('h3')) != 1:
+                break
+            strings = []
+            for node in parent.descendants:
+                if node is heading: break
+                if isinstance(node, str) and CLOCK.fullmatch(node.strip()):
+                    strings.append(node.strip())
+            if len(set(strings)) == 1:
+                clock = strings[0]; break
+        if clock is None: continue
+        if previous is not None and clock < previous:
+            if previous >= '18:00' and clock <= '08:00' and current == day:
+                current += timedelta(days=1)
+            else:
+                raise ValueError('Unexpected schedule order; refusing to replace cache')
+        start = datetime.combine(current, datetime.strptime(clock, '%H:%M').time(), zone)
+        if events and start == events[-1].start:
+            if title == events[-1].title: continue
+            raise ValueError('Conflicting programme times')
+        events.append(Programme(start, title))
+        previous = clock
+    if not events:
+        raise ValueError('No programme rows found; HTML structure not recognized')
+    return [Programme(p.start, p.title, events[i+1].start if i+1<len(events) else None) for i,p in enumerate(events)]
+
+class Source:
+    def __init__(self, config):
+        if not config.get('authorized'):
+            raise StopSource('Permission to reuse data has not been confirmed')
+        self.region = str(config['region'])
+        if not self.region.isdecimal(): raise ValueError('Invalid region')
+        self.zone = ZoneInfo(config['timezone'])
+        self.delay = max(2, float(config.get('delay',2)))
+        self.last = 0.0
+        self.client = httpx.Client(timeout=30, headers={'User-Agent': AGENT}, follow_redirects=False)
+        self.robots = None
+    def close(self): self.client.close()
+    def _request(self, url):
+        time.sleep(max(0, self.delay-(time.monotonic()-self.last)))
+        self.last = time.monotonic()
+        try: r = self.client.get(url)
+        except httpx.HTTPError as exc: raise StopSource(f'Network error: {exc}') from exc
+        if r.status_code in (401,403,429) or 300 <= r.status_code < 400 or r.status_code >= 500:
+            raise StopSource(f'HTTP {r.status_code}: stopping source (no bypass)')
+        return r
+    def _get(self,url):
+        if self.robots is None:
+            r=self._request(HOST+'/robots.txt')
+            if r.status_code != 200: raise StopSource('Unable to verify robots.txt')
+            self.robots=RobotFileParser(); self.robots.parse(r.text.splitlines())
+            self.delay=max(self.delay, self.robots.crawl_delay(AGENT) or 0)
+        if not self.robots.can_fetch(AGENT,url): raise StopSource('robots.txt disallows URL')
+        r=self._request(url); r.raise_for_status()
+        if 'captcha' in str(r.url).lower() or BeautifulSoup(r.text,'html.parser').find('input',attrs={'name':'rep'}):
+            raise StopSource('Possible CAPTCHA; stopping')
+        return r.text
+    def channels(self):
+        items=discover(self._get(f'{HOST}/{self.region}'))
+        if not items: raise StopSource('Catalogue not recognized; full channel discovery unverified')
+        return items
+    def schedule(self,channel,day):
+        html=self._get(f'{channel.url}?date={day.isoformat()}')
+        try: return parse_schedule(html,day,self.zone)
+        except ValueError as exc: raise StopSource(f'Unrecognized schedule: {exc}') from exc
