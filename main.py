@@ -76,6 +76,11 @@ def collect(names):
                 else:
                     channels=source.channels()
                 channels=list({ch.id:ch for ch in channels}.values())
+                with store.db() as db:
+                    known_names={cid:(label,bool(verified)) for cid,label,verified in db.execute('SELECT id,name,name_verified FROM channels WHERE source=?',(name,))}
+                channels=[replace(ch,name=known_names[name+'.'+ch.id][0],name_verified=True) if known_names.get(name+'.'+ch.id,('',False))[1] else ch for ch in channels]
+                stat['channel_names']={ch.id:ch.name for ch in channels}
+                stat['verified_names']=[ch.id for ch in channels if ch.name_verified]
                 quality.catalogue(name,cfg,channels)
                 stat['channels']=len(channels)
                 stat['candidate_count']=getattr(source,'candidate_count',len(channels))
@@ -97,6 +102,12 @@ def collect(names):
                             else:
                                 disk_guard(c)
                                 events=source.schedule(channel,d)
+                                original=getattr(source,'last_channel_name','')
+                                if original:
+                                    channel=replace(channel,name=original,name_verified=True)
+                                    stat['channel_names'][channel.id]=original
+                                    if channel.id not in stat['verified_names']: stat['verified_names'].append(channel.id)
+                                    state['current']['name']=original
                                 logo=getattr(source,'last_channel_logo','')
                                 if logo: channel=replace(channel,logo=logo)
                                 if rotating:
@@ -111,18 +122,18 @@ def collect(names):
                             state['skipped']+=remaining; stat['skipped']+=remaining
                             stat['skipped_channels']+=1
                             stat['skipped_unrequested']+=remaining-1
-                            message(f'{name}/{channel.id}/{d}: {exc}; пропущено дней {remaining}',stat)
+                            message(f'{name}/{channel.id} ({channel.name})/{d}: {exc}; пропущено дней {remaining}',stat)
                             break
                         except ScheduleUnavailable as exc:
                             state['skipped']+=1; stat['skipped']+=1
                             key='missing_schedule_days' if isinstance(exc,ScheduleNotPublished) else 'unavailable_schedule_days'
                             stat[key]+=1
-                            message(f'{name}/{channel.id}/{d}: {exc}',stat)
+                            message(f'{name}/{channel.id} ({channel.name})/{d}: {exc}',stat)
                         except (sqlite3.DatabaseError, OSError, StorageFailure): raise
                         except StopSource: raise
                         except Exception as exc:
                             state['errors']+=1; stat['errors']+=1
-                            message(f'{name}/{channel.id}/{d}: {exc}',stat)
+                            message(f'{name}/{channel.id} ({channel.name})/{d}: {exc}',stat)
                     if not halted():
                         if rotating: progress.finish_channel(name,cfg,channel)
                         stat['finished_ids'].append(channel.id)
@@ -195,9 +206,9 @@ def zipped(request: Request): return Response(gzip.compress(store.xml(enabled(),
 def status(): return JSONResponse({**state,'paused':paused.is_set(),'stopping':cancel.is_set() and state['running']})
 @app.get('/api/channels')
 def channels():
-    with store.db() as c: rows=c.execute('SELECT id,source,name,logo FROM channels ORDER BY id').fetchall()
+    with store.db() as c: rows=c.execute('SELECT id,source,name,logo,name_verified FROM channels ORDER BY id').fetchall()
     allowed=enabled()
-    return [{'id':r[0],'source':r[1],'name':r[2],'logo':picons.url(r[0]) or image_url(r[3]),'picon':picons.url(r[0]),'remote_logo':image_url(r[3])} for r in rows if r[1] in allowed]
+    return [{'id':r[0],'source':r[1],'name':r[2],'logo':picons.url(r[0]) or image_url(r[3]),'picon':picons.url(r[0]),'remote_logo':image_url(r[3]),'name_verified':bool(r[4])} for r in rows if r[1] in allowed]
 def export_picon(request,cid):
     path=picons.url(cid)
     return str(request.base_url).rstrip('/')+path if path else ''
@@ -224,7 +235,7 @@ def picon_list():
         _,kind=picons.get(row['id'])
         row.update(kind=kind,**attempts.get(row['id'],{}))
     return {'channels':rows,'total':len(rows),'local':sum(bool(r['picon']) for r in rows),
-            'job':picon_state.copy()}
+            'verified_names':sum(r['name_verified'] for r in rows),'job':picon_state.copy()}
 
 @app.put('/api/picons/{cid}')
 async def upload_picon(cid: str,request: Request):
@@ -250,7 +261,7 @@ def delete_picon(cid: str,request: Request):
     picons.remove(cid)
     return {'removed':True}
 
-def collect_picons(cfg,interval,limit):
+def collect_picons(cfg,interval,limit,names_only=False):
     source=cdn=None
     try:
         c=settings(); disk_guard(c)
@@ -258,26 +269,48 @@ def collect_picons(cfg,interval,limit):
         # Reuse the official discovery route; do not construct slugs from names.
         items={ch.id:ch for ch in source.collection_candidates()}
         with store.db() as db:
-            known={r[0]:r[1] for r in db.execute("SELECT id,logo FROM channels WHERE source='yandex'")}
+            known={r[0]:(r[1],bool(r[2])) for r in db.execute("SELECT id,name,name_verified FROM channels WHERE source='yandex'")}
         scope=collection_scope(cfg)
-        selected=picons.select([cid for cid in known if cid.split('.',1)[1] in items],scope,interval,limit)
+        eligible=[cid for cid in known if cid.split('.',1)[1] in items]
+        if names_only:
+            scope+=':names'
+            attempts=picons.attempts(scope)
+            cutoff=datetime.now(timezone.utc)-timedelta(hours=interval)
+            selected=sorted((cid for cid in eligible if not known[cid][1] and
+                             (cid not in attempts or datetime.fromisoformat(attempts[cid]['last_attempt'])<=cutoff)),
+                            key=lambda cid:(attempts.get(cid,{}).get('last_attempt',''),cid))[:limit]
+        else:
+            selected=picons.select(eligible,scope,interval,limit)
         picon_state['selected']=len(selected)
         def wait():
             if halted(): raise StopSource('Picon job stopped')
             time.sleep(max(0,source.delay-(time.monotonic()-source.last)))
             source.last=time.monotonic()
-        from sources.yandex import channel_logo, AGENT
-        cdn=CDN(AGENT,wait)
+        from sources.yandex import channel_logo, channel_name, AGENT
+        if not names_only: cdn=CDN(AGENT,wait)
         for cid in selected:
             if halted(): break
             disk_guard(c)
-            if picons.get(cid)[1]=='manual': continue
+            if not names_only and picons.get(cid)[1]=='manual': continue
             ch=items[cid.split('.',1)[1]]
-            picon_state['message']=cid
+            picon_state['message']=known[cid][0]+' ('+cid+')'
             try:
                 # A confirmed catalogue logo can avoid a page request.
                 # Otherwise fetch one public channel page, not its week of schedules.
-                logo=ch.logo or channel_logo(source.channel_page(ch,datetime.now(source.zone).date()),ch)
+                page=''
+                if names_only or not ch.logo or not known[cid][1]:
+                    page=source.channel_page(ch,datetime.now(source.zone).date())
+                original=channel_name(page) if page else ''
+                if original:
+                    store.confirm_name(cid,original)
+                    picon_state['names_updated']+=1
+                    picon_state['message']=original+' ('+cid+')'
+                if names_only:
+                    picons.record(cid,scope,'Название подтверждено' if original else 'Название не распознано')
+                    picon_state['saved' if original else 'missing']+=1
+                    picon_state['done']+=1
+                    continue
+                logo=ch.logo or channel_logo(page,ch)
                 if not logo:
                     picons.record(cid,scope,'Логотип не распознан')
                     picon_state['missing']+=1
@@ -314,7 +347,8 @@ async def update_picons(request: Request):
     try:
         if len(raw)>1024: raise ValueError()
         data=json.loads(raw)
-        if data.get('authorized') is not True: raise ValueError('Подтвердите права на загрузку и хранение изображений')
+        names_only=data.get('names_only') is True
+        if not names_only and data.get('authorized') is not True: raise ValueError('Подтвердите права на загрузку и хранение изображений')
         interval=data.get('interval',168); limit=data.get('limit',20)
         if type(interval) is not int or not 1<=interval<=720 or type(limit) is not int or not 1<=limit<=50: raise ValueError('Invalid interval or limit')
     except (ValueError,TypeError,AttributeError) as exc: raise HTTPException(400,str(exc))
@@ -323,8 +357,8 @@ async def update_picons(request: Request):
         raise HTTPException(409,'Yandex source not authorized/enabled')
     if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора EPG')
     cancel.clear()
-    picon_state.update(running=True,selected=0,done=0,saved=0,missing=0,errors=0,message='Обнаружение каталога')
-    try: threading.Thread(target=collect_picons,args=(cfg,interval,limit),daemon=True).start()
+    picon_state.update(running=True,selected=0,done=0,saved=0,missing=0,errors=0,names_updated=0,names_only=names_only,message='Обнаружение каталога')
+    try: threading.Thread(target=collect_picons,args=(cfg,interval,limit,names_only),daemon=True).start()
     except Exception:
         picon_state['running']=False; lock.release(); raise
     return {'started':True}

@@ -8,6 +8,7 @@ class Channel:
     name: str
     url: str = ''
     logo: str = ''
+    name_verified: bool = False
 
 @dataclass(frozen=True)
 class Programme:

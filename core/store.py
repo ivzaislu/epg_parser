@@ -26,6 +26,8 @@ class Store:
             channel_columns = {row[1] for row in c.execute('PRAGMA table_info(channels)')}
             if 'logo' not in channel_columns:
                 c.execute("ALTER TABLE channels ADD COLUMN logo TEXT NOT NULL DEFAULT ''")
+            if 'name_verified' not in channel_columns:
+                c.execute("ALTER TABLE channels ADD COLUMN name_verified INTEGER NOT NULL DEFAULT 0")
     def db(self):
         return sqlite3.connect(self.path,timeout=30)
     def put(self,source,channel,day,events,cache_scope=None):
@@ -52,13 +54,21 @@ class Store:
                         or datetime.fromisoformat(rows[0][2]) > datetime.fromisoformat(first)+tolerance
                         or datetime.fromisoformat(rows[-1][2]) < datetime.fromisoformat(last)-tolerance):
                         raise ValueError('Possible partial schedule; preserving previous data')
-            c.execute('''INSERT INTO channels(id,source,name,logo) VALUES (?,?,?,?)
-                ON CONFLICT(id) DO UPDATE SET source=excluded.source,name=excluded.name,
-                logo=COALESCE(NULLIF(excluded.logo,''),channels.logo)''',(cid,source,channel.name,image_url(channel.logo)))
+            c.execute('''INSERT INTO channels(id,source,name,logo,name_verified) VALUES (?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET source=excluded.source,
+                name=CASE WHEN channels.name_verified=1 AND excluded.name_verified=0 THEN channels.name ELSE excluded.name END,
+                name_verified=MAX(channels.name_verified,excluded.name_verified),
+                logo=COALESCE(NULLIF(excluded.logo,''),channels.logo)''',
+                (cid,source,channel.name,image_url(channel.logo),int(channel.name_verified or source=='demo')))
             c.execute('DELETE FROM programmes WHERE channel=? AND day=?',(cid,day.isoformat()))
             c.executemany('INSERT INTO programmes(channel,day,start,stop,title,description,category,subtitle,episode,rating,image) VALUES (?,?,?,?,?,?,?,?,?,?,?)',rows)
             c.execute('INSERT OR REPLACE INTO schedule_updates(channel,day,updated_at,cache_scope) VALUES (?,?,?,?)',
                       (cid,day.isoformat(),datetime.now(timezone.utc).isoformat(),cache_scope))
+    def confirm_name(self,cid,name):
+        if not name or not name.strip(): return
+        with self.db() as c:
+            c.execute('UPDATE channels SET name=?,name_verified=1 WHERE id=?',(name,cid))
+
     def snapshot(self):
         with self.db() as c:
             c.execute('BEGIN')

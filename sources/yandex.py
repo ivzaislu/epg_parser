@@ -40,6 +40,15 @@ def marked_image(row, prop, base=HOST):
     return ''
 
 
+def channel_name(html):
+    """Confirmed title pattern from Moscow channel pages, not slug guessing."""
+    soup=BeautifulSoup(html,'html.parser')
+    if not soup.title: return ''
+    title=' '.join(soup.title.get_text(' ',strip=True).split())
+    match=re.fullmatch(r'Канал «(.{1,160})» — программа передач онлайн в .{1,100} — Яндекс\.Телепрограмма',title)
+    return match[1].strip() if match else ''
+
+
 def channel_logo(html, channel):
     """Use only a logo explicitly associated with the channel, not site OG art."""
     soup=BeautifulSoup(html,'html.parser')
@@ -336,7 +345,9 @@ class Source:
             raise
     def schedule(self,channel,day):
         self.last_channel_logo=''
+        self.last_channel_name=''
         html=self.channel_page(channel,day)
+        self.last_channel_name=channel_name(html)
         self.last_channel_logo=channel_logo(html,channel)
         try:
             events = parse_schedule(html, day, self.zone)
@@ -348,5 +359,5 @@ class Source:
             # main.collect records a per-channel/day error and preserves
             # old data; network/robots/redirect errors still stop the source.
             raise ValueError(f'Invalid schedule: {exc}') from exc
-        log.info('Yandex schedule: channel=%s day=%s programmes=%d', channel.id, day, len(events))
+        log.info('Yandex schedule: channel=%s (%s) day=%s programmes=%d', channel.id, self.last_channel_name or channel.name, day, len(events))
         return events
