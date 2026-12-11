@@ -9,6 +9,12 @@
       "region": "213",
       "delay": 2,
       "authorized": false
+    },
+    "tricolor": {
+      "enabled": false,
+      "authorized": false,
+      "timezone": "Europe/Moscow",
+      "delay": 3
     }
   }
 }

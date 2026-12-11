@@ -9,6 +9,9 @@ class RegistryTests(unittest.TestCase):
     def test_discovery_and_legacy_migration(self):
         self.assertIn('demo',self.registry)
         self.assertIn('yandex',self.registry)
+        self.assertIn('tricolor',self.registry)
+        self.assertFalse(self.config['sources']['tricolor']['enabled'])
+        self.assertFalse(self.config['sources']['tricolor']['authorized'])
         self.assertEqual(self.config['sources']['demo']['module'],'sources.demo')
         self.assertEqual(self.config['sources']['demo']['days_forward'],4)
         self.assertEqual(self.config['sources']['demo']['interval_hours'],9)

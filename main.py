@@ -157,6 +157,8 @@ def collect(names,target=None):
                 disk_guard(c)
                 state['current']={'source':name,'channel':None,'date':None}
                 source=REGISTRY[name][0].Source(cfg)
+                grouped=getattr(source,'grouped',False) is True
+                if grouped: source.cancelled=halted
                 if name=='yandex' and cfg.get('authorized') is True and cfg.get('picons_authorized') is True and cfg.get('auto_picons') is True:
                     stat.update(picons_saved=0,picons_existing=0,picons_missing=0,picons_errors=0,picons_deferred=0,picons_blocked=False)
                     inline=InlinePicons(source,cfg,c,stat)
@@ -225,7 +227,7 @@ def collect(names,target=None):
                     stat['channel_results'][channel.id]=diagnostic
                     cid=name+'.'+channel.id
                     if inline: inline.eligible(cid)
-                    fresh=progress.fresh_days(name,channel_cfg,channel) if rotating and not isinstance(target,str) else set()
+                    fresh=progress.fresh_days(name,channel_cfg,channel) if (rotating or grouped) and not isinstance(target,str) else set()
                     for delta in range(-1,cfg['days_forward']):
                         if halted(): break
                         d=day+timedelta(days=delta)
@@ -246,7 +248,7 @@ def collect(names,target=None):
                                     state['current']['name']=original
                                 logo=getattr(source,'last_channel_logo','')
                                 if logo: channel=replace(channel,logo=logo)
-                                if rotating:
+                                if rotating or grouped:
                                     store.put(name,channel,d,events,cache_scope=collection_scope(channel_cfg),replace_scope=bool(assignment.get('region')))
                                 else:
                                     store.put(name,channel,d,events)
