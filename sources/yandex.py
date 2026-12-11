@@ -1,5 +1,8 @@
 """Experimental HTML adapter; no private API or anti-bot circumvention."""
 import re
+import logging
+from collections import deque
+from xml.etree import ElementTree as ET
 from pathlib import Path
 import time
 from datetime import datetime, timedelta
@@ -13,6 +16,10 @@ from core.models import Channel, Programme, StopSource
 HOST = 'https://tv.yandex.ru'
 AGENT = 'ModularEPG/' + (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()
 CHANNEL = re.compile(r'^/\d+/channel/([^/]+)-(\d+)/?$')
+SITEMAP = HOST + '/sitemap.xml'
+MAX_SITEMAPS = 8
+MAX_XML_BYTES = 5 * 1024 * 1024
+log = logging.getLogger(__name__)
 CLOCK = re.compile(r'(?:[01]\d|2[0-3]):[0-5]\d')
 
 class CatalogueNotRecognized(ValueError):
@@ -33,6 +40,54 @@ def discover(html, base=HOST, region=None):
             label = m[1].replace('-', ' ')
         out.setdefault(m[2], Channel(m[2], label, HOST+url.path))
     return list(out.values())
+
+def parse_sitemap(xml, region):
+    """Standard sitemap XML, not an assertion about Yandex's actual format."""
+    raw = xml.encode('utf-8')
+    if len(raw) > MAX_XML_BYTES or re.search(r'<!\s*(?:DOCTYPE|ENTITY)', xml, re.I):
+        raise CatalogueNotRecognized('Unsupported or oversized sitemap')
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError as exc:
+        raise CatalogueNotRecognized('Invalid sitemap XML') from exc
+    ns = '{http://www.sitemaps.org/schemas/sitemap/0.9}'
+    if root.tag not in (ns+'urlset', ns+'sitemapindex'):
+        raise CatalogueNotRecognized('Unrecognized sitemap root')
+    index = root.tag == ns+'sitemapindex'
+    channels, children = {}, []
+    for loc in root.findall(f'{ns}{"sitemap" if index else "url"}/{ns}loc'):
+        value = (loc.text or '').strip()
+        try:
+            url = urlsplit(value)
+        except ValueError:
+            continue
+        if url.scheme != 'https' or url.netloc != 'tv.yandex.ru' or url.query or url.fragment:
+            continue
+        if index:
+            if url.path.endswith('.xml'):
+                children.append(value)
+            continue
+        m = CHANNEL.fullmatch(url.path)
+        if m and url.path.split('/')[1] == str(region):
+            channels.setdefault(m[2], Channel(m[2], m[1].replace('-', ' '), HOST+url.path))
+    return list(channels.values()), children
+
+
+def discover_sitemaps(fetch, root_url, region, limit=MAX_SITEMAPS):
+    pending, visited, found = deque([root_url]), set(), {}
+    while pending and len(visited) < limit:
+        url = pending.popleft()
+        if url in visited:
+            continue
+        visited.add(url)
+        channels, children = parse_sitemap(fetch(url), region)
+        for channel in channels:
+            found.setdefault(channel.id, channel)
+        pending.extend(child for child in children if child not in visited)
+    if any(url not in visited for url in pending):
+        log.warning('Sitemap limit reached; catalogue may be incomplete')
+    return list(found.values())
+
 
 def parse_schedule(html, day, zone):
     soup = BeautifulSoup(html, 'html.parser')
@@ -103,7 +158,10 @@ class Source:
         return r.text
     def channels(self):
         items=discover(self._get(f'{HOST}/{self.region}'), region=self.region)
-        if not items: raise CatalogueNotRecognized('Catalogue not recognized; full channel discovery unverified')
+        if not items:
+            log.info('No HTML channel links; checking official sitemap')
+            items=discover_sitemaps(self._get, SITEMAP, self.region)
+        if not items: raise CatalogueNotRecognized('No regional channel links in HTML or sitemap; full channel discovery unverified')
         return items
     def schedule(self,channel,day):
         html=self._get(f'{channel.url}?date={day.isoformat()}')
