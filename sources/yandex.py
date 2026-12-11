@@ -206,8 +206,8 @@ def parse_schedule(html, day, zone):
 SOURCE_META = {
     'title': 'Яндекс — экспериментальный модуль',
     'notice': 'Глобальный sitemap и расписание одного канала в Москве подтверждены серверным тестом; доступность остальных каналов не проверена. По умолчанию тестируется один канал. Используйте только при наличии необходимых прав: https://yandex.ru/legal/tv_termsofuse/ru/',
-    'defaults': {'enabled': False, 'timezone': 'Europe/Moscow', 'region': '213', 'delay': 2, 'authorized': False, 'all_channels': False},
-    'fields': {'region': {'label': 'Регион', 'type': 'region'}, 'delay': {'label': 'Пауза между запросами, сек.', 'type': 'int', 'min': 2, 'max': 120}, 'authorized': {'label': 'Подтверждаю наличие необходимых разрешений', 'type': 'bool'}, 'all_channels': {'label': 'Собирать все обнаруженные каналы (после успешного теста одного канала)', 'type': 'bool'}},
+    'defaults': {'enabled': False, 'timezone': 'Europe/Moscow', 'region': '213', 'delay': 2, 'authorized': False, 'all_channels': False, 'test_channel_limit': 1},
+    'fields': {'region': {'label': 'Регион', 'type': 'region'}, 'delay': {'label': 'Пауза между запросами, сек.', 'type': 'int', 'min': 2, 'max': 120}, 'authorized': {'label': 'Подтверждаю наличие необходимых разрешений', 'type': 'bool'}, 'test_channel_limit': {'label': 'Количество тестовых каналов (1–50)', 'type': 'int', 'min': 1, 'max': 50}, 'all_channels': {'label': 'Собирать весь обнаруженный каталог (вместо тестового лимита)', 'type': 'bool'}},
     'requires_authorization': True,
 }
 
@@ -220,6 +220,10 @@ class Source:
         self.zone = ZoneInfo(config['timezone'])
         self.delay = max(2, float(config.get('delay',2)))
         self.all_channels = config.get('all_channels') is True
+        self.test_channel_limit = config.get('test_channel_limit', 1)
+        if type(self.test_channel_limit) is not int or not 1 <= self.test_channel_limit <= 50:
+            raise ValueError('test_channel_limit must be an integer from 1 to 50')
+        self.candidate_count = 0
         self.last = 0.0
         self.client = httpx.Client(timeout=30, headers={'User-Agent': AGENT}, follow_redirects=False)
         self.robots = None
@@ -255,10 +259,18 @@ class Source:
         if not items: raise CatalogueNotRecognized('No channel links in HTML or sitemap; full channel discovery unverified')
         global_count = sum(bool(GLOBAL_CHANNEL.fullmatch(urlsplit(ch.url).path)) for ch in items)
         log.info('Yandex catalogue: %d unique candidates, %d canonical/global; regional availability not verified', len(items), global_count)
+        self.candidate_count = len(items)
         if not self.all_channels:
-            chosen = next((ch for ch in items if ch.id == '641'), items[0])
-            log.info('Single-channel test: id=%s, url=%s; full catalogue collection disabled', chosen.id, chosen.url)
-            return [chosen]
+            # Keep the verified channel first; the other IDs were present in
+            # the observed sitemap but regional availability is unverified.
+            preferred = ('641', '29', '95', '191', '22')
+            by_id = {ch.id: ch for ch in items}
+            selected = [by_id[cid] for cid in preferred if cid in by_id]
+            selected.extend(ch for ch in items if ch.id not in preferred)
+            selected = selected[:self.test_channel_limit]
+            log.info('Limited channel test: %d of %d candidates; ids=%s',
+                     len(selected), len(items), ','.join(ch.id for ch in selected))
+            return selected
         return items
     def schedule(self,channel,day):
         # The public sitemap uses canonical paths; the live Moscow test

@@ -16,12 +16,16 @@ class RegistryTests(unittest.TestCase):
     def test_form_validation(self):
         cfg=self.config['sources']['yandex']
         meta=self.registry['yandex'][1]
-        form={'enabled':['on'],'timezone':['Europe/Moscow'],'days_forward':['3'],'interval_hours':['12'],'region':['213'],'delay':['3']}
+        form={'enabled':['on'],'timezone':['Europe/Moscow'],'days_forward':['3'],'interval_hours':['12'],'region':['213'],'delay':['3'],'test_channel_limit':['5']}
         with self.assertRaises(ValueError): apply_form(cfg,meta,form)
         form['authorized']=['on']
         updated=apply_form(cfg,meta,form)
         self.assertTrue(updated['enabled'])
         self.assertEqual(updated['interval_hours'],12)
+        self.assertEqual(updated['test_channel_limit'],5)
+        form['test_channel_limit']=['51']
+        with self.assertRaises(ValueError): apply_form(cfg,meta,form)
+        form['test_channel_limit']=['5']
         form['delay']=['0']
         with self.assertRaises(ValueError): apply_form(cfg,meta,form)
     def test_independent_schedule(self):

@@ -94,6 +94,22 @@ class Tests(unittest.TestCase):
         source.all_channels=True
         source._get=Mock(side_effect=['<html></html>',xml])
         self.assertEqual([c.id for c in source.channels()],['29','641'])
+    def test_limited_catalogue_selection_and_full_mode(self):
+        source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow','test_channel_limit':5})
+        self.addCleanup(source.close)
+        ids=['164','22','29','95','191','641','123']
+        xml='<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+''.join(
+            f'<url><loc>https://tv.yandex.ru/channel/test-{cid}</loc></url>' for cid in ids)+'</urlset>'
+        source._get=Mock(side_effect=['<html></html>',xml])
+        self.assertEqual([ch.id for ch in source.channels()],['641','29','95','191','22'])
+        self.assertEqual(source.candidate_count,7)
+        source.all_channels=True
+        source._get=Mock(side_effect=['<html></html>',xml])
+        self.assertEqual([ch.id for ch in source.channels()],ids)
+    def test_invalid_channel_limit(self):
+        for limit in (0,51,True,'5'):
+            with self.subTest(limit=limit), self.assertRaises(ValueError):
+                Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow','test_channel_limit':limit})
     def test_xml_response_does_not_use_html_parser(self):
         source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
         self.addCleanup(source.close)

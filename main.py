@@ -51,6 +51,7 @@ def collect(names):
                 channels=list({ch.id:ch for ch in channels}.values())
                 quality.catalogue(name,cfg,channels)
                 stat['channels']=len(channels)
+                stat['candidate_count']=getattr(source,'candidate_count',len(channels))
                 stat['expected']=len(channels)*(cfg['days_forward']+1)
                 message(f'{name}: найдено каналов {len(channels)}',stat)
                 day=datetime.now(ZoneInfo(cfg['timezone'])).date()
@@ -177,8 +178,8 @@ def source_panel(name,meta,cfg):
     notice=f'<p class="notice">{esc(meta["notice"])}</p>' if meta.get('notice') else ''
     disabled='disabled' if not cfg.get('enabled') or state['running'] else ''
     return f'''<section><h2>{esc(meta['title'])}</h2>{notice}
-    <p>Каналов найдено: {stat.get('channels',0)} · Расписаний: {stat.get('success',0)} · Ошибок: {stat.get('errors',0)} · Последний запуск: {esc(stat.get('last_run') or '—')}</p>
-    <p>Покрытие найденного каталога: {esc(percent)} · Каналы на сегодня: {q['channels_today']} · Все дни: {q['channels_all_days']} · Пропуски дней: {esc(q['missing_channel_days'] if q['missing_channel_days'] is not None else '—')}</p>
+    <p>Кандидатов обнаружено: {stat.get('candidate_count',stat.get('channels',0))} · Каналов выбрано для сбора: {stat.get('channels',0)} · Расписаний: {stat.get('success',0)} · Ошибок: {stat.get('errors',0)} · Последний запуск: {esc(stat.get('last_run') or '—')}</p>
+    <p>Покрытие выбранных каналов: {esc(percent)} · Каналы на сегодня: {q['channels_today']} · Все дни: {q['channels_all_days']} · Пропуски дней: {esc(q['missing_channel_days'] if q['missing_channel_days'] is not None else '—')}</p>
     <p>Разрывы &gt; 5 мин: {q['gaps_over_5min']} · Пересечения: {q['overlaps']} · Неизвестный stop: {q['unknown_stops']} · Устаревших дней: {q['stale_channel_days']} · Неизвестная свежесть: {q['unknown_freshness_channel_days']}</p>
     <p>Последний полный успешный сбор: {esc(q['last_success'] or '—')}</p>
     <details><summary>История обновлений</summary><table><tr><th>Завершение</th><th>Сохранено / план</th><th>Ошибки</th></tr>{history_rows}</table></details>
