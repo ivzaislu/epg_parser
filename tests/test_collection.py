@@ -358,3 +358,44 @@ assert not main.quality.history('yandex')
 """
             result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_tricolor_picon_backfill_without_epg_requests(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = """
+import main,io
+from datetime import datetime,timezone
+from PIL import Image
+from unittest.mock import Mock
+from core.models import Channel,Programme
+cfg={'enabled':True,'authorized':True,'picons_authorized':True,'timezone':'Europe/Moscow','delay':3}
+main.settings=lambda: {'sources':{'tricolor':cfg}}
+now=datetime.now(timezone.utc)
+for i in ('1','2','3'):
+    main.store.put('tricolor',Channel(i+'_test','Test',logo='https://www.tricolor.ru/upload/'+i+'.png',name_verified=True),now.date(),[Programme(now,'Test')])
+out=io.BytesIO()
+Image.new('RGBA',(60,30),'blue').save(out,format='PNG')
+raw=out.getvalue()
+main.picons.save('tricolor.1_test',raw,'manual')
+main.picons.save('tricolor.2_test',raw,'auto')
+calls=[]
+class TestSource:
+    def __init__(self,cfg): pass
+    def channels(self): raise AssertionError('No EPG request')
+    def close(self): pass
+class TestCDN:
+    def __init__(self,agent,wait,**kw): assert kw=={'hosts':{'www.tricolor.ru'},'require_robots':True}
+    def fetch(self,url): calls.append(url); return raw
+    def close(self): pass
+main.REGISTRY={'tricolor':(Mock(Source=TestSource),{})}
+main.CDN=TestCDN
+main.picon_state.update(selected=0,done=0,saved=0,missing=0,errors=0,recognized=0,running=True)
+main.lock.acquire();main.collect_tricolor_picons(cfg,168,50)
+assert calls==['https://www.tricolor.ru/upload/3.png'],calls
+assert main.picons.original_path('tricolor.3_test','auto').read_bytes()==raw
+assert Image.open(main.picons.path('tricolor.3_test','auto')).size==(400,240)
+assert main.picons.get('tricolor.1_test')[1]=='manual'
+main.lock.acquire();main.collect_tricolor_picons(cfg,168,50)
+assert len(calls)==1,calls
+"""
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)

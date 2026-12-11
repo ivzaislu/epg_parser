@@ -30,10 +30,12 @@ SOURCE_META={
     'title':'Триколор — экспериментальный модуль',
     'description':'Групповая телепрограмма JSON. Разрешение на автоматизированное получение и хранение должно быть подтверждено.',
     'requires_authorization':True,
-    'defaults':{'enabled':False,'authorized':False,'timezone':'Europe/Moscow','delay':3},
+    'defaults':{'enabled':False,'authorized':False,'timezone':'Europe/Moscow','delay':3,'picons_authorized':False,'auto_picons':False},
     'fields':{
         'authorized':{'label':'Есть разрешение на автоматизированное получение и хранение EPG','type':'bool'},
         'delay':{'label':'Пауза между запросами, сек.','type':'int','min':2,'max':60},
+        'picons_authorized':{'label':'Есть права на загрузку и локальное хранение пиконов','type':'bool'},
+        'auto_picons':{'label':'Автоматически загружать отсутствующие пиконы при сборе EPG','type':'bool'},
     },
 }
 

@@ -74,7 +74,8 @@ def picon_wait(source):
 
 class InlinePicons:
     """One bounded attempt per missing channel, on an existing EPG page."""
-    def __init__(self,source,cfg,global_cfg,stat):
+    def __init__(self,source,cfg,global_cfg,stat,name='yandex'):
+        self.name=name
         self.source=source
         self.scope=collection_scope(cfg)
         self.global_cfg=global_cfg
@@ -105,8 +106,12 @@ class InlinePicons:
         try:
             disk_guard(self.global_cfg)
             if self.cdn is None:
-                from sources.yandex import AGENT
-                self.cdn=CDN(AGENT,lambda:picon_wait(self.source))
+                if self.name=='tricolor':
+                    from sources.tricolor import AGENT
+                    self.cdn=CDN(AGENT,lambda:picon_wait(self.source),hosts={'www.tricolor.ru'},require_robots=True)
+                else:
+                    from sources.yandex import AGENT
+                    self.cdn=CDN(AGENT,lambda:picon_wait(self.source))
             message(f'Picons/EPG: {label}: logo found {logo}',self.stat)
             data=self.cdn.fetch(logo)
             disk_guard(self.global_cfg)
@@ -121,6 +126,7 @@ class InlinePicons:
             self.stat['picons_errors']+=1
             self.stat['picons_blocked']=True
             message(f'Picons/EPG: {label}: CDN остановлен до следующего запуска: {exc}',self.stat)
+            if self.name=='tricolor': raise
         except ValueError as exc:
             picons.record(cid,self.scope,str(exc))
             self.stat['picons_errors']+=1
@@ -159,9 +165,9 @@ def collect(names,target=None):
                 source=REGISTRY[name][0].Source(cfg)
                 grouped=getattr(source,'grouped',False) is True
                 if grouped: source.cancelled=halted
-                if name=='yandex' and cfg.get('authorized') is True and cfg.get('picons_authorized') is True and cfg.get('auto_picons') is True:
+                if name in ('yandex','tricolor') and cfg.get('authorized') is True and cfg.get('picons_authorized') is True and cfg.get('auto_picons') is True:
                     stat.update(picons_saved=0,picons_existing=0,picons_missing=0,picons_errors=0,picons_deferred=0,picons_blocked=False)
-                    inline=InlinePicons(source,cfg,c,stat)
+                    inline=InlinePicons(source,cfg,c,stat,name=name)
                 rotating=callable(getattr(source,'collection_candidates',None))
                 if rotating:
                     saved_links=progress.saved_links(name) if targets else {}
@@ -291,7 +297,7 @@ def collect(names,target=None):
                     stat['channel_results'][channel.id]=progress.save_diagnostic(name,channel_cfg,channel,diagnostic)
                     diagnostic=None
                     if not halted():
-                        if inline and fetched and not (channel.logo or known_logos.get(cid,'')): inline.missing(cid,channel)
+                        if inline and (fetched or name=='tricolor') and not (channel.logo or known_logos.get(cid,'')): inline.missing(cid,channel)
                         if rotating: progress.finish_channel(name,channel_cfg,channel)
                         stat['finished_ids'].append(channel.id)
                     if saved==cfg['days_forward']+1:
@@ -439,8 +445,16 @@ def picon_file(cid: str):
 
 @app.get('/api/picons')
 def picon_list():
-    cfg=settings()['sources'].get('yandex',{})
-    attempts=picons.attempts(collection_scope(cfg)) if cfg else {}
+    cfgs=settings()['sources']
+    cfg=cfgs.get('yandex',{})
+    attempts={}
+    readiness={}
+    for name in ('yandex','tricolor'):
+        sc=cfgs.get(name,{})
+        if not sc: continue
+        attempts.update({cid:a for cid,a in picons.attempts(collection_scope(sc)).items() if cid.startswith(name+'.')})
+        ready=bool(sc.get('enabled') and sc.get('authorized') is True)
+        readiness[name]={'source_ready':ready,'download_ready':ready and sc.get('picons_authorized') is True,'auto_picons':sc.get('auto_picons') is True and sc.get('picons_authorized') is True}
     rows=channels()
     meta=picons.metadata(); current_profile=picons.profile(); backgrounds=picons.backgrounds()
     for row in rows:
@@ -454,7 +468,7 @@ def picon_list():
             'source_ready':bool(cfg.get('enabled') and cfg.get('authorized') is True),
             'download_ready':bool(cfg.get('enabled') and cfg.get('authorized') is True and cfg.get('picons_authorized') is True),
             'auto_picons':cfg.get('auto_picons') is True and cfg.get('picons_authorized') is True,
-            'job':picon_state.copy()}
+            'download_sources':readiness,'job':picon_state.copy()}
 
 @app.put('/api/picons/{cid}')
 async def upload_picon(cid: str,request: Request):
@@ -609,6 +623,57 @@ async def upload_background(request: Request):
     finally: lock.release()
     return {'saved':True}
 
+def collect_tricolor_picons(cfg,interval,limit):
+    source=cdn=None
+    try:
+        c=settings(); disk_guard(c)
+        source=REGISTRY['tricolor'][0].Source(cfg)
+        scope=collection_scope(cfg)
+        with store.db() as db:
+            known={cid:(name,logo) for cid,name,logo in db.execute("SELECT id,name,logo FROM channels WHERE source='tricolor'")}
+        selected=picons.select(known,scope,interval,limit)
+        picon_state['selected']=len(selected)
+        from sources.tricolor import AGENT
+        cdn=CDN(AGENT,lambda:picon_wait(source),hosts={'www.tricolor.ru'},require_robots=True)
+        for cid in selected:
+            if halted(): break
+            if picons.get(cid)[0]: continue
+            disk_guard(c)
+            label,logo=known[cid]
+            picon_state['message']=label+' ('+cid+')'
+            try:
+                if not logo:
+                    picons.record(cid,scope,'Логотип не распознан')
+                    picon_state['missing']+=1
+                else:
+                    picon_state['recognized']+=1
+                    data=cdn.fetch(logo)
+                    disk_guard(c)
+                    picons.save(cid,data,'auto')
+                    picons.record(cid,scope,'Сохранён')
+                    picon_state['saved']+=1
+                    log.info('Picons/Tricolor: %s: saved',cid)
+            except ValueError as exc:
+                picons.record(cid,scope,str(exc))
+                picon_state['errors']+=1
+                log.info('Picons/Tricolor: %s: %s',cid,exc)
+            except StopSource as exc:
+                if not halted(): picons.record(cid,scope,str(exc))
+                raise
+            picon_state['done']+=1
+        picon_state['message']='Остановлено' if halted() else 'Завершено'
+    except Exception as exc:
+        picon_state['errors']+=1; picon_state['message']=str(exc)
+        log.info('Picons/Tricolor: %s',exc)
+        if isinstance(exc,(sqlite3.DatabaseError,OSError,StorageFailure,StopSource)): paused.set()
+    finally:
+        try:
+            if cdn: cdn.close()
+            if source: source.close()
+        finally:
+            picon_state['running']=False
+            lock.release()
+
 def collect_picons(cfg,interval,limit,names_only=False):
     source=cdn=None
     try:
@@ -692,25 +757,26 @@ def collect_picons(cfg,interval,limit,names_only=False):
 
 @app.post('/api/picons/update')
 async def update_picons(request: Request):
-    if request.headers.get('content-type','').split(';')[0]!='application/json':
-        raise HTTPException(415,'JSON required')
-    raw=await request.body()
+    data=await picon_json(request)
     try:
-        if len(raw)>1024: raise ValueError()
-        data=json.loads(raw)
+        source_name=data.get('source','yandex')
+        if source_name not in ('yandex','tricolor'): raise ValueError('Unknown picon source')
         names_only=data.get('names_only') is True
+        if names_only and source_name!='yandex': raise ValueError('Name lookup is only supported for Yandex')
         interval=data.get('interval',168); limit=data.get('limit',20)
         if type(interval) is not int or not 1<=interval<=720 or type(limit) is not int or not 1<=limit<=50: raise ValueError('Invalid interval or limit')
     except (ValueError,TypeError,AttributeError) as exc: raise HTTPException(400,str(exc))
-    cfg=settings()['sources'].get('yandex',{})
+    cfg=settings()['sources'].get(source_name,{})
     if not cfg.get('enabled') or cfg.get('authorized') is not True:
-        raise HTTPException(409,'Включите источник Яндекс и подтвердите разрешение в настройках источника')
+        raise HTTPException(409,'Включите выбранный источник и подтвердите разрешение в настройках источника')
     if not names_only and cfg.get('picons_authorized') is not True:
-        raise HTTPException(409,'Подтвердите права на пиконы в настройках источника Яндекс и сохраните настройки')
+        raise HTTPException(409,'Подтвердите права на пиконы в настройках выбранного источника и сохраните настройки')
     if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора EPG')
     cancel.clear()
     picon_state.update(running=True,selected=0,done=0,saved=0,missing=0,errors=0,recognized=0,names_updated=0,names_only=names_only,processing=False,message='Обнаружение каталога')
-    try: threading.Thread(target=collect_picons,args=(cfg,interval,limit,names_only),daemon=True).start()
+    try:
+        worker,args=(collect_tricolor_picons,(cfg,interval,limit)) if source_name=='tricolor' else (collect_picons,(cfg,interval,limit,names_only))
+        threading.Thread(target=worker,args=args,daemon=True).start()
     except Exception:
         picon_state['running']=False; lock.release(); raise
     return {'started':True}

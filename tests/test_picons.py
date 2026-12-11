@@ -141,3 +141,21 @@ class PiconTests(unittest.TestCase):
             with self.assertRaises(CDNStatus) as ctx: cdn.fetch(url)
             self.assertEqual(ctx.exception.status,410)
         finally: cdn.close()
+
+    def test_tricolor_cdn_scope_and_robots(self):
+        import httpx
+        from core.models import StopSource
+        calls=[]
+        def handler(req):
+            calls.append(str(req.url))
+            return httpx.Response(200,content=b'User-agent: *\nDisallow: /upload/blocked' if req.url.path=='/robots.txt' else b'fixture')
+        cdn=CDN('ModularEPG',lambda:None,hosts={'www.tricolor.ru'},require_robots=True)
+        cdn.client.close()
+        cdn.client=httpx.Client(transport=httpx.MockTransport(handler))
+        try:
+            with self.assertRaises(ValueError): cdn.fetch('https://avatars.mds.yandex.net/test.png')
+            self.assertEqual(calls,[])
+            self.assertEqual(cdn.fetch('https://www.tricolor.ru/upload/test.png'),b'fixture')
+            with self.assertRaises(StopSource): cdn.fetch('https://www.tricolor.ru/upload/blocked.png')
+            self.assertEqual(len(calls),2)
+        finally: cdn.close()
