@@ -68,3 +68,41 @@ class BodyTests(unittest.TestCase):
             with self.assertRaises(StopSource): cdn.fetch('https://avatars.dzeninfra.ru/blocked.png')
             self.assertEqual(calls,['/robots.txt','/test.png'])
         finally: cdn.close()
+
+    def test_aws_chunked_unsigned_trailers_and_limits(self):
+        raw=b'User-agent: *\nDisallow: /blocked\n'
+        wire=('%x\r\n'%len(raw)).encode()+raw+b'\r\n0\r\nx-amz-checksum-crc32: AAAA==\r\n\r\n'
+        headers={'Content-Encoding':'aws-chunked','x-amz-decoded-content-length':str(len(raw)),
+                 'x-amz-trailer':'x-amz-checksum-crc32'}
+        with closing(httpx.Response(200,headers=headers,stream=httpx.ByteStream(wire))) as r:
+            self.assertEqual(read_body(r,len(raw)),raw)
+        for data in (wire[:-2],wire+b'x',b'10\r\nshort\r\n0\r\n\r\n',b'1;chunk-signature=x\r\na\r\n0\r\n\r\n'):
+            with closing(response(data,'aws-chunked')) as r:
+                with self.assertRaises(ValueError): read_body(r,1024)
+        with closing(httpx.Response(200,headers={**headers,'x-amz-decoded-content-length':'1'},stream=httpx.ByteStream(wire))) as r:
+            with self.assertRaisesRegex(ValueError,'length mismatch'): read_body(r,1024)
+        with closing(response(wire,'aws-chunked')) as r:
+            with self.assertRaisesRegex(ValueError,'too large'): read_body(r,len(raw)-1)
+
+    def test_aws_chunked_plain_robots_is_narrow_and_denial_retained(self):
+        raw=b'# robots\nUser-agent: *\nDisallow: /blocked\n'
+        for data in (raw,b'xyz\r\n'+raw,b'<html>\nUser-agent: *\n</html>',b'4\r\n'+raw):
+            with closing(response(data,'aws-chunked')) as r:
+                with self.assertRaises(ValueError): read_body(r,1024)
+            with closing(response(data,'aws-chunked')) as r:
+                if data==raw: self.assertEqual(read_body(r,1024,allow_plain_robots=True),raw)
+                else:
+                    with self.assertRaises(ValueError): read_body(r,1024,allow_plain_robots=True)
+        for framed in (False,True):
+            calls=[]
+            def handler(req):
+                calls.append(req.url.path)
+                if req.url.path=='/robots.txt':
+                    data=('%x\r\n'%len(raw)).encode()+raw+b'\r\n0\r\n\r\n' if framed else raw
+                    return response(data,'aws-chunked')
+                return httpx.Response(200,text='<html>test</html>')
+            with httpx.Client(transport=httpx.MockTransport(handler)) as client,patch('sources.dzen.time.sleep'):
+                s=Source({'authorized':True,'region':'moscow','timezone':'Europe/Moscow'},client)
+                with self.assertRaisesRegex(StopSource,'robots.txt disallows'): s._get('https://dzen.ru/blocked')
+                self.assertEqual(calls,['/robots.txt'])
+                self.assertEqual(s._get('https://dzen.ru/tv/moscow'),'<html>test</html>')

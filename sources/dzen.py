@@ -150,7 +150,7 @@ class Source:
                 if not robots and 'text/html' not in r.headers.get('content-type','').lower(): raise StopSource('Expected HTML')
                 encoding=r.headers.get('content-encoding','identity')
                 log.info('Dzen response: Content-Encoding=%s',encoding[:80])
-                try: data=read_body(r,256*1024 if robots else MAX_BYTES)
+                try: data=read_body(r,256*1024 if robots else MAX_BYTES,allow_plain_robots=robots)
                 except ValueError as exc: raise StopSource(f'Dzen response: {exc}') from exc
                 try: return data.decode('utf-8-sig')
                 except UnicodeError as exc: raise StopSource('Invalid UTF-8') from exc
