@@ -18,7 +18,6 @@ from core.models import Channel
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
 from core.picon_processing import profile as validate_picon_profile
-from core.picon_background import style as validate_background
 from core.test_cleanup import remove_demo_data
 from dataclasses import replace
 from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished

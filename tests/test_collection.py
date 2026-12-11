@@ -273,8 +273,10 @@ with main.store.db() as db:
         assert db.execute('SELECT '+column+' FROM '+table).fetchall()==[('yandex.1',)],table
 assert not main.picons.path('demo.1','manual').exists()
 assert not main.picons.original_path('demo.1','manual').exists()
+assert not main.picons.layer_path('demo.1','manual').exists()
 assert main.picons.path('yandex.1','manual').exists()
 assert main.picons.original_path('yandex.1','manual').exists()
+assert main.picons.layer_path('yandex.1','manual').exists()
 from fastapi.testclient import TestClient
 from xml.etree import ElementTree as ET
 client=TestClient(main.app)

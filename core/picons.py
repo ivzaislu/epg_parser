@@ -7,7 +7,7 @@ import logging
 import json
 from threading import RLock
 from core.picon_processing import profile, process, preview_original, DEFAULT, encode, decode
-from core.picon_background import style, compose, PRESETS
+from core.picon_background import style, compose
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit

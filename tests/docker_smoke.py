@@ -86,6 +86,17 @@ for _ in range(50):
 else: raise AssertionError('Local processing did not finish')
 assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(100,60)
 assert json.loads(get('/api/picons'))['local']==1
+before=get('/picons/demo.1.png')
+with urlopen(Request(BASE+'/api/picon-background',data=b'{"style":{"preset":"graphite","radius":16}}',headers={'Content-Type':'application/json'},method='PUT'),timeout=5) as r:
+    assert json.load(r)['preset']=='graphite'
+with urlopen(Request(BASE+'/api/picons/process',data=b'{"mode":"background_selected","ids":["demo.1"]}',headers={'Content-Type':'application/json'},method='POST'),timeout=5) as r:
+    assert json.load(r)['selected']==1
+for _ in range(50):
+    if not json.loads(get('/api/picons'))['job']['running']: break
+    time.sleep(.2)
+else: raise AssertionError('Background processing did not finish')
+assert get('/picons/demo.1.png')!=before
+assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(100,60)
 icon=ET.fromstring(get('/epg.xml')).find("channel[@id='demo.1']/icon").get('src')
 assert icon.startswith(BASE+'/picons/demo.1.png?v=')
 assert ET.fromstring(gzip.decompress(get('/epg.xml.gz'))).find("channel[@id='demo.1']/icon").get('src')==icon
