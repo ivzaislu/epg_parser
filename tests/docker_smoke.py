@@ -1,3 +1,4 @@
+from pathlib import Path
 import gzip
 import json
 import time
@@ -20,6 +21,7 @@ for attempt in range(60):
 else:
     raise SystemExit("Container did not finish its demo collection")
 assert state["errors"] == 0, state
+assert state["version"] == Path("VERSION").read_text().strip()
 assert b"Modular EPG" in get("/")
 root = ET.fromstring(get("/epg.xml"))
 assert len(root.findall("channel")) == 2

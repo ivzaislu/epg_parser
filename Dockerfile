@@ -5,7 +5,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY core core
 COPY sources sources
-COPY main.py config.json ./
+COPY main.py config.json VERSION ./
 RUN useradd -u 10001 -m epg && mkdir /data && chown epg:epg /data
 USER epg
 ENV EPG_DATA=/data

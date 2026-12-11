@@ -1,5 +1,6 @@
 """Experimental HTML adapter; no private API or anti-bot circumvention."""
 import re
+from pathlib import Path
 import time
 from datetime import datetime, timedelta
 from urllib.parse import urljoin, urlsplit
@@ -10,7 +11,7 @@ from bs4 import BeautifulSoup
 from core.models import Channel, Programme, StopSource
 
 HOST = 'https://tv.yandex.ru'
-AGENT = 'ModularEPG/0.1'
+AGENT = 'ModularEPG/' + (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()
 CHANNEL = re.compile(r'^/\d+/channel/([^/]+)-(\d+)/?$')
 CLOCK = re.compile(r'(?:[01]\d|2[0-3]):[0-5]\d')
 
