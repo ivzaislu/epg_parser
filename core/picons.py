@@ -3,6 +3,7 @@ import io
 import re
 import os
 import tempfile
+import logging
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
@@ -113,6 +114,13 @@ class Picons:
             return {cid:{'last_attempt':stamp,'result':result} for cid,stamp,result in c.execute(
                 'SELECT channel,attempted_at,result FROM picon_attempts WHERE scope=?',(scope,))}
 
+log=logging.getLogger(__name__)
+
+class CDNStatus(ValueError):
+    def __init__(self,status):
+        self.status=status
+        super().__init__(f'CDN HTTP {status}')
+
 class CDN:
     def __init__(self,agent,wait):
         self.agent=agent
@@ -127,7 +135,7 @@ class CDN:
             with self.client.stream('GET',url) as r:
                 if r.status_code in (401,403,429) or 300<=r.status_code<400 or r.status_code>=500:
                     raise StopSource(f'CDN HTTP {r.status_code}: stopping (no bypass)')
-                if r.status_code!=200: raise ValueError(f'CDN HTTP {r.status_code}')
+                if r.status_code!=200: raise CDNStatus(r.status_code)
                 if r.headers.get('content-encoding','identity').lower()!='identity':
                     raise ValueError('Unexpected compressed response')
                 out=bytearray()
@@ -143,10 +151,20 @@ class CDN:
             raise ValueError('Unverified image host; not downloaded')
         host=urlsplit(url).netloc
         if host not in self.robots:
-            try: raw=self.read('https://'+host+'/robots.txt',256*1024)
-            except ValueError as exc: raise StopSource('Cannot verify CDN robots.txt') from exc
             robots=RobotFileParser()
-            robots.parse(raw.decode('utf-8',errors='replace').splitlines())
+            try:
+                raw=self.read('https://'+host+'/robots.txt',256*1024)
+            except CDNStatus as exc:
+                # RFC 9309 §2.3.1.3: absent robots resource is not a
+                # prohibition. Limit this exception to 404/410 on robots.txt.
+                if exc.status not in (404,410):
+                    raise StopSource(f'Cannot verify CDN robots.txt: {exc}') from exc
+                log.info('CDN %s: robots.txt absent (HTTP %d)',host,exc.status)
+                robots.allow_all=True
+            except ValueError as exc:
+                raise StopSource(f'Cannot verify CDN robots.txt: {exc}') from exc
+            else:
+                robots.parse(raw.decode('utf-8',errors='replace').splitlines())
             self.robots[host]=robots
         robots=self.robots[host]
         if not robots.can_fetch(self.agent,url):

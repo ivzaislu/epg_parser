@@ -84,3 +84,60 @@ class PiconTests(unittest.TestCase):
         self.assertIn('demo.3',p.attempts('scope'))
         p.record('demo.1','scope','Логотип не распознан')
         self.assertIn('demo.1',Picons(self.store,self.p.root).attempts('scope'))
+
+    def test_absent_robots_404_410_only(self):
+        import httpx
+        from core.models import StopSource
+        from core.picons import CDNStatus
+        url='https://avatars.mds.yandex.net/get-tv-channel-logos/test/orig'
+        for status in (404,410):
+            with self.subTest(status=status):
+                calls=[]
+                def handler(req):
+                    calls.append(req.url.path)
+                    return httpx.Response(status if req.url.path=='/robots.txt' else 200,content=b'fixture')
+                cdn=CDN('ModularEPG',lambda:None)
+                cdn.client.close()
+                cdn.client=httpx.Client(transport=httpx.MockTransport(handler))
+                try:
+                    self.assertEqual(cdn.fetch(url),b'fixture')
+                    self.assertEqual(cdn.fetch(url),b'fixture')
+                    self.assertEqual(calls,['/robots.txt','/get-tv-channel-logos/test/orig','/get-tv-channel-logos/test/orig'])
+                finally: cdn.close()
+        for status in (400,401,403,429,500,503,302):
+            with self.subTest(status=status):
+                calls=[]
+                def handler(req):
+                    calls.append(req.url.path)
+                    return httpx.Response(status)
+                cdn=CDN('ModularEPG',lambda:None)
+                cdn.client.close()
+                cdn.client=httpx.Client(transport=httpx.MockTransport(handler))
+                try:
+                    with self.assertRaises(StopSource): cdn.fetch(url)
+                    self.assertEqual(calls,['/robots.txt'])
+                finally: cdn.close()
+
+    def test_robots_disallow_and_image_410(self):
+        import httpx
+        from core.models import StopSource
+        from core.picons import CDNStatus
+        url='https://avatars.mds.yandex.net/get-tv-channel-logos/test/orig'
+        calls=[]
+        def handler(req):
+            calls.append(req.url.path)
+            return httpx.Response(200,content=b'User-agent: *\nDisallow: /get-tv-channel-logos/\n')
+        cdn=CDN('ModularEPG',lambda:None)
+        cdn.client.close()
+        cdn.client=httpx.Client(transport=httpx.MockTransport(handler))
+        try:
+            with self.assertRaises(StopSource): cdn.fetch(url)
+            self.assertEqual(calls,['/robots.txt'])
+        finally: cdn.close()
+        cdn=CDN('ModularEPG',lambda:None)
+        cdn.client.close()
+        cdn.client=httpx.Client(transport=httpx.MockTransport(lambda req:httpx.Response(410)))
+        try:
+            with self.assertRaises(CDNStatus) as ctx: cdn.fetch(url)
+            self.assertEqual(ctx.exception.status,410)
+        finally: cdn.close()
