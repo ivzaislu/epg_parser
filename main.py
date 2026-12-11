@@ -7,6 +7,7 @@ from urllib.parse import parse_qs
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, Response, RedirectResponse, JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from webui import render_home
 from core.store import Store
 from core.quality import Quality
@@ -253,7 +254,7 @@ async def upload_picon(cid: str,request: Request):
         if len(data)>MAX_BYTES: raise HTTPException(413,'Maximum 2 MiB')
     if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
     try:
-        disk_guard(settings()); picons.save(cid,bytes(data))
+        disk_guard(settings()); await run_in_threadpool(picons.save,cid,bytes(data))
     except ValueError as exc: raise HTTPException(400,str(exc))
     except (OSError,StorageFailure) as exc: raise HTTPException(507,str(exc))
     finally: lock.release()
@@ -281,10 +282,10 @@ async def picon_json(request):
         return value
     except (ValueError,TypeError): raise HTTPException(400,'Invalid JSON')
 
-@app.get('/api/picons/profile')
+@app.get('/api/picon-profile')
 def get_picon_profile(): return picons.profile()
 
-@app.put('/api/picons/profile')
+@app.put('/api/picon-profile')
 async def set_picon_profile(request: Request):
     data=await picon_json(request)
     if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
@@ -306,7 +307,7 @@ def original_preview(cid: str):
 async def preview_picon(cid: str,request: Request):
     known_channel(cid)
     data=await picon_json(request)
-    try: result=picons.preview(cid,validate_picon_profile(data))
+    try: result=await run_in_threadpool(picons.preview,cid,validate_picon_profile(data))
     except ValueError as exc: raise HTTPException(400,str(exc))
     return Response(result,media_type='image/png',headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
