@@ -4,15 +4,15 @@
 <body><a class="skip" href="#content">К содержанию</a>
 <aside id="sidebar"><div class="brand">Modular EPG <small>v$version</small></div>
 <nav aria-label="Разделы">
-<a href="#overview" data-page="overview">◫ <span>Обзор</span></a>
-<a href="#sources" data-page="sources">▤ <span>Источники</span></a>
-<a href="#channels" data-page="channels">▣ <span>Телеканалы</span></a>
-<a href="#guide" data-page="guide">▦ <span>Телепрограмма</span></a>
-<a href="#queue" data-page="queue">☷ <span>Очередь сбора</span></a>
-<a href="#logs" data-page="logs">≡ <span>Журнал</span></a>
-<a href="#export" data-page="export">↓ <span>Экспорт</span></a>
-<a href="#settings" data-page="settings">⚙ <span>Настройки</span></a>
-<a href="#system" data-page="system">▧ <span>Система</span></a>
+<a href="#overview" data-page="overview" title="Обзор" aria-label="Обзор">◫ <span>Обзор</span></a>
+<a href="#sources" data-page="sources" title="Источники" aria-label="Источники">▤ <span>Источники</span></a>
+<a href="#channels" data-page="channels" title="Телеканалы" aria-label="Телеканалы">▣ <span>Телеканалы</span></a>
+<a href="#guide" data-page="guide" title="Телепрограмма" aria-label="Телепрограмма">▦ <span>Телепрограмма</span></a>
+<a href="#queue" data-page="queue" title="Очередь сбора" aria-label="Очередь сбора">☷ <span>Очередь сбора</span></a>
+<a href="#logs" data-page="logs" title="Журнал" aria-label="Журнал">≡ <span>Журнал</span></a>
+<a href="#export" data-page="export" title="Экспорт" aria-label="Экспорт">↓ <span>Экспорт</span></a>
+<a href="#settings" data-page="settings" title="Настройки" aria-label="Настройки">⚙ <span>Настройки</span></a>
+<a href="#system" data-page="system" title="Система" aria-label="Система">▧ <span>Система</span></a>
 </nav><div class="sidebar-foot">Локальная панель EPG</div></aside>
 <main id="content"><header class="topbar"><div class="heading"><button id="menu" class="secondary" aria-label="Свернуть меню" aria-expanded="true">☰</button><h1 id="page-title">Обзор</h1></div>
 <div class="actions"><span id="run-state" class="status">Загрузка…</span><form action="/update" method="post" class="action-form"><button id="start">Обновить EPG</button></form><form action="/stop" method="post" class="action-form"><button class="secondary" id="stop">Остановить</button></form></div></header>
@@ -26,7 +26,7 @@
 <div class="columns"><article class="panel"><h2>Текущий сбор</h2><p id="current">—</p><progress id="progress" max="1" value="0"></progress><p id="progress-label" class="muted">—</p><a href="#queue">Открыть очередь →</a></article>
 <article class="panel"><h2>Свободное место</h2><strong id="free-space">—</strong><progress id="disk-progress" max="100" value="0"></progress><p id="disk-label" class="muted"></p><a href="#system">Диагностика →</a></article></div>
 <article class="panel"><h2>Источники</h2><div id="overview-sources"></div></article></section>
-<section class="page" id="sources" hidden>$panels</section>
+<section class="page" id="sources" hidden><article class="panel"><label>Настраиваемый источник <select id="source-picker"></select></label></article>$panels</section>
 <section class="page" id="channels" hidden><article class="panel"><div class="filters"><label>Поиск <input id="channel-search" placeholder="Название или ID"></label><label>Источник <select id="channel-source"><option value="">Все</option></select></label><label>Сортировка <select id="channel-sort"><option value="name">Название</option><option value="id">ID</option><option value="source">Источник</option></select></label></div><p id="channel-count" class="muted"></p><div class="table-wrap"><table><thead><tr><th>Название</th><th>ID</th><th>Источник</th><th>Действие</th></tr></thead><tbody id="channel-rows"></tbody></table></div></article></section>
 <section class="page" id="guide" hidden><article class="panel"><div class="filters"><label>Дата (UTC) <input type="date" id="guide-day"></label><label>Режим <select id="guide-mode"><option value="list">Список</option><option value="grid">Сетка (до 8 каналов)</option></select></label><label>Канал <select id="guide-channel"></select></label><label><input type="checkbox" name="images" id="guide-images"> Внешние изображения</label></div><div id="grid-picker" hidden><p>Выбери до 8 каналов</p><select id="grid-channels" multiple size="5" aria-label="Каналы сетки"></select></div><p id="guide-note" class="muted">Время UTC. Неизвестное окончание не угадывается.</p><div id="guide-output"></div></article></section>
 <section class="page" id="queue" hidden><article class="panel"><h2>Текущая / последняя группа</h2><p class="muted">Кандидаты не равны подтверждённым каналам. Завершение попытки не гарантирует наличие расписания.</p><div id="queue-output"></div></article></section>
