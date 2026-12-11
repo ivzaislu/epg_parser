@@ -42,4 +42,10 @@ demo=next(s for s in sources if s["id"]=="demo")
 assert demo["status"]["success"] > 0
 assert demo["config"]["interval_hours"] == 6
 assert b'/settings/demo' in get("/") and b'/update/demo' in get("/")
+quality=json.loads(get("/api/quality"))["demo"]
+assert quality["catalogue_known"] and quality["coverage_percent"] == 100
+assert quality["last_success"]
+history=json.loads(get("/api/history/demo"))
+assert history and history[0]["success"] == history[0]["expected"]
+assert "История обновлений".encode() in get("/")
 print("Docker smoke test passed")

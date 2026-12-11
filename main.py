@@ -7,6 +7,7 @@ from urllib.parse import parse_qs
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, Response, RedirectResponse, JSONResponse
 from core.store import Store
+from core.quality import Quality
 from core.images import image_url
 from core.models import StopSource
 from core.registry import discover_modules, merged_config, fields_for, apply_form, due_sources
@@ -19,8 +20,9 @@ CONFIG=DATA/'config.json'
 if not CONFIG.exists(): CONFIG.write_text(Path(__file__).with_name('config.json').read_text())
 store=Store(DATA/'epg.sqlite')
 REGISTRY=discover_modules()
+quality=Quality(store)
 lock=threading.Lock(); config_lock=threading.Lock(); stop=threading.Event()
-state={'version':VERSION,'running':False,'last_run':None,'messages':[], 'success':0,'errors':0,'sources':{}}
+state={'version':VERSION,'running':False,'last_run':None,'messages':[], 'success':0,'errors':0,'sources':quality.latest(REGISTRY)}
 
 def settings():
     with config_lock: return merged_config(json.loads(CONFIG.read_text()), REGISTRY)
@@ -39,12 +41,17 @@ def collect(names):
             if stop.is_set(): break
             cfg=c['sources'].get(name,{})
             if name not in REGISTRY or not cfg.get('enabled'): continue
-            stat={'running':True,'last_run':None,'channels':0,'success':0,'errors':0,'messages':[]}
+            previous=state['sources'].get(name,{})
+            stat={'running':True,'last_run':None,'last_success':previous.get('last_success'),'channels':0,'expected':0,'success':0,'errors':0,'messages':[]}
             state['sources'][name]=stat
             source=None
             try:
                 source=REGISTRY[name][0].Source(cfg)
-                channels=source.channels(); stat['channels']=len(channels)
+                channels=source.channels()
+                channels=list({ch.id:ch for ch in channels}.values())
+                quality.catalogue(name,cfg,channels)
+                stat['channels']=len(channels)
+                stat['expected']=len(channels)*(cfg['days_forward']+1)
                 message(f'{name}: найдено каналов {len(channels)}',stat)
                 day=datetime.now(ZoneInfo(cfg['timezone'])).date()
                 for channel in channels:
@@ -67,6 +74,9 @@ def collect(names):
                 except Exception as exc:
                     state['errors']+=1; stat['errors']+=1; message(f'{name}: close: {exc}',stat)
                 stat.update(running=False,last_run=datetime.now().astimezone().isoformat(timespec='seconds'))
+                if stat['expected'] and stat['success']==stat['expected'] and not stat['errors']:
+                    stat['last_success']=stat['last_run']
+                quality.finish(name,stat)
         store.prune()
     except Exception as exc:
         state['errors']+=1; message(str(exc))
@@ -118,6 +128,14 @@ def sources_status():
     c=settings()
     return [{'id':name,'title':meta['title'],'config':c['sources'][name],
              'status':state['sources'].get(name,{})} for name,(_,meta) in REGISTRY.items()]
+@app.get('/api/quality')
+def quality_report():
+    c=settings()
+    return {name:quality.report(name,c['sources'][name]) for name in REGISTRY}
+@app.get('/api/history/{name}')
+def source_history(name: str, limit: int=20):
+    if name not in REGISTRY: raise HTTPException(404,'Unknown source')
+    return quality.history(name,limit)
 @app.post('/update/{name}')
 def update_source(name: str):
     if name not in REGISTRY: raise HTTPException(404,'Unknown source')
@@ -151,11 +169,19 @@ def source_panel(name,meta,cfg):
         else:
             inputs.append(f'<label>{label} <input name="{key}" value="{esc(value)}" required></label>')
     stat=state['sources'].get(name,{})
+    q=quality.report(name,cfg)
+    percent=str(q['coverage_percent'])+'%' if q['coverage_percent'] is not None else 'нет данных'
+    recent=quality.history(name,5)
+    history_rows=''.join(f'<tr><td>{esc(r["last_run"])}</td><td>{r["success"]}/{r.get("expected",0)}</td><td>{r["errors"]}</td></tr>' for r in recent)
     messages=esc(chr(10).join(stat.get('messages',[])))
     notice=f'<p class="notice">{esc(meta["notice"])}</p>' if meta.get('notice') else ''
     disabled='disabled' if not cfg.get('enabled') or state['running'] else ''
     return f'''<section><h2>{esc(meta['title'])}</h2>{notice}
     <p>Каналов найдено: {stat.get('channels',0)} · Расписаний: {stat.get('success',0)} · Ошибок: {stat.get('errors',0)} · Последний запуск: {esc(stat.get('last_run') or '—')}</p>
+    <p>Покрытие найденного каталога: {esc(percent)} · Каналы на сегодня: {q['channels_today']} · Все дни: {q['channels_all_days']} · Пропуски дней: {esc(q['missing_channel_days'] if q['missing_channel_days'] is not None else '—')}</p>
+    <p>Разрывы &gt; 5 мин: {q['gaps_over_5min']} · Пересечения: {q['overlaps']} · Неизвестный stop: {q['unknown_stops']} · Устаревших дней: {q['stale_channel_days']} · Неизвестная свежесть: {q['unknown_freshness_channel_days']}</p>
+    <p>Последний полный успешный сбор: {esc(q['last_success'] or '—')}</p>
+    <details><summary>История обновлений</summary><table><tr><th>Завершение</th><th>Сохранено / план</th><th>Ошибки</th></tr>{history_rows}</table></details>
     <form action="/settings/{esc(name)}" method="post">{''.join(inputs)}<button>Сохранить настройки</button></form>
     <form action="/update/{esc(name)}" method="post"><button {disabled}>Обновить источник</button></form>
     <details><summary>Журнал источника</summary><pre>{messages}</pre></details></section>'''

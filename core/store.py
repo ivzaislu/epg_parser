@@ -8,7 +8,11 @@ class Store:
         self.path=path
         with self.db() as c:
             c.executescript('''CREATE TABLE IF NOT EXISTS channels(id TEXT PRIMARY KEY, source TEXT, name TEXT);
-            CREATE TABLE IF NOT EXISTS programmes(channel TEXT, day TEXT, start TEXT, stop TEXT, title TEXT, description TEXT, category TEXT, PRIMARY KEY(channel,day,start));''')
+            CREATE TABLE IF NOT EXISTS programmes(channel TEXT, day TEXT, start TEXT, stop TEXT, title TEXT, description TEXT, category TEXT, PRIMARY KEY(channel,day,start));
+            CREATE TABLE IF NOT EXISTS schedule_updates(channel TEXT, day TEXT, updated_at TEXT NOT NULL, PRIMARY KEY(channel,day));
+            CREATE TABLE IF NOT EXISTS source_catalogues(source TEXT PRIMARY KEY, discovered_at TEXT NOT NULL, scope TEXT NOT NULL, ids TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS source_runs(id INTEGER PRIMARY KEY, source TEXT NOT NULL, finished_at TEXT NOT NULL, payload TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS source_runs_lookup ON source_runs(source,id);''')
             # Idempotent migration of existing 0.0.1–0.0.1.3 volumes.
             c.execute('BEGIN IMMEDIATE')
             columns = {row[1] for row in c.execute('PRAGMA table_info(programmes)')}
@@ -49,6 +53,8 @@ class Store:
                 logo=COALESCE(NULLIF(excluded.logo,''),channels.logo)''',(cid,source,channel.name,image_url(channel.logo)))
             c.execute('DELETE FROM programmes WHERE channel=? AND day=?',(cid,day.isoformat()))
             c.executemany('INSERT INTO programmes(channel,day,start,stop,title,description,category,subtitle,episode,rating,image) VALUES (?,?,?,?,?,?,?,?,?,?,?)',rows)
+            c.execute('INSERT OR REPLACE INTO schedule_updates VALUES (?,?,?)',
+                      (cid,day.isoformat(),datetime.now(timezone.utc).isoformat()))
     def snapshot(self):
         with self.db() as c:
             c.execute('BEGIN')
@@ -76,6 +82,7 @@ class Store:
     def prune(self):
         with self.db() as c:
             c.execute('DELETE FROM programmes WHERE start<?',((datetime.now(timezone.utc)-timedelta(days=2)).isoformat(),))
+            c.execute('DELETE FROM schedule_updates WHERE NOT EXISTS (SELECT 1 FROM programmes p WHERE p.channel=schedule_updates.channel AND p.day=schedule_updates.day)')
     def xml(self,enabled):
         channels,rows=self.snapshot(); allowed={c[0] for c in channels if c[1] in enabled}
         root=ET.Element('tv',{'generator-info-name':'Modular EPG'})
