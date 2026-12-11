@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, Response, RedirectResponse, JSONResp
 from core.store import Store
 from core.images import image_url
 from core.models import StopSource
+from core.registry import discover_modules, merged_config, fields_for, apply_form, due_sources
 
 logging.basicConfig(level=logging.INFO)
 log=logging.getLogger('epg')
@@ -17,57 +18,78 @@ DATA=Path(os.environ.get('EPG_DATA','data')); DATA.mkdir(parents=True,exist_ok=T
 CONFIG=DATA/'config.json'
 if not CONFIG.exists(): CONFIG.write_text(Path(__file__).with_name('config.json').read_text())
 store=Store(DATA/'epg.sqlite')
+REGISTRY=discover_modules()
 lock=threading.Lock(); config_lock=threading.Lock(); stop=threading.Event()
-state={'version':VERSION,'running':False,'last_run':None,'messages':[], 'success':0,'errors':0}
+state={'version':VERSION,'running':False,'last_run':None,'messages':[], 'success':0,'errors':0,'sources':{}}
 
 def settings():
-    with config_lock: return json.loads(CONFIG.read_text())
+    with config_lock: return merged_config(json.loads(CONFIG.read_text()), REGISTRY)
 def save(c):
     with config_lock:
         tmp=CONFIG.with_suffix('.tmp'); tmp.write_text(json.dumps(c,ensure_ascii=False,indent=2)); tmp.replace(CONFIG)
-def message(s):
+def message(s, source=None):
     log.info(s); state['messages']=(state['messages']+[s])[-100:]
-def collect():
+    if source is not None:
+        source['messages']=(source['messages']+[s])[-50:]
+def collect(names):
     try:
         state.update(running=True,messages=[],success=0,errors=0)
         c=settings()
-        for name,cfg in c['sources'].items():
+        for name in names:
             if stop.is_set(): break
-            if not cfg.get('enabled'): continue
+            cfg=c['sources'].get(name,{})
+            if name not in REGISTRY or not cfg.get('enabled'): continue
+            stat={'running':True,'last_run':None,'channels':0,'success':0,'errors':0,'messages':[]}
+            state['sources'][name]=stat
             source=None
             try:
-                module=importlib.import_module(cfg['module']); source=module.Source(cfg)
-                channels=source.channels(); message(f'{name}: найдено каналов {len(channels)}')
+                source=REGISTRY[name][0].Source(cfg)
+                channels=source.channels(); stat['channels']=len(channels)
+                message(f'{name}: найдено каналов {len(channels)}',stat)
                 day=datetime.now(ZoneInfo(cfg['timezone'])).date()
                 for channel in channels:
                     if stop.is_set(): break
-                    for delta in range(-1,c['days_forward']):
+                    for delta in range(-1,cfg['days_forward']):
                         if stop.is_set(): break
                         d=day+timedelta(days=delta)
                         try:
-                            store.put(name,channel,d,source.schedule(channel,d)); state['success']+=1
+                            store.put(name,channel,d,source.schedule(channel,d))
+                            state['success']+=1; stat['success']+=1
                         except StopSource: raise
                         except Exception as exc:
-                            state['errors']+=1; message(f'{name}/{channel.id}/{d}: {exc}')
+                            state['errors']+=1; stat['errors']+=1
+                            message(f'{name}/{channel.id}/{d}: {exc}',stat)
             except Exception as exc:
-                state['errors']+=1; message(f'{name}: {exc}')
+                state['errors']+=1; stat['errors']+=1; message(f'{name}: {exc}',stat)
             finally:
-                if source is not None: source.close()
+                try:
+                    if source is not None: source.close()
+                except Exception as exc:
+                    state['errors']+=1; stat['errors']+=1; message(f'{name}: close: {exc}',stat)
+                stat.update(running=False,last_run=datetime.now().astimezone().isoformat(timespec='seconds'))
         store.prune()
     except Exception as exc:
         state['errors']+=1; message(str(exc))
     finally:
         state.update(running=False,last_run=datetime.now().astimezone().isoformat(timespec='seconds')); lock.release()
-def launch():
+def launch(names=None):
     if not lock.acquire(blocking=False): return False
     state['running']=True
-    threading.Thread(target=collect,daemon=True).start(); return True
+    try:
+        threading.Thread(target=collect,args=(list(REGISTRY) if names is None else list(names),),daemon=True).start()
+    except Exception:
+        state['running']=False; lock.release(); raise
+    return True
 
 def scheduler():
-    launch()
-    while not stop.wait(10):
-        last=state['last_run']
-        if not state['running'] and (not last or (datetime.now().astimezone()-datetime.fromisoformat(last)).total_seconds() >= settings()['interval_hours']*3600): launch()
+    while not stop.is_set():
+        try:
+            if not state['running']:
+                names=due_sources(settings(),REGISTRY,state['sources'],datetime.now().astimezone())
+                if names: launch(names)
+        except Exception as exc:
+            log.exception('Scheduler: %s',exc)
+        stop.wait(10)
 @asynccontextmanager
 async def lifespan(app):
     stop.clear(); t=threading.Thread(target=scheduler,daemon=True); t.start()
@@ -76,7 +98,7 @@ async def lifespan(app):
 app=FastAPI(title='Modular EPG',version=VERSION,lifespan=lifespan)
 
 def esc(s): return html.escape(str(s))
-def enabled(): return {k for k,v in settings()['sources'].items() if v['enabled']}
+def enabled(): return {k for k,v in settings()['sources'].items() if k in REGISTRY and v.get('enabled')}
 @app.get('/epg.xml')
 def xml(): return Response(store.xml(enabled()),media_type='application/xml')
 @app.get('/epg.xml.gz')
@@ -91,22 +113,55 @@ def programmes(channel: str):
     return [{'start':r[1],'stop':r[2],'title':r[3],'description':r[4],'category':r[5],'subtitle':r[6],'episode':r[7],'rating':r[8],'image':r[9]} for r in store.snapshot()[1] if r[0]==channel]
 @app.post('/update')
 def update(): launch(); return RedirectResponse('/',303)
-@app.post('/settings')
-async def configure(request: Request):
+@app.get('/api/sources')
+def sources_status():
+    c=settings()
+    return [{'id':name,'title':meta['title'],'config':c['sources'][name],
+             'status':state['sources'].get(name,{})} for name,(_,meta) in REGISTRY.items()]
+@app.post('/update/{name}')
+def update_source(name: str):
+    if name not in REGISTRY: raise HTTPException(404,'Unknown source')
+    if name not in enabled(): raise HTTPException(409,'Source disabled')
+    if not launch([name]): raise HTTPException(409,'Collection already running')
+    return RedirectResponse('/',303)
+@app.post('/settings/{name}')
+async def configure_source(name: str, request: Request):
+    if name not in REGISTRY: raise HTTPException(404,'Unknown source')
     raw=await request.body()
     if len(raw)>8192: raise HTTPException(400,'Form too large')
-    form=parse_qs(raw.decode()); c=settings()
     try:
-        c['days_forward']=int(form.get('days',['7'])[0]); c['interval_hours']=int(form.get('interval',['6'])[0]); region=form.get('region',['213'])[0]; zone=form.get('zone',['Europe/Moscow'])[0]
-        if not (1<=c['days_forward']<=14 and 1<=c['interval_hours']<=168 and re.fullmatch(r'\d{1,8}',region)): raise ValueError()
-        ZoneInfo(zone)
-    except Exception: raise HTTPException(400,'Invalid settings')
-    c['sources']['demo']['enabled']='demo' in form
-    y=c['sources']['yandex']; y.update(region=region,timezone=zone,authorized='authorized' in form,enabled='yandex' in form and 'authorized' in form)
-    save(c); return RedirectResponse('/',303)
+        form=parse_qs(raw.decode(),keep_blank_values=True)
+        with config_lock:
+            c=merged_config(json.loads(CONFIG.read_text()),REGISTRY)
+            c['sources'][name]=apply_form(c['sources'][name],REGISTRY[name][1],form)
+            tmp=CONFIG.with_suffix('.tmp')
+            tmp.write_text(json.dumps(c,ensure_ascii=False,indent=2))
+            tmp.replace(CONFIG)
+    except (ValueError, KeyError, TypeError) as exc: raise HTTPException(400,str(exc))
+    return RedirectResponse('/',303)
+def source_panel(name,meta,cfg):
+    inputs=[]
+    for key,spec in fields_for(meta).items():
+        value=cfg.get(key,'')
+        label=esc(spec['label']); key=esc(key)
+        if spec['type']=='bool':
+            inputs.append(f'<label><input type="checkbox" name="{key}" {"checked" if value else ""}> {label}</label>')
+        elif spec['type']=='int':
+            inputs.append(f'<label>{label} <input type="number" name="{key}" min="{spec["min"]}" max="{spec["max"]}" value="{esc(value)}" required></label>')
+        else:
+            inputs.append(f'<label>{label} <input name="{key}" value="{esc(value)}" required></label>')
+    stat=state['sources'].get(name,{})
+    messages=esc(chr(10).join(stat.get('messages',[])))
+    notice=f'<p class="notice">{esc(meta["notice"])}</p>' if meta.get('notice') else ''
+    disabled='disabled' if not cfg.get('enabled') or state['running'] else ''
+    return f'''<section><h2>{esc(meta['title'])}</h2>{notice}
+    <p>Каналов найдено: {stat.get('channels',0)} · Расписаний: {stat.get('success',0)} · Ошибок: {stat.get('errors',0)} · Последний запуск: {esc(stat.get('last_run') or '—')}</p>
+    <form action="/settings/{esc(name)}" method="post">{''.join(inputs)}<button>Сохранить настройки</button></form>
+    <form action="/update/{esc(name)}" method="post"><button {disabled}>Обновить источник</button></form>
+    <details><summary>Журнал источника</summary><pre>{messages}</pre></details></section>'''
 @app.get('/',response_class=HTMLResponse)
 def home(channel: str='', images: bool=False):
-    c=settings(); y=c['sources']['yandex']; ch,rows=store.snapshot(); allowed=enabled(); ch=[r for r in ch if r[1] in allowed]; rows=[r for r in rows if r[0] in {v[0] for v in ch}]
+    c=settings(); panels=''.join(source_panel(name,meta,c['sources'][name]) for name,(_,meta) in REGISTRY.items()); ch,rows=store.snapshot(); allowed=enabled(); ch=[r for r in ch if r[1] in allowed]; rows=[r for r in rows if r[0] in {v[0] for v in ch}]
     options=''.join(f'<option value="{esc(a)}" {"selected" if a==channel else ""}>{esc(b)} · {esc(n)}</option>' for a,b,n,_ in ch)
     selected=channel or (ch[0][0] if ch else '')
     def preview(url, css):
@@ -119,5 +174,5 @@ def home(channel: str='', images: bool=False):
     return f'''<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Modular EPG</title><style>
     *{{box-sizing:border-box}} body{{margin:0;background:#f4f6fa;color:#17233a;font:16px system-ui,sans-serif}}main{{max-width:1060px;margin:auto;padding:28px}}header{{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}}h1{{margin:0}}h2{{font-size:20px}}section{{background:white;border:1px solid #dfe5ec;border-radius:12px;padding:20px;margin-top:16px}}.stats{{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}}.stats div{{background:#f4f6fa;padding:12px;border-radius:8px}}strong{{display:block;font-size:25px}}label{{display:block;margin:10px 0}}input,select,button{{font:inherit;padding:8px}}button,a.btn{{background:#2257ab;color:white;border:0;border-radius:7px;padding:10px 16px;text-decoration:none;cursor:pointer;display:inline-block}}a{{color:#2257ab}}small{{color:#53627b}}table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:9px;border-bottom:1px solid #e6eaf0}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}}.links{{display:flex;gap:10px;flex-wrap:wrap}}.poster{{width:96px;max-height:120px;object-fit:contain;float:left;margin:0 12px 8px 0}}.logo{{width:48px;height:48px;object-fit:contain;vertical-align:middle}}.notice{{background:#fff8e6;padding:12px;border-radius:7px}} </style></head><body><main><header><div><h1>Modular EPG {esc(VERSION)}</h1><small>Панель управления телепрограммой</small></div><form action="/update" method="post"><button>Обновить EPG</button></form></header>
     <section><div class="stats"><div>Каналы<strong>{len(ch)}</strong></div><div>Передачи<strong>{len(rows)}</strong></div><div>Расписаний сохранено<strong>{state['success']}</strong></div><div>Ошибки<strong>{state['errors']}</strong></div></div><p>Статус: {"Сбор данных" if state['running'] else "Ожидание"} · Последний запуск: {esc(state['last_run'] or '—')} · <a href="/">Обновить страницу</a></p><div class="links"><a class="btn" href="/epg.xml">XMLTV</a><a class="btn" href="/epg.xml.gz">XMLTV.GZ</a></div></section>
-    <section><h2>Источники и расписание</h2><form action="/settings" method="post"><label><input type="checkbox" name="demo" {checked(c['sources']['demo']['enabled'])}> Демо (синтетические данные)</label><label><input type="checkbox" name="yandex" {checked(y['enabled'])}> Яндекс — экспериментальный модуль</label><p class="notice">Полный каталог и исходная HTML-разметка не проверены. <a href="https://yandex.ru/legal/tv_termsofuse/ru/">Условия использования</a>.</p><label><input type="checkbox" name="authorized" {checked(y['authorized'])}> Подтверждаю наличие необходимого разрешения на использование данных Яндекса</label><label>Регион Яндекса <input name="region" value="{esc(y['region'])}"></label><label>Часовой пояс Яндекса <input name="zone" value="{esc(y['timezone'])}"></label><label>Дней вперёд (включая сегодня) <input name="days" type="number" min="1" max="14" value="{c['days_forward']}"></label><label>Интервал, часов <input name="interval" type="number" min="1" max="168" value="{c['interval_hours']}"></label><button>Сохранить настройки</button></form></section>
+    {panels}
     <section><h2>Телепрограмма {logo}</h2><form method="get"><select name="channel">{options}</select> <label><input type="checkbox" name="images" value="true" {"checked" if images else ""}> Показать внешние изображения (браузер обращается к их хостам)</label><button>Показать</button></form><p><small>Время UTC · ID: {esc(selected)}</small></p><table><tr><th>Начало</th><th>Передача</th></tr>{events}</table></section><section><h2>Журнал последнего запуска</h2><pre>{esc(messages or 'Нет сообщений')}</pre></section></main></body></html>'''

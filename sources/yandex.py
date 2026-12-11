@@ -165,6 +165,14 @@ def parse_schedule(html, day, zone):
         raise ValueError('Schedule exceeds 26-hour broadcast window')
     return [replace(p, stop=events[i+1].start if i+1<len(events) else None) for i,p in enumerate(events)]
 
+SOURCE_META = {
+    'title': 'Яндекс — экспериментальный модуль',
+    'notice': 'Реальная разметка и полнота каталога не подтверждены. Используйте только при наличии необходимых прав: https://yandex.ru/legal/tv_termsofuse/ru/',
+    'defaults': {'enabled': False, 'timezone': 'Europe/Moscow', 'region': '213', 'delay': 2, 'authorized': False},
+    'fields': {'region': {'label': 'Регион', 'type': 'region'}, 'delay': {'label': 'Пауза между запросами, сек.', 'type': 'int', 'min': 2, 'max': 120}, 'authorized': {'label': 'Подтверждаю наличие необходимых разрешений', 'type': 'bool'}},
+    'requires_authorization': True,
+}
+
 class Source:
     def __init__(self, config):
         if not config.get('authorized'):

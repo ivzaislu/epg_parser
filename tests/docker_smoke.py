@@ -37,4 +37,9 @@ channels=json.loads(get("/api/channels"))
 assert channels and "logo" in channels[0]
 assert b'name="images"' in get("/")
 assert ET.fromstring(gzip.decompress(get("/epg.xml.gz"))).tag == "tv"
+sources=json.loads(get("/api/sources"))
+demo=next(s for s in sources if s["id"]=="demo")
+assert demo["status"]["success"] > 0
+assert demo["config"]["interval_hours"] == 6
+assert b'/settings/demo' in get("/") and b'/update/demo' in get("/")
 print("Docker smoke test passed")
