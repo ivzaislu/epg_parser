@@ -4,6 +4,9 @@ import re
 import os
 import tempfile
 import logging
+import json
+from threading import RLock
+from core.picon_processing import profile, process, preview_original
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
@@ -40,14 +43,18 @@ class Picons:
     def __init__(self,store,root):
         self.store=store
         self.root=Path(root)
+        self.local_lock=RLock()
         for kind in ('manual','auto'):
             (self.root/kind).mkdir(parents=True,exist_ok=True)
+            (self.root/'originals'/kind).mkdir(parents=True,exist_ok=True)
         with store.db() as c:
             c.execute("""CREATE TABLE IF NOT EXISTS picon_attempts(
                 channel TEXT NOT NULL, scope TEXT NOT NULL,
                 attempted_at TEXT NOT NULL, result TEXT NOT NULL,
                 PRIMARY KEY(channel,scope))""")
             c.execute("CREATE TABLE IF NOT EXISTS picon_migrations (id TEXT PRIMARY KEY)")
+            c.execute("CREATE TABLE IF NOT EXISTS picon_processing (channel TEXT, kind TEXT, payload TEXT NOT NULL, PRIMARY KEY(channel,kind))")
+            c.execute("CREATE TABLE IF NOT EXISTS picon_profile (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)")
             c.execute("BEGIN IMMEDIATE")
             if not c.execute("SELECT 1 FROM picon_migrations WHERE id=?",("header-selector-v20",)).fetchone():
                 c.execute("DELETE FROM picon_attempts WHERE result=?",("Логотип не распознан",))
@@ -69,25 +76,88 @@ class Picons:
         p,kind=self.get(cid)
         return '/picons/'+cid+'.png' if p else ''
 
-    def save(self,cid,data,kind='manual'):
-        target=self.path(cid,kind)
-        encoded=png_bytes(data)
-        # Re-encode to strip metadata and serve only verified raster PNG.
+    def original_path(self,cid,kind):
+        self.path(cid,kind)
+        return self.root/'originals'/kind/(cid+'.bin')
+
+    def profile(self):
+        with self.store.db() as c:
+            row=c.execute('SELECT payload FROM picon_profile WHERE id=1').fetchone()
+        return profile(json.loads(row[0]) if row else None)
+
+    def set_profile(self,value):
+        p=profile(value)
+        with self.store.db() as c:
+            c.execute('INSERT OR REPLACE INTO picon_profile VALUES (1,?)',(json.dumps(p),))
+        return p
+
+    def metadata(self):
+        with self.store.db() as c:
+            return {(cid,kind):json.loads(raw) for cid,kind,raw in c.execute('SELECT channel,kind,payload FROM picon_processing')}
+
+    @staticmethod
+    def atomic_write(target,data):
         fd,tmp=tempfile.mkstemp(dir=target.parent,prefix='.picon-')
         try:
             with os.fdopen(fd,'wb') as f:
-                f.write(encoded)
+                f.write(data)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp,target)
         finally:
             if os.path.exists(tmp): os.unlink(tmp)
 
-    def remove(self,cid):
-        for kind in ('manual','auto'):
-            self.path(cid,kind).unlink(missing_ok=True)
+    def record_processing(self,cid,kind,meta,legacy):
+        meta={**meta,'legacy_original':legacy,'last_processed_at':datetime.now(timezone.utc).isoformat()}
         with self.store.db() as c:
-            c.execute('DELETE FROM picon_attempts WHERE channel=?',(cid,))
+            c.execute('INSERT OR REPLACE INTO picon_processing VALUES (?,?,?)',
+                      (cid,kind,json.dumps(meta)))
+        return meta
+
+    def save(self,cid,data,kind='manual'):
+        with self.local_lock:
+            target=self.path(cid,kind)
+            encoded,meta=process(data,self.profile())
+            # Original bytes are retained, never served as untrusted raw content.
+            self.atomic_write(self.original_path(cid,kind),data)
+            self.atomic_write(target,encoded)
+            return self.record_processing(cid,kind,meta,False)
+
+    def source(self,cid,kind):
+        target=self.original_path(cid,kind)
+        if target.is_file():
+            legacy=self.metadata().get((cid,kind),{}).get('legacy_original',False)
+            return target.read_bytes(),legacy
+        # Older versions retained only normalized PNG: preserve that file as
+        # the best available source, clearly marked as not the true original.
+        old=self.path(cid,kind)
+        if not old.is_file(): raise ValueError('No local picon')
+        return old.read_bytes(),True
+
+    def preview(self,cid,settings=None,original=False):
+        with self.local_lock:
+            _,kind=self.get(cid)
+            if not kind: raise ValueError('No local picon')
+            data,_=self.source(cid,kind)
+            return preview_original(data) if original else process(data,settings)[0]
+
+    def reprocess(self,cid,kind,settings=None,restore=False):
+        with self.local_lock:
+            data,legacy=self.source(cid,kind)
+            encoded,meta=process(data,settings,restore=restore)
+            original=self.original_path(cid,kind)
+            if not original.exists(): self.atomic_write(original,data)
+            self.atomic_write(self.path(cid,kind),encoded)
+            return self.record_processing(cid,kind,meta,legacy)
+
+    def remove(self,cid):
+        with self.local_lock:
+            for kind in ('manual','auto'):
+                self.path(cid,kind).unlink(missing_ok=True)
+                self.original_path(cid,kind).unlink(missing_ok=True)
+            with self.store.db() as c:
+                c.execute('DELETE FROM picon_attempts WHERE channel=?',(cid,))
+                c.execute('DELETE FROM picon_processing WHERE channel=?',(cid,))
 
     def select(self,ids,scope,interval,limit,now=None):
         now=now or datetime.now(timezone.utc)

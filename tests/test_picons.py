@@ -27,7 +27,7 @@ class PiconTests(unittest.TestCase):
         path,kind=self.p.get('demo.1')
         self.assertEqual(kind,'manual')
         with Image.open(path) as img:
-            self.assertEqual(img.size,(512,256))
+            self.assertEqual(img.size,(220,132))
             self.assertEqual(img.mode,'RGBA')
         with self.assertRaises(ValueError): self.p.save('demo.1',b'<svg/>')
         self.assertEqual(self.p.get('demo.1')[1],'manual')

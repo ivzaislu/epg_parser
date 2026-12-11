@@ -13,6 +13,7 @@ from core.quality import Quality
 from core.progress import Progress, collection_scope
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
+from core.picon_processing import profile as validate_picon_profile
 from dataclasses import replace
 from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
 from core.registry import discover_modules, merged_config, fields_for, apply_form, due_sources
@@ -231,11 +232,14 @@ def picon_list():
     cfg=settings()['sources'].get('yandex',{})
     attempts=picons.attempts(collection_scope(cfg)) if cfg else {}
     rows=channels()
+    meta=picons.metadata(); current_profile=picons.profile()
     for row in rows:
         _,kind=picons.get(row['id'])
-        row.update(kind=kind,**attempts.get(row['id'],{}))
+        processing=meta.get((row['id'],kind),{})
+        row.update(kind=kind,processing=processing,standard=bool(kind and processing.get('profile')==current_profile),**attempts.get(row['id'],{}))
     return {'channels':rows,'total':len(rows),'local':sum(bool(r['picon']) for r in rows),
-            'verified_names':sum(r['name_verified'] for r in rows),'job':picon_state.copy()}
+            'verified_names':sum(r['name_verified'] for r in rows),'profile':current_profile,
+            'standard':sum(r['standard'] for r in rows),'job':picon_state.copy()}
 
 @app.put('/api/picons/{cid}')
 async def upload_picon(cid: str,request: Request):
@@ -247,19 +251,117 @@ async def upload_picon(cid: str,request: Request):
     async for chunk in request.stream():
         data.extend(chunk)
         if len(data)>MAX_BYTES: raise HTTPException(413,'Maximum 2 MiB')
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
     try:
         disk_guard(settings()); picons.save(cid,bytes(data))
     except ValueError as exc: raise HTTPException(400,str(exc))
     except (OSError,StorageFailure) as exc: raise HTTPException(507,str(exc))
+    finally: lock.release()
     return {'picon':picons.url(cid)}
 
 @app.delete('/api/picons/{cid}')
 def delete_picon(cid: str,request: Request):
     known_channel(cid)
     if request.headers.get('x-epg-upload')!='1': raise HTTPException(400,'Upload header required')
-    if picon_state['running']: raise HTTPException(409,'Picon job running')
-    picons.remove(cid)
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    try: picons.remove(cid)
+    finally: lock.release()
     return {'removed':True}
+
+async def picon_json(request):
+    if request.headers.get('content-type','').split(';')[0]!='application/json':
+        raise HTTPException(415,'JSON required')
+    raw=bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw)>65536: raise HTTPException(413,'Request too large')
+    try:
+        value=json.loads(raw)
+        if not isinstance(value,dict): raise ValueError()
+        return value
+    except (ValueError,TypeError): raise HTTPException(400,'Invalid JSON')
+
+@app.get('/api/picons/profile')
+def get_picon_profile(): return picons.profile()
+
+@app.put('/api/picons/profile')
+async def set_picon_profile(request: Request):
+    data=await picon_json(request)
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    try:
+        disk_guard(settings())
+        return picons.set_profile(data)
+    except ValueError as exc: raise HTTPException(400,str(exc))
+    except (OSError,StorageFailure) as exc: raise HTTPException(507,str(exc))
+    finally: lock.release()
+
+@app.get('/api/picons/{cid}/original')
+def original_preview(cid: str):
+    known_channel(cid)
+    try: data=picons.preview(cid,original=True)
+    except ValueError as exc: raise HTTPException(404,str(exc))
+    return Response(data,media_type='image/png',headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+
+@app.post('/api/picons/{cid}/preview')
+async def preview_picon(cid: str,request: Request):
+    known_channel(cid)
+    data=await picon_json(request)
+    try: result=picons.preview(cid,validate_picon_profile(data))
+    except ValueError as exc: raise HTTPException(400,str(exc))
+    return Response(result,media_type='image/png',headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+
+def process_local_picons(tasks,p,restore):
+    try:
+        cfg=settings()
+        for cid,kind in tasks:
+            if halted(): break
+            disk_guard(cfg)
+            picon_state['message']=cid+' ('+kind+')'
+            try:
+                picons.reprocess(cid,kind,p,restore=restore)
+                picon_state['saved']+=1
+            except ValueError as exc:
+                picon_state['errors']+=1
+                log.info('Picon processing %s: %s',cid,exc)
+            picon_state['done']+=1
+        picon_state['message']='Остановлено' if halted() else 'Локальная обработка завершена'
+    except Exception as exc:
+        picon_state['errors']+=1; picon_state['message']=str(exc)
+        log.info('Picon processing: %s',exc)
+        if isinstance(exc,(sqlite3.DatabaseError,OSError,StorageFailure)): paused.set()
+    finally:
+        picon_state['running']=False
+        lock.release()
+
+@app.post('/api/picons/process')
+async def process_picons(request: Request):
+    data=await picon_json(request)
+    mode=data.get('mode','all')
+    ids=data.get('ids',[])
+    if mode not in ('all','outdated','selected','restore') or not isinstance(ids,list) or len(ids)>2000 or any(not isinstance(x,str) or not ID.fullmatch(x) for x in ids):
+        raise HTTPException(400,'Invalid processing selection')
+    if mode in ('selected','restore') and not ids: raise HTTPException(400,'Select channels')
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    try:
+        p=picons.profile()
+        meta=picons.metadata()
+        with store.db() as db:
+            known={r[0] for r in db.execute('SELECT id FROM channels')}
+        if any(cid not in known for cid in ids): raise HTTPException(404,'Unknown channel')
+        tasks=[]
+        for cid in sorted(known if mode in ('all','outdated') else set(ids)):
+            for kind in ('manual','auto'):
+                if not ID.fullmatch(cid) or not picons.path(cid,kind).is_file(): continue
+                if mode=='restore' and picons.get(cid)[1]!=kind: continue
+                if mode=='outdated' and meta.get((cid,kind),{}).get('profile')==p: continue
+                tasks.append((cid,kind))
+        cancel.clear()
+        picon_state.update(running=True,selected=len(tasks),done=0,saved=0,missing=0,errors=0,
+                           recognized=0,names_updated=0,names_only=False,processing=True,message='Локальная обработка')
+        threading.Thread(target=process_local_picons,args=(tasks,p,mode=='restore'),daemon=True).start()
+    except Exception:
+        picon_state['running']=False; lock.release(); raise
+    return {'started':True,'selected':len(tasks)}
 
 def collect_picons(cfg,interval,limit,names_only=False):
     source=cdn=None
@@ -363,7 +465,7 @@ async def update_picons(request: Request):
         raise HTTPException(409,'Yandex source not authorized/enabled')
     if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора EPG')
     cancel.clear()
-    picon_state.update(running=True,selected=0,done=0,saved=0,missing=0,errors=0,recognized=0,names_updated=0,names_only=names_only,message='Обнаружение каталога')
+    picon_state.update(running=True,selected=0,done=0,saved=0,missing=0,errors=0,recognized=0,names_updated=0,names_only=names_only,processing=False,message='Обнаружение каталога')
     try: threading.Thread(target=collect_picons,args=(cfg,interval,limit,names_only),daemon=True).start()
     except Exception:
         picon_state['running']=False; lock.release(); raise

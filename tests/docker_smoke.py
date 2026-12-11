@@ -71,6 +71,20 @@ png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!2I5B',1,1,8,6,0,0,0))+chunk
 with urlopen(Request(BASE+'/api/picons/demo.1',data=png,method='PUT',headers={'X-EPG-Upload':'1','Content-Type':'image/png'}),timeout=5) as r:
     assert json.load(r)['picon']=='/picons/demo.1.png'
 assert get('/picons/demo.1.png').startswith(b'\x89PNG')
+assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(220,132)
+assert json.loads(get('/api/picons/profile'))['width']==220
+assert get('/api/picons/demo.1/original').startswith(b'\x89PNG')
+with urlopen(Request(BASE+'/api/picons/demo.1/preview',data=b'{"width":100,"height":60}',headers={'Content-Type':'application/json'},method='POST'),timeout=5) as r:
+    assert struct.unpack('!2I',r.read()[16:24])==(100,60)
+with urlopen(Request(BASE+'/api/picons/profile',data=b'{"width":100,"height":60}',headers={'Content-Type':'application/json'},method='PUT'),timeout=5) as r:
+    assert json.load(r)['width']==100
+with urlopen(Request(BASE+'/api/picons/process',data=b'{"mode":"selected","ids":["demo.1"]}',headers={'Content-Type':'application/json'},method='POST'),timeout=5) as r:
+    assert json.load(r)['selected']==1
+for _ in range(50):
+    if not json.loads(get('/api/picons'))['job']['running']: break
+    time.sleep(.2)
+else: raise AssertionError('Local processing did not finish')
+assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(100,60)
 assert json.loads(get('/api/picons'))['local']==1
 assert ET.fromstring(get('/epg.xml')).find("channel[@id='demo.1']/icon").get('src')==BASE+'/picons/demo.1.png'
 assert ET.fromstring(gzip.decompress(get('/epg.xml.gz'))).find("channel[@id='demo.1']/icon").get('src')==BASE+'/picons/demo.1.png'
