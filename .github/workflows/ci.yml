@@ -42,9 +42,13 @@ jobs:
           version="$(cat VERSION)"
           [[ "$version" =~ ^0\.0\.1(\.[0-9]+)?$ ]]
           docker compose build --build-arg EPG_VERSION="$version" --build-arg VCS_REF="$GITHUB_SHA"
-          docker compose up -d --no-build
+          EPG_TEST_MODE=1 docker compose up -d --no-build
       - name: Smoke test
         run: python3 tests/docker_smoke.py
+      - name: Production restart removes demo data
+        run: |
+          EPG_TEST_MODE=0 docker compose up -d --no-build --force-recreate
+          python3 tests/docker_production.py
       - name: Export tested image for publishing
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |

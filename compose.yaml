@@ -3,6 +3,8 @@ services:
     build: .
     ports:
       - "127.0.0.1:8000:8000"
+    environment:
+      EPG_TEST_MODE: ${EPG_TEST_MODE:-0}
     volumes:
       - epg-data:/data
     restart: unless-stopped

@@ -46,7 +46,7 @@ assert (s['missing_schedule_days'],s['unavailable_schedule_days'])==(1,1),s
 assert main.quality.history('test')[0]['skipped']==5
 assert main.quality.history('test')[0]['missing_schedule_days']==1
 """
-            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp),capture_output=True,text=True,timeout=30)
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
     def test_storage_error_stops_requests_and_pauses(self):
@@ -77,7 +77,7 @@ assert main.state['errors']==1,main.state
 assert main.state['sources']['test']['success']==0
 assert main.launch(['test']) is False
 """
-            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp),capture_output=True,text=True,timeout=30)
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
     def test_disk_reserve_prevents_network_calls(self):
@@ -98,7 +98,7 @@ assert main.paused.is_set()
 assert main.state['errors']==1
 assert not main.state['running']
 """
-            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp),capture_output=True,text=True,timeout=30)
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
     def test_inline_picons_missing_only_and_cdn_failure(self):
@@ -157,7 +157,7 @@ main.lock.acquire(); main.collect(['yandex'])
 assert downloads==[]
 assert main.state['sources']['yandex']['success']==18
 """
-            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp),capture_output=True,text=True,timeout=30)
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
     def test_manual_picon_permission_from_source_only(self):
@@ -192,7 +192,7 @@ try:
 finally:
     main.threading=real_threading
 """
-            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp),capture_output=True,text=True,timeout=30)
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
     def test_export_only_local_channel_icons(self):
@@ -228,5 +228,49 @@ assert ET.fromstring(client.get('/epg.xml').content).find("channel[@id='demo.1']
 main.picons.remove('demo.1')
 assert ET.fromstring(client.get('/epg.xml').content).find("channel[@id='demo.1']/icon") is None
 """
-            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp),capture_output=True,text=True,timeout=30)
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_production_cleanup_preserves_real_channels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = """
+import os, json, io
+from pathlib import Path
+from datetime import datetime, timezone
+from PIL import Image
+from core.store import Store
+from core.picons import Picons
+from core.models import Channel, Programme
+from core.quality import Quality
+from core.progress import Progress
+root=Path(os.environ['EPG_DATA'])
+store=Store(root/'epg.sqlite')
+picons=Picons(store,root/'picons')
+now=datetime.now(timezone.utc)
+for source in ('demo','yandex'):
+    store.put(source,Channel('1',source),now.date(),[Programme(now,'Test')])
+    picons.record(source+'.1','scope','saved')
+b=io.BytesIO()
+Image.new('RGBA',(40,20),(0,0,255,255)).save(b,format='PNG')
+for source in ('demo','yandex'):
+    picons.save(source+'.1',b.getvalue())
+(root/'config.json').write_text(json.dumps({'sources':{'demo':{'enabled':True},'yandex':{'enabled':True,'authorized':True,'region':'47'}}}))
+import main
+assert 'demo' not in main.REGISTRY
+assert 'demo' not in main.settings()['sources']
+assert main.settings()['sources']['yandex']['region']=='47'
+with main.store.db() as db:
+    for table,column in [('channels','id'),('programmes','channel'),('schedule_updates','channel'),('picon_attempts','channel'),('picon_processing','channel')]:
+        assert db.execute('SELECT '+column+' FROM '+table).fetchall()==[('yandex.1',)],table
+assert not main.picons.path('demo.1','manual').exists()
+assert not main.picons.original_path('demo.1','manual').exists()
+assert main.picons.path('yandex.1','manual').exists()
+assert main.picons.original_path('yandex.1','manual').exists()
+from fastapi.testclient import TestClient
+from xml.etree import ElementTree as ET
+client=TestClient(main.app)
+assert [c['id'] for c in client.get('/api/channels').json()]==['yandex.1']
+assert [c.get('id') for c in ET.fromstring(client.get('/epg.xml').content).findall('channel')]==['yandex.1']
+"""
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='0'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)

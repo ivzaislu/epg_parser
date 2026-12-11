@@ -15,6 +15,7 @@ from core.progress import Progress, collection_scope
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
 from core.picon_processing import profile as validate_picon_profile
+from core.test_cleanup import remove_demo_data
 from dataclasses import replace
 from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
 from core.registry import discover_modules, merged_config, fields_for, apply_form, due_sources
@@ -26,10 +27,18 @@ DATA=Path(os.environ.get('EPG_DATA','data')); DATA.mkdir(parents=True,exist_ok=T
 CONFIG=DATA/'config.json'
 if not CONFIG.exists(): CONFIG.write_text(Path(__file__).with_name('config.json').read_text())
 store=Store(DATA/'epg.sqlite')
-REGISTRY=discover_modules()
+TEST_MODE=os.environ.get('EPG_TEST_MODE')=='1'
+REGISTRY=discover_modules(include_test=TEST_MODE)
 quality=Quality(store)
 progress=Progress(store)
 picons=Picons(store,DATA/'picons')
+if not TEST_MODE:
+    remove_demo_data(store,picons)
+    raw_config=json.loads(CONFIG.read_text())
+    if 'demo' in raw_config.get('sources',{}):
+        del raw_config['sources']['demo']
+        tmp=CONFIG.with_suffix('.tmp')
+        tmp.write_text(json.dumps(raw_config,ensure_ascii=False,indent=2)); tmp.replace(CONFIG)
 picon_state={'running':False,'selected':0,'done':0,'saved':0,'missing':0,'errors':0,'recognized':0,'message':''}
 lock=threading.Lock(); config_lock=threading.Lock(); stop=threading.Event()
 cancel=threading.Event(); paused=threading.Event()

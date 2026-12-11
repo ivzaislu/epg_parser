@@ -4,7 +4,7 @@ from core.registry import discover_modules, merged_config, apply_form, due_sourc
 
 class RegistryTests(unittest.TestCase):
     def setUp(self):
-        self.registry=discover_modules()
+        self.registry=discover_modules(include_test=True)
         self.config=merged_config({'days_forward':4,'interval_hours':9,'sources':{'demo':{'module':'evil.module'},'yandex':{'enabled':True}}},self.registry)
     def test_discovery_and_legacy_migration(self):
         self.assertIn('demo',self.registry)
@@ -60,3 +60,7 @@ class RegistryTests(unittest.TestCase):
         self.assertTrue(saved['picons_authorized'])
         del form['picons_authorized']
         self.assertFalse(apply_form(saved,meta,form)['picons_authorized'])
+
+    def test_demo_hidden_in_production(self):
+        self.assertNotIn('demo',discover_modules())
+        self.assertIn('demo',discover_modules(include_test=True))

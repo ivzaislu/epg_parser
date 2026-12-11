@@ -2,7 +2,7 @@ from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 from core.models import Channel, Programme
 
-SOURCE_META = {'title': 'Демо (синтетические данные)', 'defaults': {'enabled': True, 'timezone': 'Europe/Moscow'}, 'fields': {}}
+SOURCE_META = {'title': 'Демо (синтетические данные)', 'test_only': True, 'defaults': {'enabled': True, 'timezone': 'Europe/Moscow'}, 'fields': {}}
 
 class Source:
     def __init__(self, config):

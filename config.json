@@ -2,11 +2,6 @@
   "days_forward": 7,
   "interval_hours": 6,
   "sources": {
-    "demo": {
-      "enabled": true,
-      "module": "sources.demo",
-      "timezone": "Europe/Moscow"
-    },
     "yandex": {
       "enabled": false,
       "module": "sources.yandex",

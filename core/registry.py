@@ -5,7 +5,7 @@ import re
 from zoneinfo import ZoneInfo
 import sources
 
-def discover_modules():
+def discover_modules(include_test=False):
     result = {}
     for entry in pkgutil.iter_modules(sources.__path__):
         if not re.fullmatch(r'[a-z][a-z0-9_]*', entry.name):
@@ -13,6 +13,7 @@ def discover_modules():
         module = importlib.import_module(f'sources.{entry.name}')
         meta = getattr(module, 'SOURCE_META', None)
         if isinstance(meta, dict) and callable(getattr(module, 'Source', None)):
+            if meta.get('test_only') and not include_test: continue
             result[entry.name] = (module, meta)
     return result
 

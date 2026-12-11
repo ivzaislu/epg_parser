@@ -1,8 +1,10 @@
 services:
   epg:
-    image: ghcr.io/ivzaislu/epg_parser:${EPG_VERSION:-0.0.1.25}
+    image: ghcr.io/ivzaislu/epg_parser:${EPG_VERSION:-0.0.1.26}
     ports:
       - "127.0.0.1:8000:8000"
+    environment:
+      EPG_TEST_MODE: ${EPG_TEST_MODE:-0}
     volumes:
       - epg-data:/data
     restart: unless-stopped
