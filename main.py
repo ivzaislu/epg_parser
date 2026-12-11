@@ -3,7 +3,7 @@ from pathlib import Path
 from datetime import datetime, timedelta, date, timezone
 from zoneinfo import ZoneInfo
 from contextlib import asynccontextmanager
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, Response, RedirectResponse, JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -283,10 +283,19 @@ app.mount('/static',StaticFiles(directory=Path(__file__).with_name('webui')/'sta
 
 def esc(s): return html.escape(str(s))
 def enabled(): return {k for k,v in settings()['sources'].items() if k in REGISTRY and v.get('enabled')}
+def export_base(request):
+    return settings().get('export_base_url','') or str(request.base_url).rstrip('/')
+
+def export_xml(request):
+    base=export_base(request)
+    return store.xml(enabled(),lambda cid: export_picon(base,cid),remote_channel_icons=False)
+
 @app.get('/epg.xml')
-def xml(request: Request): return Response(store.xml(enabled(),lambda cid: export_picon(request,cid)),media_type='application/xml')
+def xml(request: Request):
+    return Response(export_xml(request),media_type='application/xml',headers={'Cache-Control':'no-cache'})
 @app.get('/epg.xml.gz')
-def zipped(request: Request): return Response(gzip.compress(store.xml(enabled(),lambda cid: export_picon(request,cid))),media_type='application/gzip')
+def zipped(request: Request):
+    return Response(gzip.compress(export_xml(request)),media_type='application/gzip',headers={'Cache-Control':'no-cache'})
 @app.get('/api/status')
 def status(): return JSONResponse({**state,'paused':paused.is_set(),'stopping':cancel.is_set() and state['running']})
 @app.get('/api/channels')
@@ -294,9 +303,46 @@ def channels():
     with store.db() as c: rows=c.execute('SELECT id,source,name,logo,name_verified FROM channels ORDER BY id').fetchall()
     allowed=enabled()
     return [{'id':r[0],'source':r[1],'name':r[2],'logo':picons.url(r[0]) or image_url(r[3]),'picon':picons.url(r[0]),'remote_logo':image_url(r[3]),'name_verified':bool(r[4])} for r in rows if r[1] in allowed]
-def export_picon(request,cid):
-    path=picons.url(cid)
-    return str(request.base_url).rstrip('/')+path if path else ''
+def export_picon(base,cid):
+    path,_=picons.get(cid)
+    if not path: return ''
+    try: revision=path.stat().st_mtime_ns
+    except FileNotFoundError: return ''
+    return base.rstrip('/')+'/picons/'+cid+'.png?v='+str(revision)
+
+def validate_export_base(value):
+    if not isinstance(value,str): raise ValueError('URL required')
+    value=value.strip().rstrip('/')
+    if not value: return ''
+    if len(value)>1024 or any(ord(c)<33 or c in '\\<>"' for c in value):
+        raise ValueError('Invalid URL')
+    parts=urlsplit(value)
+    if (parts.scheme not in ('http','https') or not parts.hostname or parts.username is not None
+            or parts.password is not None or parts.query or parts.fragment or '?' in value or '#' in value
+            or parts.port==0):
+        raise ValueError('Enter an HTTP(S) base URL without credentials, query or fragment')
+    return value
+
+@app.get('/api/export')
+def export_info(request: Request):
+    configured=settings().get('export_base_url','')
+    base=export_base(request)
+    rows=channels()
+    local=sum(bool(r['picon']) for r in rows)
+    return {'base_url':configured,'effective_base_url':base,
+            'xml_url':base+'/epg.xml','gzip_url':base+'/epg.xml.gz',
+            'channels':len(rows),'local_icons':local,'missing_icons':len(rows)-local}
+
+@app.put('/api/export')
+async def configure_export(request: Request):
+    data=await picon_json(request)
+    try: base=validate_export_base(data.get('base_url'))
+    except ValueError as exc: raise HTTPException(400,str(exc))
+    with config_lock:
+        cfg=json.loads(CONFIG.read_text()); cfg['export_base_url']=base
+        tmp=CONFIG.with_suffix('.tmp')
+        tmp.write_text(json.dumps(cfg,ensure_ascii=False,indent=2)); tmp.replace(CONFIG)
+    return export_info(request)
 
 def known_channel(cid):
     if not ID.fullmatch(cid): raise HTTPException(404,'Unknown channel')

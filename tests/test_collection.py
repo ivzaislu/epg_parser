@@ -194,3 +194,39 @@ finally:
 """
             result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_export_only_local_channel_icons(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = """
+import main, io, gzip
+from PIL import Image
+from datetime import datetime, timezone
+from core.models import Channel, Programme
+from fastapi.testclient import TestClient
+from xml.etree import ElementTree as ET
+now=datetime.now(timezone.utc)
+remote='https://avatars.mds.yandex.net/get-tv-channel-logos/test/orig'
+for cid in ('1','2'):
+    main.store.put('demo',Channel(cid,'Test '+cid,logo=remote),now.date(),
+                   [Programme(now,'Test',image='https://example.org/programme.png')])
+b=io.BytesIO()
+Image.new('RGBA',(40,20),(255,0,0,255)).save(b,format='PNG')
+main.picons.save('demo.1',b.getvalue(),'auto')
+client=TestClient(main.app)
+root=ET.fromstring(client.get('/epg.xml').content)
+icon=root.find("channel[@id='demo.1']/icon").get('src')
+assert icon.startswith('http://testserver/picons/demo.1.png?v='),icon
+assert root.find("channel[@id='demo.2']/icon") is None
+assert root.find('programme/icon').get('src')=='https://example.org/programme.png'
+assert client.get(icon).content==main.picons.path('demo.1','auto').read_bytes()
+assert ET.fromstring(gzip.decompress(client.get('/epg.xml.gz').content)).find("channel[@id='demo.1']/icon").get('src')==icon
+for bad in ('ftp://host','https://user:pass@host','https://host:99999','https://host/?x=1','https://host/#frag'):
+    assert client.put('/api/export',json={'base_url':bad}).status_code==400,bad
+assert client.put('/api/export',json={'base_url':'https://epg.example.org/prefix/'}).status_code==200
+assert main.settings()['export_base_url']=='https://epg.example.org/prefix'
+assert ET.fromstring(client.get('/epg.xml').content).find("channel[@id='demo.1']/icon").get('src').startswith('https://epg.example.org/prefix/picons/demo.1.png?v=')
+main.picons.remove('demo.1')
+assert ET.fromstring(client.get('/epg.xml').content).find("channel[@id='demo.1']/icon") is None
+"""
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp),capture_output=True,text=True,timeout=30)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)

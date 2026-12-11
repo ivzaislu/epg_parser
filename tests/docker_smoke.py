@@ -86,8 +86,16 @@ for _ in range(50):
 else: raise AssertionError('Local processing did not finish')
 assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(100,60)
 assert json.loads(get('/api/picons'))['local']==1
-assert ET.fromstring(get('/epg.xml')).find("channel[@id='demo.1']/icon").get('src')==BASE+'/picons/demo.1.png'
-assert ET.fromstring(gzip.decompress(get('/epg.xml.gz'))).find("channel[@id='demo.1']/icon").get('src')==BASE+'/picons/demo.1.png'
+icon=ET.fromstring(get('/epg.xml')).find("channel[@id='demo.1']/icon").get('src')
+assert icon.startswith(BASE+'/picons/demo.1.png?v=')
+assert ET.fromstring(gzip.decompress(get('/epg.xml.gz'))).find("channel[@id='demo.1']/icon").get('src')==icon
+assert get(icon[len(BASE):])==get('/picons/demo.1.png')
+assert json.loads(get('/api/export'))['local_icons']==1
+with urlopen(Request(BASE+'/api/export',data=b'{"base_url":"https://epg.example.test/base"}',headers={'Content-Type':'application/json'},method='PUT'),timeout=5) as r:
+    assert json.load(r)['xml_url']=='https://epg.example.test/base/epg.xml'
+assert ET.fromstring(get('/epg.xml')).find("channel[@id='demo.1']/icon").get('src').startswith('https://epg.example.test/base/picons/demo.1.png?v=')
+with urlopen(Request(BASE+'/api/export',data=b'{"base_url":""}',headers={'Content-Type':'application/json'},method='PUT'),timeout=5) as r:
+    assert json.load(r)['xml_url']==BASE+'/epg.xml'
 with urlopen(Request(BASE+'/api/picons/demo.1',method='DELETE',headers={'X-EPG-Upload':'1'}),timeout=5) as r:
     assert json.load(r)['removed']
 assert json.loads(get('/api/picons'))['local']==0
