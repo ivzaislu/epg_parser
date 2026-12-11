@@ -173,7 +173,7 @@ def parse_schedule(html, day, zone):
 
 SOURCE_META = {
     'title': 'Яндекс — экспериментальный модуль',
-    'notice': 'Глобальный sitemap подтверждён серверным тестом; региональная доступность и разметка расписаний не подтверждены. По умолчанию тестируется один канал. Используйте только при наличии необходимых прав: https://yandex.ru/legal/tv_termsofuse/ru/',
+    'notice': 'Глобальный sitemap и расписание одного канала в Москве подтверждены серверным тестом; доступность остальных каналов не проверена. По умолчанию тестируется один канал. Используйте только при наличии необходимых прав: https://yandex.ru/legal/tv_termsofuse/ru/',
     'defaults': {'enabled': False, 'timezone': 'Europe/Moscow', 'region': '213', 'delay': 2, 'authorized': False, 'all_channels': False},
     'fields': {'region': {'label': 'Регион', 'type': 'region'}, 'delay': {'label': 'Пауза между запросами, сек.', 'type': 'int', 'min': 2, 'max': 120}, 'authorized': {'label': 'Подтверждаю наличие необходимых разрешений', 'type': 'bool'}, 'all_channels': {'label': 'Собирать все обнаруженные каналы (после успешного теста одного канала)', 'type': 'bool'}},
     'requires_authorization': True,
@@ -229,6 +229,24 @@ class Source:
             return [chosen]
         return items
     def schedule(self,channel,day):
-        html=self._get(f'{channel.url}?date={day.isoformat()}')
-        try: return parse_schedule(html,day,self.zone)
-        except ValueError as exc: raise StopSource(f'Unrecognized schedule: {exc}') from exc
+        # The public sitemap uses canonical paths; the live Moscow test
+        # confirmed the regional path, not the canonical redirect to '/'.
+        url = urlsplit(channel.url)
+        canonical = GLOBAL_CHANNEL.fullmatch(url.path)
+        regional = CHANNEL.fullmatch(url.path)
+        if (url.scheme != 'https' or url.netloc != 'tv.yandex.ru'
+                or url.query or url.fragment):
+            raise ValueError('Invalid channel URL')
+        if canonical and canonical[2] == channel.id:
+            path = f'/{self.region}{url.path}'
+        elif regional and regional[2] == channel.id and url.path.split('/')[1] == self.region:
+            path = url.path
+        else:
+            raise ValueError('Channel URL does not match configured region or ID')
+        html = self._get(f'{HOST}{path}?date={day.isoformat()}')
+        try:
+            events = parse_schedule(html, day, self.zone)
+        except ValueError as exc:
+            raise StopSource(f'Unrecognized schedule: {exc}') from exc
+        log.info('Yandex schedule: channel=%s day=%s programmes=%d', channel.id, day, len(events))
+        return events

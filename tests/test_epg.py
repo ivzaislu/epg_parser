@@ -104,6 +104,38 @@ class Tests(unittest.TestCase):
         with warnings.catch_warnings():
             warnings.simplefilter('error', XMLParsedAsHTMLWarning)
             self.assertEqual(source._get(SITEMAP),xml)
+    def test_schedule_uses_regional_url(self):
+        source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
+        self.addCleanup(source.close)
+        day=date(2026,12,11)
+        source._get=Mock(return_value='<li>04:45<h3>Test A</h3></li><li>05:10<h3>Test B</h3></li>')
+        expected='https://tv.yandex.ru/213/channel/moskva-doverie-641?date=2026-12-11'
+        for url in ['https://tv.yandex.ru/channel/moskva-doverie-641',
+                    'https://tv.yandex.ru/213/channel/moskva-doverie-641']:
+            with self.subTest(url=url):
+                source._get.reset_mock()
+                events=source.schedule(Channel('641','Test',url),day)
+                source._get.assert_called_once_with(expected)
+                self.assertEqual(len(events),2)
+                self.assertEqual(events[0].start.utcoffset(),timedelta(hours=3))
+    def test_schedule_rejects_wrong_channel_or_origin(self):
+        source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
+        self.addCleanup(source.close)
+        source._get=Mock()
+        for url in ['https://evil.example/channel/test-641',
+                    'https://tv.yandex.ru/2/channel/test-641',
+                    'https://tv.yandex.ru/channel/test-642',
+                    'https://tv.yandex.ru/channel/test-641?date=2026-12-11']:
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                source.schedule(Channel('641','Test',url),date(2026,12,11))
+        source._get.assert_not_called()
+    def test_schedule_does_not_follow_redirect(self):
+        source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
+        self.addCleanup(source.close)
+        source._get=Mock(side_effect=StopSource('HTTP 302'))
+        with self.assertRaises(StopSource):
+            source.schedule(Channel('641','Test','https://tv.yandex.ru/channel/moskva-doverie-641'),date(2026,12,11))
+        source._get.assert_called_once_with('https://tv.yandex.ru/213/channel/moskva-doverie-641?date=2026-12-11')
     def test_midnight(self):
         html='<ul><li><span>23:00</span><h3>A</h3></li><li><span>00:30</span><h3>B</h3></li></ul>'
         events=parse_schedule(html,date(2026,12,11),ZoneInfo('Europe/Moscow'))
