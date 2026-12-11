@@ -1,11 +1,13 @@
-import json, os, re, threading, time, gzip, logging, importlib, html
+import json, os, re, threading, time, gzip, logging, importlib, html, sqlite3, shutil
 from pathlib import Path
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date, timezone
 from zoneinfo import ZoneInfo
 from contextlib import asynccontextmanager
 from urllib.parse import parse_qs
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, Response, RedirectResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from webui import render_home
 from core.store import Store
 from core.quality import Quality
 from core.progress import Progress, collection_scope
@@ -24,6 +26,14 @@ REGISTRY=discover_modules()
 quality=Quality(store)
 progress=Progress(store)
 lock=threading.Lock(); config_lock=threading.Lock(); stop=threading.Event()
+cancel=threading.Event(); paused=threading.Event()
+class StorageFailure(RuntimeError): pass
+
+def halted(): return stop.is_set() or cancel.is_set()
+def disk_guard(cfg):
+    if shutil.disk_usage(DATA).free < int(cfg.get('min_free_mb',500))*1024**2:
+        raise StorageFailure('Недостаточно свободного места для записи EPG')
+
 state={'version':VERSION,'running':False,'last_run':None,'messages':[], 'success':0,'errors':0,'skipped':0,'reused':0,'sources':quality.latest(REGISTRY)}
 
 def settings():
@@ -37,10 +47,11 @@ def message(s, source=None):
         source['messages']=(source['messages']+[s])[-50:]
 def collect(names):
     try:
-        state.update(running=True,messages=[],success=0,errors=0,skipped=0,reused=0)
+        state.update(running=True,messages=[],success=0,errors=0,skipped=0,reused=0,current=None)
         c=settings()
+        disk_guard(c)
         for name in names:
-            if stop.is_set(): break
+            if halted(): break
             cfg=c['sources'].get(name,{})
             if name not in REGISTRY or not cfg.get('enabled'): continue
             previous=state['sources'].get(name,{})
@@ -48,6 +59,8 @@ def collect(names):
             state['sources'][name]=stat
             source=None
             try:
+                disk_guard(c)
+                state['current']={'source':name,'channel':None,'date':None}
                 source=REGISTRY[name][0].Source(cfg)
                 rotating=callable(getattr(source,'collection_candidates',None))
                 if rotating:
@@ -65,17 +78,20 @@ def collect(names):
                 stat['expected']=len(channels)*(cfg['days_forward']+1)
                 message(f'{name}: найдено каналов {len(channels)}',stat)
                 day=datetime.now(ZoneInfo(cfg['timezone'])).date()
+                stat['finished_ids']=[]
                 for channel in channels:
-                    if stop.is_set(): break
+                    if halted(): break
                     saved=0
                     fresh=progress.fresh_days(name,cfg,channel) if rotating else set()
                     for delta in range(-1,cfg['days_forward']):
-                        if stop.is_set(): break
+                        if halted(): break
                         d=day+timedelta(days=delta)
+                        state['current']={'source':name,'channel':channel.id,'name':channel.name,'date':d.isoformat()}
                         try:
                             if d.isoformat() in fresh:
                                 state['reused']+=1; stat['reused']+=1
                             else:
+                                disk_guard(c)
                                 events=source.schedule(channel,d)
                                 if rotating:
                                     store.put(name,channel,d,events,cache_scope=collection_scope(cfg))
@@ -96,14 +112,19 @@ def collect(names):
                             key='missing_schedule_days' if isinstance(exc,ScheduleNotPublished) else 'unavailable_schedule_days'
                             stat[key]+=1
                             message(f'{name}/{channel.id}/{d}: {exc}',stat)
+                        except (sqlite3.DatabaseError, OSError, StorageFailure): raise
                         except StopSource: raise
                         except Exception as exc:
                             state['errors']+=1; stat['errors']+=1
                             message(f'{name}/{channel.id}/{d}: {exc}',stat)
-                    if not stop.is_set() and rotating:
-                        progress.finish_channel(name,cfg,channel)
+                    if not halted():
+                        if rotating: progress.finish_channel(name,cfg,channel)
+                        stat['finished_ids'].append(channel.id)
                     if saved==cfg['days_forward']+1:
                         stat['completed_channels']+=1
+            except (sqlite3.DatabaseError, OSError, StorageFailure) as exc:
+                stat['errors']+=1; message(f'{name}: {exc}',stat)
+                paused.set(); raise
             except Exception as exc:
                 state['errors']+=1; stat['errors']+=1; message(f'{name}: {exc}',stat)
             finally:
@@ -114,17 +135,26 @@ def collect(names):
                 stat.update(running=False,last_run=datetime.now().astimezone().isoformat(timespec='seconds'))
                 if stat['expected'] and stat['success']+stat['reused']==stat['expected'] and not stat['errors']:
                     stat['last_success']=stat['last_run']
-                quality.finish(name,stat)
+                try: quality.finish(name,stat)
+                except (sqlite3.DatabaseError,OSError) as exc:
+                    paused.set(); message(f'История не сохранена: {exc}',stat)
+                    raise
                 log.info('%s: использовано свежих расписаний из SQLite %d',name,stat['reused'])
                 log.info('%s: нет опубликованного расписания %d, недоступных отдельных дней %d',name,stat['missing_schedule_days'],stat['unavailable_schedule_days'])
                 log.info('%s: сохранено %d/%d, пропущено %d, ошибок %d; каналы с данными %d, полные %d, пропущенные %d',name,stat['success'],stat['expected'],stat['skipped'],stat['errors'],stat['channels_with_data'],stat['completed_channels'],stat['skipped_channels'])
-        store.prune()
+        if not halted(): store.prune()
+    except (sqlite3.DatabaseError,OSError,StorageFailure) as exc:
+        paused.set(); state['errors']+=1; message(f'Сбор приостановлен: {exc}')
     except Exception as exc:
         state['errors']+=1; message(str(exc))
     finally:
-        state.update(running=False,last_run=datetime.now().astimezone().isoformat(timespec='seconds')); lock.release()
-def launch(names=None):
+        state.update(running=False,current=None,last_run=datetime.now().astimezone().isoformat(timespec='seconds')); lock.release()
+def launch(names=None, manual=False):
     if not lock.acquire(blocking=False): return False
+    if paused.is_set() and not manual:
+        lock.release(); return False
+    if manual: paused.clear()
+    cancel.clear()
     state['running']=True
     try:
         threading.Thread(target=collect,args=(list(REGISTRY) if names is None else list(names),),daemon=True).start()
@@ -135,7 +165,7 @@ def launch(names=None):
 def scheduler():
     while not stop.is_set():
         try:
-            if not state['running']:
+            if not state['running'] and not paused.is_set():
                 names=due_sources(settings(),REGISTRY,state['sources'],datetime.now().astimezone())
                 if names: launch(names)
         except Exception as exc:
@@ -147,6 +177,7 @@ async def lifespan(app):
     yield
     stop.set(); t.join(timeout=2)
 app=FastAPI(title='Modular EPG',version=VERSION,lifespan=lifespan)
+app.mount('/static',StaticFiles(directory=Path(__file__).with_name('webui')/'static'),name='static')
 
 def esc(s): return html.escape(str(s))
 def enabled(): return {k for k,v in settings()['sources'].items() if k in REGISTRY and v.get('enabled')}
@@ -155,7 +186,7 @@ def xml(): return Response(store.xml(enabled()),media_type='application/xml')
 @app.get('/epg.xml.gz')
 def zipped(): return Response(gzip.compress(store.xml(enabled())),media_type='application/gzip')
 @app.get('/api/status')
-def status(): return JSONResponse(state.copy())
+def status(): return JSONResponse({**state,'paused':paused.is_set(),'stopping':cancel.is_set() and state['running']})
 @app.get('/api/channels')
 def channels(): return [{'id':r[0],'source':r[1],'name':r[2],'logo':image_url(r[3])} for r in store.snapshot()[0] if r[1] in enabled()]
 @app.get('/api/programmes')
@@ -163,7 +194,13 @@ def programmes(channel: str):
     if channel.split('.')[0] not in enabled(): return []
     return [{'start':r[1],'stop':r[2],'title':r[3],'description':r[4],'category':r[5],'subtitle':r[6],'episode':r[7],'rating':r[8],'image':r[9]} for r in store.snapshot()[1] if r[0]==channel]
 @app.post('/update')
-def update(): launch(); return RedirectResponse('/',303)
+def update():
+    if not launch(manual=True): raise HTTPException(409,'Collection already running')
+    return RedirectResponse('/',303)
+@app.post('/stop')
+def pause_collection():
+    paused.set(); cancel.set()
+    return RedirectResponse('/',303)
 @app.get('/api/sources')
 def sources_status():
     c=settings()
@@ -181,7 +218,7 @@ def source_history(name: str, limit: int=20):
 def update_source(name: str):
     if name not in REGISTRY: raise HTTPException(404,'Unknown source')
     if name not in enabled(): raise HTTPException(409,'Source disabled')
-    if not launch([name]): raise HTTPException(409,'Collection already running')
+    if not launch([name],manual=True): raise HTTPException(409,'Collection already running')
     return RedirectResponse('/',303)
 @app.post('/settings/{name}')
 async def configure_source(name: str, request: Request):
@@ -217,7 +254,9 @@ def source_panel(name,meta,cfg):
     messages=esc(chr(10).join(stat.get('messages',[])))
     notice=f'<p class="notice">{esc(meta["notice"])}</p>' if meta.get('notice') else ''
     disabled='disabled' if not cfg.get('enabled') or state['running'] else ''
-    return f'''<section><h2>{esc(meta['title'])}</h2>{notice}
+    return f'''<section class="source-card" data-source="{esc(name)}"><h2>{esc(meta['title'])}</h2>{notice}
+    <div class="live-source" aria-live="polite"></div>
+    <details class="source-details"><summary>Статистика и качество последнего снимка</summary>
     <p>Кандидатов обнаружено: {stat.get('candidate_count',stat.get('channels',0))} · Каналов выбрано для сбора: {stat.get('channels',0)} · Сохранено: {stat.get('success',0)} · Из кэша: {stat.get('reused',0)} · Пропущено дней: {stat.get('skipped',0)} · Ошибок: {stat.get('errors',0)} · Последний запуск: {esc(stat.get('last_run') or '—')}</p>
     <p>Каналов с данными в этом запуске (включая кэш): {stat.get('channels_with_data','—')} · Полностью собраны: {stat.get('completed_channels','—')} · Пропущены по региональному редиректу: {stat.get('skipped_channels',0)}</p>
     <p>Дней без опубликованной программы: {stat.get('missing_schedule_days','—')} · Недоступных отдельных дней: {stat.get('unavailable_schedule_days','—')}</p>
@@ -225,23 +264,58 @@ def source_panel(name,meta,cfg):
     <p>Разрывы &gt; 5 мин: {q['gaps_over_5min']} · Пересечения: {q['overlaps']} · Неизвестный stop: {q['unknown_stops']} · Устаревших дней: {q['stale_channel_days']} · Неизвестная свежесть: {q['unknown_freshness_channel_days']}</p>
     <p>Последний полный успешный сбор: {esc(q['last_success'] or '—')}</p>
     <details><summary>История обновлений</summary><table><tr><th>Завершение</th><th>Сохранено / план</th><th>Из кэша</th><th>Пропущено</th><th>Ошибки</th></tr>{history_rows}</table></details>
-    <form action="/settings/{esc(name)}" method="post">{''.join(inputs)}<button>Сохранить настройки</button></form>
+    </details>
+    <form action="/settings/{esc(name)}" class="source-settings" method="post">{''.join(inputs)}<button>Сохранить настройки</button></form>
     <form action="/update/{esc(name)}" method="post"><button {disabled}>Обновить источник</button></form>
     <details><summary>Журнал источника</summary><pre>{messages}</pre></details></section>'''
+@app.get('/api/system')
+def system_info():
+    usage=shutil.disk_usage(DATA)
+    return {'version':VERSION,'disk_total':usage.total,'disk_free':usage.free,
+            'database_bytes':(DATA/'epg.sqlite').stat().st_size,
+            'min_free_mb':int(settings().get('min_free_mb',500))}
+
+@app.get('/api/dashboard')
+def dashboard():
+    allowed=enabled()
+    cutoff=(datetime.now(timezone.utc)-timedelta(days=2)).isoformat()
+    with store.db() as c:
+        ch=c.execute('SELECT id,source FROM channels').fetchall()
+        counts=c.execute('SELECT p.channel,COUNT(DISTINCT p.start) FROM programmes p WHERE p.start>=? GROUP BY p.channel',(cutoff,)).fetchall()
+    ids={cid for cid,source in ch if source in allowed}
+    return {'channels':len(ids),'programmes':sum(n for cid,n in counts if cid in ids),
+            'status':{**state,'paused':paused.is_set(),'stopping':cancel.is_set() and state['running']},
+            'system':system_info()}
+
+@app.get('/api/guide')
+def guide(day: date, ids: str):
+    requested=list(dict.fromkeys(ids.split(',')))
+    if len(requested)>8 or len(ids)>1024: raise HTTPException(400,'Up to 8 channels')
+    start=datetime.combine(day,datetime.min.time(),timezone.utc).isoformat()
+    end=(datetime.fromisoformat(start)+timedelta(days=1)).isoformat()
+    allowed=enabled()
+    _,rows=store.snapshot()
+    return [{'channel':r[0],'start':r[1],'stop':r[2],'title':r[3],'description':r[4],
+             'category':r[5],'subtitle':r[6],'episode':r[7],'rating':r[8],'image':r[9]}
+            for r in rows if r[0] in requested and r[0].split('.')[0] in allowed
+            and r[1]<end and (r[1]>=start or (r[2] and r[2]>start))]
+
+@app.post('/settings-system')
+async def configure_system(request: Request):
+    raw=await request.body()
+    try:
+        if len(raw)>1024: raise ValueError()
+        reserve=int(parse_qs(raw.decode())['min_free_mb'][0])
+        if not 100<=reserve<=10240: raise ValueError()
+    except (ValueError,KeyError,TypeError): raise HTTPException(400,'Reserve: 100–10240 MiB')
+    with config_lock:
+        cfg=json.loads(CONFIG.read_text()); cfg['min_free_mb']=reserve
+        tmp=CONFIG.with_suffix('.tmp')
+        tmp.write_text(json.dumps(cfg,ensure_ascii=False,indent=2)); tmp.replace(CONFIG)
+    return RedirectResponse('/#settings',303)
+
 @app.get('/',response_class=HTMLResponse)
 def home(channel: str='', images: bool=False):
-    c=settings(); panels=''.join(source_panel(name,meta,c['sources'][name]) for name,(_,meta) in REGISTRY.items()); ch,rows=store.snapshot(); allowed=enabled(); ch=[r for r in ch if r[1] in allowed]; rows=[r for r in rows if r[0] in {v[0] for v in ch}]
-    options=''.join(f'<option value="{esc(a)}" {"selected" if a==channel else ""}>{esc(b)} · {esc(n)}</option>' for a,b,n,_ in ch)
-    selected=channel or (ch[0][0] if ch else '')
-    def preview(url, css):
-        url=image_url(url)
-        if not images or not url: return ''
-        return f'<img class="{css}" src="{esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer">'
-    logo=next((preview(r[3],'logo') for r in ch if r[0]==selected),'')
-    events=''.join(f'<tr><td>{esc(r[1])}</td><td>{preview(r[9],"poster")}{esc(r[3])}<div><small>{esc(r[6])} {esc(r[5])} {esc(r[8])}</small></div><div>{esc(r[4])}</div></td></tr>' for r in rows if r[0]==selected)
-    messages='\n'.join(state['messages'][-20:]); checked=lambda b:'checked' if b else ''
-    return f'''<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Modular EPG</title><style>
-    *{{box-sizing:border-box}} body{{margin:0;background:#f4f6fa;color:#17233a;font:16px system-ui,sans-serif}}main{{max-width:1060px;margin:auto;padding:28px}}header{{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}}h1{{margin:0}}h2{{font-size:20px}}section{{background:white;border:1px solid #dfe5ec;border-radius:12px;padding:20px;margin-top:16px}}.stats{{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}}.stats div{{background:#f4f6fa;padding:12px;border-radius:8px}}strong{{display:block;font-size:25px}}label{{display:block;margin:10px 0}}input,select,button{{font:inherit;padding:8px}}button,a.btn{{background:#2257ab;color:white;border:0;border-radius:7px;padding:10px 16px;text-decoration:none;cursor:pointer;display:inline-block}}a{{color:#2257ab}}small{{color:#53627b}}table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:9px;border-bottom:1px solid #e6eaf0}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}}.links{{display:flex;gap:10px;flex-wrap:wrap}}.poster{{width:96px;max-height:120px;object-fit:contain;float:left;margin:0 12px 8px 0}}.logo{{width:48px;height:48px;object-fit:contain;vertical-align:middle}}.notice{{background:#fff8e6;padding:12px;border-radius:7px}} </style></head><body><main><header><div><h1>Modular EPG {esc(VERSION)}</h1><small>Панель управления телепрограммой</small></div><form action="/update" method="post"><button>Обновить EPG</button></form></header>
-    <section><div class="stats"><div>Каналы<strong>{len(ch)}</strong></div><div>Передачи<strong>{len(rows)}</strong></div><div>Расписаний сохранено<strong>{state['success']}</strong></div><div>Ошибки<strong>{state['errors']}</strong></div></div><p>Статус: {"Сбор данных" if state['running'] else "Ожидание"} · Последний запуск: {esc(state['last_run'] or '—')} · <a href="/">Обновить страницу</a></p><div class="links"><a class="btn" href="/epg.xml">XMLTV</a><a class="btn" href="/epg.xml.gz">XMLTV.GZ</a></div></section>
-    {panels}
-    <section><h2>Телепрограмма {logo}</h2><form method="get"><select name="channel">{options}</select> <label><input type="checkbox" name="images" value="true" {"checked" if images else ""}> Показать внешние изображения (браузер обращается к их хостам)</label><button>Показать</button></form><p><small>Время UTC · ID: {esc(selected)}</small></p><table><tr><th>Начало</th><th>Передача</th></tr>{events}</table></section><section><h2>Журнал последнего запуска</h2><pre>{esc(messages or 'Нет сообщений')}</pre></section></main></body></html>'''
+    c=settings()
+    panels=''.join(source_panel(name,meta,c['sources'][name]) for name,(_,meta) in REGISTRY.items())
+    return render_home(VERSION,panels,int(c.get('min_free_mb',500)))

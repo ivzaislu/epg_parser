@@ -6,5 +6,10 @@ services:
     volumes:
       - epg-data:/data
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 volumes:
   epg-data:

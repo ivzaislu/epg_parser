@@ -48,4 +48,16 @@ assert quality["last_success"]
 history=json.loads(get("/api/history/demo"))
 assert history and history[0]["success"] == history[0]["expected"]
 assert "История обновлений".encode() in get("/")
+for page in ('overview','sources','channels','guide','queue','logs','export','settings','system'):
+    assert ('id="'+page+'"').encode() in get("/")
+assert b"timeline" in get("/static/app.css")
+assert b"/api/dashboard" in get("/static/app.js")
+dashboard=json.loads(get("/api/dashboard"))
+assert dashboard["channels"]==2 and dashboard["programmes"]>0
+assert dashboard["system"]["disk_total"]>0
+assert json.loads(get("/api/system"))["min_free_mb"]==500
+from datetime import datetime
+day=programmes[0]["start"][:10]
+guide=json.loads(get("/api/guide?day="+day+"&ids=demo.1"))
+assert guide and all(p["channel"]=="demo.1" for p in guide)
 print("Docker smoke test passed")
