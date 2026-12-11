@@ -106,9 +106,12 @@ class InlinePicons:
         try:
             disk_guard(self.global_cfg)
             if self.cdn is None:
-                if self.name=='tricolor':
-                    from sources.tricolor import AGENT
-                    self.cdn=CDN(AGENT,lambda:picon_wait(self.source),hosts={'www.tricolor.ru'},require_robots=True)
+                if self.name in ('tricolor','dzen'):
+                    module=REGISTRY[self.name][0]
+                    # Production modules expose a fixed host; no arbitrary user URLs.
+                    from sources.tricolor import AGENT as TRICOLOR_AGENT
+                    from sources.dzen import AGENT as DZEN_AGENT, IMAGE_HOST
+                    self.cdn=CDN(DZEN_AGENT if self.name=='dzen' else TRICOLOR_AGENT,lambda:picon_wait(self.source),hosts={IMAGE_HOST if self.name=='dzen' else 'www.tricolor.ru'},require_robots=True)
                 else:
                     from sources.yandex import AGENT
                     self.cdn=CDN(AGENT,lambda:picon_wait(self.source))
@@ -165,7 +168,7 @@ def collect(names,target=None):
                 source=REGISTRY[name][0].Source(cfg)
                 grouped=getattr(source,'grouped',False) is True
                 if grouped: source.cancelled=halted
-                if name in ('yandex','tricolor') and cfg.get('authorized') is True and cfg.get('picons_authorized') is True and cfg.get('auto_picons') is True:
+                if name in ('yandex','tricolor','dzen') and cfg.get('authorized') is True and cfg.get('picons_authorized') is True and cfg.get('auto_picons') is True:
                     stat.update(picons_saved=0,picons_existing=0,picons_missing=0,picons_errors=0,picons_deferred=0,picons_blocked=False)
                     inline=InlinePicons(source,cfg,c,stat,name=name)
                 rotating=callable(getattr(source,'collection_candidates',None))
@@ -449,7 +452,7 @@ def picon_list():
     cfg=cfgs.get('yandex',{})
     attempts={}
     readiness={}
-    for name in ('yandex','tricolor'):
+    for name in ('yandex','tricolor','dzen'):
         sc=cfgs.get(name,{})
         if not sc: continue
         attempts.update({cid:a for cid,a in picons.attempts(collection_scope(sc)).items() if cid.startswith(name+'.')})
@@ -623,18 +626,19 @@ async def upload_background(request: Request):
     finally: lock.release()
     return {'saved':True}
 
-def collect_tricolor_picons(cfg,interval,limit):
+def collect_tricolor_picons(cfg,interval,limit,source_name='tricolor'):
     source=cdn=None
     try:
         c=settings(); disk_guard(c)
-        source=REGISTRY['tricolor'][0].Source(cfg)
+        source=REGISTRY[source_name][0].Source(cfg)
         scope=collection_scope(cfg)
         with store.db() as db:
-            known={cid:(name,logo) for cid,name,logo in db.execute("SELECT id,name,logo FROM channels WHERE source='tricolor'")}
+            known={cid:(name,logo) for cid,name,logo in db.execute("SELECT id,name,logo FROM channels WHERE source=?",(source_name,))}
         selected=picons.select(known,scope,interval,limit)
         picon_state['selected']=len(selected)
-        from sources.tricolor import AGENT
-        cdn=CDN(AGENT,lambda:picon_wait(source),hosts={'www.tricolor.ru'},require_robots=True)
+        from sources.tricolor import AGENT as TRICOLOR_AGENT
+        from sources.dzen import AGENT as DZEN_AGENT, IMAGE_HOST
+        cdn=CDN(DZEN_AGENT if source_name=='dzen' else TRICOLOR_AGENT,lambda:picon_wait(source),hosts={IMAGE_HOST if source_name=='dzen' else 'www.tricolor.ru'},require_robots=True)
         for cid in selected:
             if halted(): break
             if picons.get(cid)[0]: continue
@@ -760,7 +764,7 @@ async def update_picons(request: Request):
     data=await picon_json(request)
     try:
         source_name=data.get('source','yandex')
-        if source_name not in ('yandex','tricolor'): raise ValueError('Unknown picon source')
+        if source_name not in ('yandex','tricolor','dzen'): raise ValueError('Unknown picon source')
         names_only=data.get('names_only') is True
         if names_only and source_name!='yandex': raise ValueError('Name lookup is only supported for Yandex')
         interval=data.get('interval',168); limit=data.get('limit',20)
@@ -775,7 +779,7 @@ async def update_picons(request: Request):
     cancel.clear()
     picon_state.update(running=True,selected=0,done=0,saved=0,missing=0,errors=0,recognized=0,names_updated=0,names_only=names_only,processing=False,message='Обнаружение каталога')
     try:
-        worker,args=(collect_tricolor_picons,(cfg,interval,limit)) if source_name=='tricolor' else (collect_picons,(cfg,interval,limit,names_only))
+        worker,args=(collect_tricolor_picons,(cfg,interval,limit,source_name)) if source_name in ('tricolor','dzen') else (collect_picons,(cfg,interval,limit,names_only))
         threading.Thread(target=worker,args=args,daemon=True).start()
     except Exception:
         picon_state['running']=False; lock.release(); raise
