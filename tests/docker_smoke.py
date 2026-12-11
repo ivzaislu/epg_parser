@@ -71,8 +71,8 @@ png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!2I5B',1,1,8,6,0,0,0))+chunk
 with urlopen(Request(BASE+'/api/picons/demo.1',data=png,method='PUT',headers={'X-EPG-Upload':'1','Content-Type':'image/png'}),timeout=5) as r:
     assert json.load(r)['picon']=='/picons/demo.1.png'
 assert get('/picons/demo.1.png').startswith(b'\x89PNG')
-assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(220,132)
-assert json.loads(get('/api/picon-profile'))['width']==220
+assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(400,240)
+assert json.loads(get('/api/picon-profile'))['width']==400
 assert get('/api/picons/demo.1/original').startswith(b'\x89PNG')
 with urlopen(Request(BASE+'/api/picons/demo.1/preview',data=b'{"width":100,"height":60}',headers={'Content-Type':'application/json'},method='POST'),timeout=5) as r:
     assert struct.unpack('!2I',r.read()[16:24])==(100,60)
@@ -104,3 +104,6 @@ print("Docker smoke test passed")
 assert b'id="picon-authorized"' not in get('/')
 assert b'name="picons_authorized"' in get('/')
 assert json.loads(get('/api/picons'))['download_ready'] is False
+
+assert b'id="diagnostic-output"' in get('/')
+assert len(json.loads(get('/api/channel-diagnostics/demo'))['channels'])==2

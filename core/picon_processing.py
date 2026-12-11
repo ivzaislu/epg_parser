@@ -5,7 +5,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageOps, UnidentifiedImageError
 MAX_BYTES=2*1024*1024
 MAX_PIXELS=4_000_000
 SIZES={(100,60),(220,132),(400,240),(256,256),(512,512)}
-DEFAULT={'width':220,'height':132,'padding':8,'threshold':18,
+DEFAULT={'width':400,'height':240,'padding':6,'threshold':18,
          'remove_background':True,'crop':True,'upscale':False}
 
 def profile(value=None):

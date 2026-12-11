@@ -39,11 +39,11 @@ class ProcessingTests(unittest.TestCase):
         img=Image.new('RGBA',(20,10),(0,0,255,255))
         result,_=process(png(img),{'remove_background':False})
         out=Image.open(io.BytesIO(result))
-        self.assertEqual(out.size,(220,132))
-        self.assertEqual(out.getchannel('A').getbbox(),(100,61,120,71))
+        self.assertEqual(out.size,(400,240))
+        self.assertEqual(out.getchannel('A').getbbox(),(190,115,210,125))
         result,_=process(png(img),{'remove_background':False,'upscale':True})
         out=Image.open(io.BytesIO(result))
-        self.assertEqual(out.getchannel('A').getbbox()[2]-out.getchannel('A').getbbox()[0],184)
+        self.assertEqual(out.getchannel('A').getbbox()[2]-out.getchannel('A').getbbox()[0],352)
 
     def test_profile_validation(self):
         for p in ({'width':0},{'threshold':51},{'crop':'false'},{'padding':True},{'unknown':1}):
@@ -70,3 +70,23 @@ class ProcessingTests(unittest.TestCase):
             self.assertTrue(p.metadata()[('demo.2','auto')]['legacy_original'])
             p.remove('demo.1')
             self.assertFalse(p.original_path('demo.1','manual').exists())
+
+    def test_default_profile_upgrade_only_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store=Store(Path(tmp)/'db.sqlite')
+            p=Picons(store,Path(tmp)/'picons')
+            old={'width':220,'height':132,'padding':8,'threshold':18,
+                 'remove_background':True,'crop':True,'upscale':False}
+            p.set_profile(old)
+            with store.db() as db:
+                db.execute("DELETE FROM picon_migrations WHERE id='default-profile-v27'")
+            p=Picons(store,p.root)
+            self.assertEqual(p.profile()['width'],400)
+            self.assertEqual(p.profile()['padding'],6)
+            p.set_profile(old)
+            self.assertEqual(Picons(store,p.root).profile(),old)
+            custom={**old,'threshold':25}
+            p.set_profile(custom)
+            with store.db() as db:
+                db.execute("DELETE FROM picon_migrations WHERE id='default-profile-v27'")
+            self.assertEqual(Picons(store,p.root).profile(),custom)

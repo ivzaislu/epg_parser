@@ -12,6 +12,7 @@ from webui import render_home
 from core.store import Store
 from core.quality import Quality
 from core.progress import Progress, collection_scope
+from core.diagnostics import new_result, mark as mark_day, finish as finish_diagnostic
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
 from core.picon_processing import profile as validate_picon_profile
@@ -144,7 +145,8 @@ def collect(names):
             previous=state['sources'].get(name,{})
             stat={'running':True,'last_run':None,'last_success':previous.get('last_success'),'channels':0,'expected':0,'success':0,'errors':0,'skipped':0,'reused':0,'skipped_channels':0,'skipped_unrequested':0,'missing_schedule_days':0,'unavailable_schedule_days':0,'channels_with_data':0,'completed_channels':0,'messages':[]}
             state['sources'][name]=stat
-            source=None; inline=None
+            source=None; inline=None; diagnostic=None; channel=None
+            stat['channel_results']={}
             try:
                 disk_guard(c)
                 state['current']={'source':name,'channel':None,'date':None}
@@ -166,6 +168,7 @@ def collect(names):
                     known_names={cid:(label,bool(verified)) for cid,label,verified in db.execute('SELECT id,name,name_verified FROM channels WHERE source=?',(name,))}
                     known_logos=dict(db.execute('SELECT id,logo FROM channels WHERE source=?',(name,))) if inline else {}
                 channels=[replace(ch,name=known_names[name+'.'+ch.id][0],name_verified=True) if known_names.get(name+'.'+ch.id,('',False))[1] else ch for ch in channels]
+                stat['selected_ids']=[ch.id for ch in channels]
                 stat['channel_names']={ch.id:ch.name for ch in channels}
                 stat['verified_names']=[ch.id for ch in channels if ch.name_verified]
                 quality.catalogue(name,cfg,channels)
@@ -178,6 +181,8 @@ def collect(names):
                 for channel in channels:
                     if halted(): break
                     saved=0; fetched=False
+                    diagnostic=new_result(cfg['days_forward']+1)
+                    stat['channel_results'][channel.id]=diagnostic
                     cid=name+'.'+channel.id
                     if inline: inline.eligible(cid)
                     fresh=progress.fresh_days(name,cfg,channel) if rotating else set()
@@ -188,6 +193,7 @@ def collect(names):
                         try:
                             if d.isoformat() in fresh:
                                 state['reused']+=1; stat['reused']+=1
+                                mark_day(diagnostic,d,'cached')
                             else:
                                 disk_guard(c)
                                 events=source.schedule(channel,d)
@@ -205,12 +211,16 @@ def collect(names):
                                 else:
                                     store.put(name,channel,d,events)
                                 state['success']+=1; stat['success']+=1
+                                mark_day(diagnostic,d,'saved')
                             saved+=1
                             if saved==1: stat['channels_with_data']+=1
                             if inline:
                                 inline.attempt(cid,channel,channel.logo or known_logos.get(cid,''))
                         except ChannelUnavailable as exc:
                             remaining=cfg['days_forward']-delta
+                            mark_day(diagnostic,d,'region_unavailable',exc)
+                            for following in range(1,remaining):
+                                mark_day(diagnostic,d+timedelta(days=following),'not_requested','После регионального перенаправления')
                             state['skipped']+=remaining; stat['skipped']+=remaining
                             stat['skipped_channels']+=1
                             stat['skipped_unrequested']+=remaining-1
@@ -220,12 +230,24 @@ def collect(names):
                             state['skipped']+=1; stat['skipped']+=1
                             key='missing_schedule_days' if isinstance(exc,ScheduleNotPublished) else 'unavailable_schedule_days'
                             stat[key]+=1
+                            mark_day(diagnostic,d,'not_published' if isinstance(exc,ScheduleNotPublished) else 'unavailable',exc)
+                            original=getattr(source,'last_channel_name','')
+                            if original:
+                                channel=replace(channel,name=original,name_verified=True)
+                                stat['channel_names'][channel.id]=original
+                                if channel.id not in stat['verified_names']: stat['verified_names'].append(channel.id)
+                                store.confirm_name(cid,original)
                             message(f'{name}/{channel.id} ({channel.name})/{d}: {exc}',stat)
-                        except (sqlite3.DatabaseError, OSError, StorageFailure): raise
-                        except StopSource: raise
+                        except (sqlite3.DatabaseError, OSError, StorageFailure, StopSource) as exc:
+                            if d.isoformat() not in diagnostic['days']: mark_day(diagnostic,d,'stopped',exc)
+                            raise
                         except Exception as exc:
+                            if d.isoformat() not in diagnostic['days']: mark_day(diagnostic,d,'error',exc)
                             state['errors']+=1; stat['errors']+=1
                             message(f'{name}/{channel.id} ({channel.name})/{d}: {exc}',stat)
+                    finish_diagnostic(diagnostic,halted())
+                    stat['channel_results'][channel.id]=progress.save_diagnostic(name,cfg,channel,diagnostic)
+                    diagnostic=None
                     if not halted():
                         if inline and fetched and not (channel.logo or known_logos.get(cid,'')): inline.missing(cid,channel)
                         if rotating: progress.finish_channel(name,cfg,channel)
@@ -238,6 +260,11 @@ def collect(names):
             except Exception as exc:
                 state['errors']+=1; stat['errors']+=1; message(f'{name}: {exc}',stat)
             finally:
+                if diagnostic is not None and channel is not None:
+                    finish_diagnostic(diagnostic,True)
+                    try: stat['channel_results'][channel.id]=progress.save_diagnostic(name,cfg,channel,diagnostic)
+                    except (sqlite3.DatabaseError,OSError) as exc:
+                        paused.set(); message(f'Диагностика не сохранена: {exc}',stat)
                 try:
                     if inline: inline.close()
                     if source is not None: source.close()
@@ -633,6 +660,13 @@ def sources_status():
 def quality_report():
     c=settings()
     return {name:quality.report(name,c['sources'][name]) for name in REGISTRY}
+@app.get('/api/channel-diagnostics/{name}')
+def channel_diagnostics(name: str):
+    if name not in REGISTRY: raise HTTPException(404,'Unknown source')
+    cfg=settings()['sources'][name]
+    return {'source':name,'region':str(cfg.get('region','')),'timezone':cfg['timezone'],
+            'channels':progress.diagnostics(name,cfg)}
+
 @app.get('/api/history/{name}')
 def source_history(name: str, limit: int=20):
     if name not in REGISTRY: raise HTTPException(404,'Unknown source')

@@ -13,7 +13,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS source_catalogues(source TEXT PRIMARY KEY, discovered_at TEXT NOT NULL, scope TEXT NOT NULL, ids TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS source_runs(id INTEGER PRIMARY KEY, source TEXT NOT NULL, finished_at TEXT NOT NULL, payload TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS source_runs_lookup ON source_runs(source,id);
-            CREATE TABLE IF NOT EXISTS channel_attempts(source TEXT NOT NULL, scope TEXT NOT NULL, channel TEXT NOT NULL, attempted_at TEXT NOT NULL, PRIMARY KEY(source,scope,channel));''')
+            CREATE TABLE IF NOT EXISTS channel_attempts(source TEXT NOT NULL, scope TEXT NOT NULL, channel TEXT NOT NULL, attempted_at TEXT NOT NULL, PRIMARY KEY(source,scope,channel));
+            CREATE TABLE IF NOT EXISTS channel_diagnostics(source TEXT NOT NULL, scope TEXT NOT NULL, channel TEXT NOT NULL, attempted_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(source,scope,channel));''')
             # Idempotent migration of existing 0.0.1–0.0.1.3 volumes.
             c.execute('BEGIN IMMEDIATE')
             columns = {row[1] for row in c.execute('PRAGMA table_info(programmes)')}

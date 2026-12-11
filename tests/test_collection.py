@@ -45,6 +45,14 @@ assert any(r[0]=='test.2' and r[3]=='Cached day' for r in main.store.snapshot()[
 assert (s['missing_schedule_days'],s['unavailable_schedule_days'])==(1,1),s
 assert main.quality.history('test')[0]['skipped']==5
 assert main.quality.history('test')[0]['missing_schedule_days']==1
+results={r['id']:r for r in main.progress.diagnostics('test',cfg)}
+assert results['1']['status']=='region_unavailable',results
+assert results['1']['unattempted']==2
+assert results['2']['status']=='partial'
+assert results['2']['days'][day.isoformat()]['kind']=='not_published'
+assert results['2']['days'][(day+timedelta(days=1)).isoformat()]['kind']=='unavailable'
+assert results['3']['status']=='complete'
+assert main.quality.history('test')[0]['channel_results']['1']['status']=='region_unavailable'
 """
             result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
@@ -75,6 +83,7 @@ assert main.paused.is_set()
 assert not main.state['running']
 assert main.state['errors']==1,main.state
 assert main.state['sources']['test']['success']==0
+assert main.progress.diagnostics('test',cfg)[0]['status']=='interrupted'
 assert main.launch(['test']) is False
 """
             result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)

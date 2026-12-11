@@ -44,3 +44,18 @@ class Progress:
                 WHERE u.channel=? AND u.cache_scope=? AND u.updated_at>=? AND u.updated_at<=?
                 AND EXISTS (SELECT 1 FROM programmes p WHERE p.channel=u.channel AND p.day=u.day)""",
                 (name+'.'+channel.id,collection_scope(cfg),cutoff,now.isoformat()))}
+
+    def save_diagnostic(self,name,cfg,channel,result):
+        stamp=datetime.now(timezone.utc).isoformat()
+        payload={**result,'id':channel.id,'name':channel.name,'name_verified':channel.name_verified,
+                 'region':str(cfg.get('region','')),'timezone':cfg['timezone'],'attempted_at':stamp}
+        with self.store.db() as c:
+            c.execute('INSERT OR REPLACE INTO channel_diagnostics VALUES (?,?,?,?,?)',
+                      (name,collection_scope(cfg),channel.id,stamp,json.dumps(payload,ensure_ascii=False)))
+        return payload
+
+    def diagnostics(self,name,cfg):
+        with self.store.db() as c:
+            return [json.loads(row[0]) for row in c.execute(
+                'SELECT payload FROM channel_diagnostics WHERE source=? AND scope=? ORDER BY attempted_at DESC,channel',
+                (name,collection_scope(cfg)))]

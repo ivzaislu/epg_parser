@@ -6,7 +6,7 @@ import tempfile
 import logging
 import json
 from threading import RLock
-from core.picon_processing import profile, process, preview_original
+from core.picon_processing import profile, process, preview_original, DEFAULT
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
@@ -59,6 +59,12 @@ class Picons:
             if not c.execute("SELECT 1 FROM picon_migrations WHERE id=?",("header-selector-v20",)).fetchone():
                 c.execute("DELETE FROM picon_attempts WHERE result=?",("Логотип не распознан",))
                 c.execute("INSERT INTO picon_migrations VALUES (?)",("header-selector-v20",))
+            if not c.execute("SELECT 1 FROM picon_migrations WHERE id=?",("default-profile-v27",)).fetchone():
+                row=c.execute("SELECT payload FROM picon_profile WHERE id=1").fetchone()
+                old_default={**DEFAULT,"width":220,"height":132,"padding":8}
+                if row and json.loads(row[0])==old_default:
+                    c.execute("UPDATE picon_profile SET payload=? WHERE id=1",(json.dumps(DEFAULT),))
+                c.execute("INSERT INTO picon_migrations VALUES (?)",("default-profile-v27",))
 
     def path(self,cid,kind):
         if not ID.fullmatch(cid) or kind not in ('manual','auto'):

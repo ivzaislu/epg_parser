@@ -15,6 +15,7 @@ def remove_demo_data(store,picons):
         db.execute("DELETE FROM source_catalogues WHERE source='demo'")
         db.execute("DELETE FROM source_runs WHERE source='demo'")
         db.execute("DELETE FROM channel_attempts WHERE source='demo'")
+        db.execute("DELETE FROM channel_diagnostics WHERE source='demo'")
     for kind in ('manual','auto'):
         for folder,suffix in ((picons.root/kind,'.png'),(picons.root/'originals'/kind,'.bin')):
             for path in folder.glob('demo.*'+suffix):
