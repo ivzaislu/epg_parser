@@ -3,7 +3,7 @@ from datetime import date,datetime,timedelta,timezone
 from unittest.mock import patch
 import httpx
 from core.models import StopSource, ScheduleNotPublished, ScheduleUnavailable
-from sources.tricolor import Source,ENDPOINT,broadcast_bounds,parse_page,parse_programmes
+from sources.tricolor import Source,ENDPOINT,broadcast_bounds,parse_page,parse_programmes,CONFLICT
 
 DAY=date(2026,12,11)
 def fixture(day=DAY, ids=('1','2'), total=2,more=False):
@@ -22,9 +22,9 @@ def fixture(day=DAY, ids=('1','2'), total=2,more=False):
 class TricolorTests(unittest.TestCase):
     def test_broadcast_day_and_exact_utc(self):
         payload=fixture()
-        rows,n,more=parse_page(payload,DAY)
-        self.assertEqual((n,more),(2,False))
-        ch,raw=rows['1']
+        rows,n,more,count=parse_page(payload,DAY)
+        self.assertEqual((n,more,count),(2,False,2))
+        ch,raw=rows['1_test-1']
         self.assertTrue(ch.name_verified)
         self.assertEqual(ch.logo,'https://www.tricolor.ru/upload/test.png')
         e=parse_programmes(raw,DAY)[0]
@@ -77,3 +77,34 @@ class TricolorTests(unittest.TestCase):
             s=Source({'authorized':True,'timezone':'Europe/Moscow'},client)
             s.cancelled=lambda:True
             with self.assertRaises(StopSource): s._day(DAY)
+
+    def test_same_mds_id_different_channel_codes_and_exact_duplicates(self):
+        payload=fixture(ids=('1','1','2'),total=3)
+        payload['channels'][1]['link']='/channels/another-variant/'
+        payload['channels'][1]['name']='Regional variant'
+        rows,n,more,count=parse_page(payload,DAY)
+        self.assertEqual(set(rows),{'1_test-1','1_another-variant','2_test-2'})
+        self.assertEqual(count,3)
+        self.assertEqual(parse_page(fixture(ids=('1',),total=1),DAY)[0]['1_test-1'][0].id,rows['1_test-1'][0].id)
+        payload=fixture(ids=('1','1','2'),total=3)
+        rows,n,more,count=parse_page(payload,DAY)
+        self.assertEqual((len(rows),count),(2,3))
+        self.assertEqual(len(parse_programmes(rows['1_test-1'][1],DAY)),1)
+        payload['channels'][1]['programs'][0]['name']='Conflicting programme'
+        rows,n,more,count=parse_page(payload,DAY)
+        self.assertIs(rows['1_test-1'][1],CONFLICT)
+        with self.assertRaisesRegex(ValueError,'Conflicting duplicate'): parse_programmes(rows['1_test-1'][1],DAY)
+        self.assertEqual(len(parse_programmes(rows['2_test-2'][1],DAY)),1)
+
+    def test_row_count_and_duplicates_across_pages(self):
+        def handler(req):
+            if req.url.path=='/robots.txt':
+                return httpx.Response(200,text='User-agent: *\nDisallow:\n')
+            if req.url.params['pageNum']=='1':
+                return httpx.Response(200,json=fixture(ids=('1','1','2'),total=5,more=True))
+            return httpx.Response(200,json=fixture(ids=('2','3'),total=5))
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client,patch('sources.tricolor.time.sleep'):
+            s=Source({'authorized':True,'timezone':'Europe/Moscow'},client)
+            rows=s._day(DAY)
+            self.assertEqual(set(rows),{'1_test-1','2_test-2','3_test-3'})
+            self.assertTrue(all(len(s.schedule(ch,DAY))==1 for ch,_ in rows.values()))

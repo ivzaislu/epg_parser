@@ -4,6 +4,8 @@ No browser cookies, private credentials, redirects or anti-bot circumvention.
 Network use requires explicit permission and robots.txt approval.
 """
 import json
+import logging
+import hashlib
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -22,6 +24,8 @@ PAGE_SIZE=12  # Observed in the browser capture, not an assumed larger limit.
 MAX_PAGES=50
 MAX_BYTES=5*1024*1024
 ZONE=ZoneInfo('Europe/Moscow')
+log=logging.getLogger(__name__)
+CONFLICT=object()
 SOURCE_META={
     'title':'Триколор — экспериментальный модуль',
     'description':'Групповая телепрограмма JSON. Разрешение на автоматизированное получение и хранение должно быть подтверждено.',
@@ -54,6 +58,26 @@ def broadcast_bounds(day):
     start=datetime.combine(day,datetime.min.time(),ZONE)+timedelta(hours=5)
     return start.astimezone(timezone.utc),(start+timedelta(days=1)).astimezone(timezone.utc)
 
+def channel_key(mds_id,slug):
+    # mds_id is not unique in the observed live catalogue. Always include the
+    # channel code, even when today's page contains no collision.
+    key=mds_id+'_'+slug
+    if len(key)>100:
+        key=mds_id+'_'+hashlib.sha256(slug.encode('ascii')).hexdigest()
+    return key
+
+def merge_channel(found,cid,entry):
+    if cid not in found:
+        found[cid]=entry
+        return
+    old,previous=found[cid]
+    ch,raw=entry
+    if old!=ch or previous is CONFLICT or raw is CONFLICT or previous!=raw:
+        log.warning('Tricolor conflicting repeated channel key %s; schedule quarantined',cid)
+        found[cid]=(old,CONFLICT)
+    else:
+        log.info('Tricolor identical duplicate %s ignored',cid)
+
 def parse_page(payload,day):
     if not isinstance(payload,dict): raise ValueError('Invalid JSON root')
     start,end=broadcast_bounds(day)
@@ -70,20 +94,22 @@ def parse_page(payload,day):
     channels={}
     for row in raw:
         if not isinstance(row,dict): raise ValueError('Invalid channel row')
-        cid=str(integer(row.get('mds_id'),'channel ID'))
+        mds_id=str(integer(row.get('mds_id'),'channel ID'))
         name=text_field(row.get('name'),'channel name',300,True)
         path=text_field(row.get('link'),'channel link',1024)
         p=urlsplit(urljoin(HOST,path))
         if p.scheme!='https' or p.netloc!='www.tricolor.ru' or p.query or p.fragment or not re.fullmatch(r'/channels/[a-zA-Z0-9_-]+/?',p.path):
             raise ValueError('Invalid channel link')
-        if cid in channels: raise ValueError('Duplicate channel ID in page')
+        slug=p.path.rstrip('/').rsplit('/',1)[-1]
+        cid=channel_key(mds_id,slug)
         logo=image_url(row.get('logo'),HOST)
         if logo and urlsplit(logo).netloc!='www.tricolor.ru': logo=''
-        ch=Channel(cid,name,HOST+p.path,logo,True)
-        channels[cid]=(ch,row.get('programs'))
-    return channels,total,more
+        ch=Channel(cid,name,HOST+p.path.rstrip('/')+'/',logo,True)
+        merge_channel(channels,cid,(ch,row.get('programs')))
+    return channels,total,more,len(raw)
 
 def parse_programmes(raw,day):
+    if raw is CONFLICT: raise ValueError('Conflicting duplicate channel records; previous schedule preserved')
     if not isinstance(raw,list) or len(raw)>2000: raise ValueError('Invalid programmes list')
     if not raw: raise ScheduleNotPublished('No programmes in channel response')
     start,end=broadcast_bounds(day)
@@ -156,17 +182,25 @@ class Source:
         except (ValueError,TypeError,OverflowError,OSError) as exc: raise StopSource(f'Unrecognized Tricolor JSON: {exc}') from exc
     def _day(self,day):
         if day in self.cache: return self.cache[day]
-        found={}; total=None
+        found={}; total=None; raw_count=0; page_keys=set()
         for number in range(1,MAX_PAGES+1):
-            page,n,more=self._page(day,number)
+            page,n,more,count=self._page(day,number)
             if total is None: total=n
-            if n!=total or found.keys()&page.keys():
-                raise StopSource('Inconsistent Tricolor pagination; incomplete catalogue')
-            found.update(page)
-            if len(found)>total or (more and len(found)>=total):
+            if n!=total:
+                raise StopSource('Inconsistent Tricolor pagination total')
+            signature=tuple(sorted(page))
+            if signature and signature in page_keys:
+                raise StopSource('Repeated Tricolor page; incomplete catalogue')
+            page_keys.add(signature)
+            raw_count+=count
+            for cid,entry in page.items():
+                merge_channel(found,cid,entry)
+            log.info('Tricolor day=%s page=%d rows=%d/%d unique=%d',day,number,raw_count,total,len(found))
+            if raw_count>total or (more and raw_count>=total):
                 raise StopSource('Inconsistent Tricolor pagination count')
             if not more:
-                if len(found)!=total: raise StopSource('Tricolor catalogue count mismatch')
+                if raw_count!=total: raise StopSource('Tricolor catalogue row count mismatch')
+                log.info('Tricolor day=%s complete: %d rows, %d distinct channel keys, %d conflicts',day,raw_count,len(found),sum(raw is CONFLICT for _,raw in found.values()))
                 self.cache[day]=found
                 return found
         raise StopSource('Tricolor pagination limit reached')
