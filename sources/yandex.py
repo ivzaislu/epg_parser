@@ -129,32 +129,60 @@ def read_metadata(row):
     }
 
 
+class ScheduleNotRecognized(ValueError):
+    """No identifiable schedule; stop rather than repeatedly request such pages."""
+
+
+def clock_before(row, heading):
+    clocks = []
+    for node in row.descendants:
+        if node is heading:
+            break
+        if isinstance(node, str) and CLOCK.fullmatch(node.strip()):
+            clocks.append(node.strip())
+    return clocks[0] if len(set(clocks)) == 1 else None
+
+
+def schedule_rows(soup, marked_rows):
+    if marked_rows:
+        for row in marked_rows:
+            headings = row.find_all('h3')
+            if len(headings) != 1:
+                raise ValueError('Expected exactly one h3 per channel-schedule__event')
+            heading = headings[0]
+            clock = clock_before(row, heading)
+            if clock is None or not heading.get_text(' ', strip=True):
+                raise ValueError('Invalid marked programme row')
+            yield row, heading, clock
+        return
+    # Retain conservative generic HTML fallback for other layouts.
+    for heading in soup.find_all('h3'):
+        if not heading.get_text(' ', strip=True):
+            continue
+        for parent in heading.parents:
+            if parent.name in ('body', 'html') or len(parent.find_all('h3')) != 1:
+                break
+            clock = clock_before(parent, heading)
+            if clock is not None:
+                yield parent, heading, clock
+                break
+
+
 def parse_schedule(html, day, zone):
     soup = BeautifulSoup(html, 'html.parser')
     events = []
     previous = None
     current = day
-    for heading in soup.find_all('h3'):
+    marked_rows = soup.select('.channel-schedule__event')
+    for parent, heading, clock in schedule_rows(soup, marked_rows):
         title = heading.get_text(' ', strip=True)
-        if not title: continue
-        clock = None
-        # Structural heuristic: a single programme heading and a clock before it.
-        for parent in heading.parents:
-            if parent.name in ('body', 'html') or len(parent.find_all('h3')) != 1:
-                break
-            strings = []
-            for node in parent.descendants:
-                if node is heading: break
-                if isinstance(node, str) and CLOCK.fullmatch(node.strip()):
-                    strings.append(node.strip())
-            if len(set(strings)) == 1:
-                clock = strings[0]; break
-        if clock is None: continue
         if previous is not None and clock < previous:
             if previous >= '18:00' and clock <= '08:00' and current == day:
                 current += timedelta(days=1)
             else:
                 raise ValueError('Unexpected schedule order; refusing to replace cache')
+        if marked_rows and current != day and clock > '08:00':
+            raise ValueError('Marked schedule extends past 08:00 next day')
         start = datetime.combine(current, datetime.strptime(clock, '%H:%M').time(), zone)
         if events and start == events[-1].start:
             if title == events[-1].title: continue
@@ -162,13 +190,17 @@ def parse_schedule(html, day, zone):
         events.append(Programme(start, title, **read_metadata(parent)))
         previous = clock
     if not events:
-        raise ValueError('No programme rows found; HTML structure not recognized')
+        raise ScheduleNotRecognized('No programme rows found; HTML structure not recognized')
     # Compare absolute times, including DST changes in configurable zones.
     starts = [event.start.astimezone(timezone.utc) for event in events]
     if any(a >= b for a, b in zip(starts, starts[1:])):
         raise ValueError('Non-increasing UTC programme times')
-    if starts[-1] - starts[0] > timedelta(hours=26):
-        raise ValueError('Schedule exceeds 26-hour broadcast window')
+    # The observed marked schedule may start at 00:00 and run into the
+    # following morning. Bound it by local dates (above) and absolute
+    # elapsed time, allowing one extra hour for a DST fall-back.
+    max_hours = 33 if marked_rows else 26
+    if starts[-1] - starts[0] > timedelta(hours=max_hours):
+        raise ValueError(f'Schedule exceeds {max_hours}-hour broadcast window')
     return [replace(p, stop=events[i+1].start if i+1<len(events) else None) for i,p in enumerate(events)]
 
 SOURCE_META = {
@@ -246,7 +278,11 @@ class Source:
         html = self._get(f'{HOST}{path}?date={day.isoformat()}')
         try:
             events = parse_schedule(html, day, self.zone)
-        except ValueError as exc:
+        except ScheduleNotRecognized as exc:
             raise StopSource(f'Unrecognized schedule: {exc}') from exc
+        except ValueError as exc:
+            # main.collect records a per-channel/day error and preserves
+            # old data; network/robots/redirect errors still stop the source.
+            raise ValueError(f'Invalid schedule: {exc}') from exc
         log.info('Yandex schedule: channel=%s day=%s programmes=%d', channel.id, day, len(events))
         return events

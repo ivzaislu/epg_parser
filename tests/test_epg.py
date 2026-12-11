@@ -136,6 +136,49 @@ class Tests(unittest.TestCase):
         with self.assertRaises(StopSource):
             source.schedule(Channel('641','Test','https://tv.yandex.ru/channel/moskva-doverie-641'),date(2026,12,11))
         source._get.assert_called_once_with('https://tv.yandex.ru/213/channel/moskva-doverie-641?date=2026-12-11')
+    def test_marked_extended_broadcast_day(self):
+        day=date(2026,12,15)
+        zone=ZoneInfo('Europe/Moscow')
+        # All 37 clock values were observed in server diagnostics.
+        # Synthetic titles keep the fixture independent of programme content.
+        clocks=('00:00 06:00 06:10 06:35 07:05 07:30 08:00 08:45 08:55 '
+                '10:30 11:25 12:20 13:15 14:05 14:55 15:10 15:35 16:25 '
+                '16:55 17:35 18:45 19:55 20:00 21:05 22:15 22:50 23:40 '
+                '00:30 00:35 01:20 02:10 02:55 03:25 03:55 04:05 04:15 04:45').split()
+        html='<aside>01:00<h3>Unrelated</h3></aside>'+''.join(
+            f'<div class="channel-schedule__event"><span>{clock}</span><h3>Test {i}</h3></div>'
+            for i,clock in enumerate(clocks))
+        events=parse_schedule(html,day,zone)
+        self.assertEqual(len(events),37)
+        self.assertEqual(events[0].start,datetime(2026,12,15,0,0,tzinfo=zone))
+        self.assertEqual(events[27].start,datetime(2026,12,16,0,30,tzinfo=zone))
+        self.assertEqual(events[-1].start,datetime(2026,12,16,4,45,tzinfo=zone))
+        self.assertEqual(events[26].stop,events[27].start)
+        self.assertIsNone(events[-1].stop)
+    def test_marked_schedule_rejects_bad_rows_and_limits(self):
+        def markup(clocks):
+            return ''.join(f'<div class="channel-schedule__event">{clock}<h3>Test {i}</h3></div>'
+                           for i,clock in enumerate(clocks))
+        for clocks in [('00:00','23:40','00:30','08:01'),
+                       ('23:40','00:30','23:40','00:30'),
+                       ('12:00','11:59'),
+                       ('12:00','not a clock')]:
+            with self.subTest(clocks=clocks), self.assertRaises(ValueError):
+                parse_schedule(markup(clocks),date(2026,12,15),ZoneInfo('Europe/Moscow'))
+        with self.assertRaises(ValueError):
+            parse_schedule('<li>00:00<h3>A</h3></li><li>23:40<h3>B</h3></li><li>04:45<h3>C</h3></li>',
+                           date(2026,12,15),ZoneInfo('Europe/Moscow'))
+    def test_invalid_schedule_is_local_but_unrecognized_stops(self):
+        source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
+        self.addCleanup(source.close)
+        channel=Channel('641','Test','https://tv.yandex.ru/channel/moskva-doverie-641')
+        day=date(2026,12,15)
+        source._get=Mock(return_value='<div class="channel-schedule__event">12:00<h3>A</h3></div><div class="channel-schedule__event">11:00<h3>B</h3></div>')
+        with self.assertRaises(ValueError):
+            source.schedule(channel,day)
+        source._get=Mock(return_value='<html><h1>Unrecognized layout</h1></html>')
+        with self.assertRaises(StopSource):
+            source.schedule(channel,day)
     def test_midnight(self):
         html='<ul><li><span>23:00</span><h3>A</h3></li><li><span>00:30</span><h3>B</h3></li></ul>'
         events=parse_schedule(html,date(2026,12,11),ZoneInfo('Europe/Moscow'))
