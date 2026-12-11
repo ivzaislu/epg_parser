@@ -8,6 +8,12 @@ class Store:
         with self.db() as c:
             c.executescript('''CREATE TABLE IF NOT EXISTS channels(id TEXT PRIMARY KEY, source TEXT, name TEXT);
             CREATE TABLE IF NOT EXISTS programmes(channel TEXT, day TEXT, start TEXT, stop TEXT, title TEXT, description TEXT, category TEXT, PRIMARY KEY(channel,day,start));''')
+            # Idempotent migration of existing 0.0.1–0.0.1.3 volumes.
+            c.execute('BEGIN IMMEDIATE')
+            columns = {row[1] for row in c.execute('PRAGMA table_info(programmes)')}
+            for column in ('subtitle', 'episode', 'rating'):
+                if column not in columns:
+                    c.execute(f"ALTER TABLE programmes ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
     def db(self):
         return sqlite3.connect(self.path,timeout=30)
     def put(self,source,channel,day,events):
@@ -16,7 +22,7 @@ class Store:
         def utc(d):
             if d.tzinfo is None or d.utcoffset() is None: raise ValueError('Naive datetime')
             return d.astimezone(timezone.utc).isoformat()
-        rows=[(cid,day.isoformat(),utc(p.start),utc(p.stop) if p.stop else None,p.title,p.description,p.category) for p in events]
+        rows=[(cid,day.isoformat(),utc(p.start),utc(p.stop) if p.stop else None,p.title,p.description,p.category,p.subtitle,p.episode,p.rating) for p in events]
         if any(not isinstance(r[4], str) or not r[4].strip() for r in rows):
             raise ValueError('Empty programme title')
         if any(r[3] and r[3]<=r[2] for r in rows): raise ValueError('Invalid stop')
@@ -36,12 +42,12 @@ class Store:
                         raise ValueError('Possible partial schedule; preserving previous data')
             c.execute('INSERT OR REPLACE INTO channels VALUES (?,?,?)',(cid,source,channel.name))
             c.execute('DELETE FROM programmes WHERE channel=? AND day=?',(cid,day.isoformat()))
-            c.executemany('INSERT INTO programmes VALUES (?,?,?,?,?,?,?)',rows)
+            c.executemany('INSERT INTO programmes(channel,day,start,stop,title,description,category,subtitle,episode,rating) VALUES (?,?,?,?,?,?,?,?,?,?)',rows)
     def snapshot(self):
         with self.db() as c:
             c.execute('BEGIN')
             ch=c.execute('SELECT id,source,name FROM channels ORDER BY id').fetchall()
-            rows=c.execute('SELECT channel,start,stop,title,description,category,day FROM programmes WHERE start>=? ORDER BY channel,start,day DESC',((datetime.now(timezone.utc)-timedelta(days=2)).isoformat(),)).fetchall()
+            rows=c.execute('SELECT channel,start,stop,title,description,category,day,subtitle,episode,rating FROM programmes WHERE start>=? ORDER BY channel,start,day DESC',((datetime.now(timezone.utc)-timedelta(days=2)).isoformat(),)).fetchall()
         seen=set(); result=[]
         for row in rows:
             key=row[:2]
@@ -49,7 +55,7 @@ class Store:
         # Reconcile neighbouring broadcast days, only infer a missing stop
         # when the next known start is close and comes from the adjacent day.
         normalized=[]
-        for i,(cid,start,stop,title,desc,cat,day) in enumerate(result):
+        for i,(cid,start,stop,title,desc,cat,day,subtitle,episode,rating) in enumerate(result):
             if i+1<len(result) and result[i+1][0]==cid:
                 nxt=result[i+1][1]
                 next_day=result[i+1][6]
@@ -59,7 +65,7 @@ class Store:
                     gap=datetime.fromisoformat(nxt)-datetime.fromisoformat(start)
                     if timedelta(0)<gap<=timedelta(hours=6):
                         stop=nxt
-            normalized.append((cid,start,stop,title,desc,cat))
+            normalized.append((cid,start,stop,title,desc,cat,subtitle,episode,rating))
         return ch,normalized
     def prune(self):
         with self.db() as c:
@@ -71,12 +77,15 @@ class Store:
             if cid in allowed: ET.SubElement(ET.SubElement(root,'channel',id=cid),'display-name').text=name
         def stamp(s): return datetime.fromisoformat(s).strftime('%Y%m%d%H%M%S +0000')
         rows=[r for r in rows if r[0] in allowed]
-        for cid,start,stop,title,desc,cat in rows:
+        for cid,start,stop,title,desc,cat,subtitle,episode,rating in rows:
             attrs={'channel':cid,'start':stamp(start)}
             if stop: attrs['stop']=stamp(stop)
             p=ET.SubElement(root,'programme',attrs)
             ET.SubElement(p,'title',lang='ru').text=title
+            if subtitle: ET.SubElement(p,'sub-title',lang='ru').text=subtitle
             if desc: ET.SubElement(p,'desc',lang='ru').text=desc
             if cat: ET.SubElement(p,'category',lang='ru').text=cat
+            if episode: ET.SubElement(p,'episode-num',system='onscreen').text=episode
+            if rating: ET.SubElement(ET.SubElement(p,'rating'),'value').text=rating
         ET.indent(root)
         return ET.tostring(root,encoding='utf-8',xml_declaration=True)

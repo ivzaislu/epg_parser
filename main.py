@@ -87,7 +87,7 @@ def channels(): return [{'id':r[0],'source':r[1],'name':r[2]} for r in store.sna
 @app.get('/api/programmes')
 def programmes(channel: str):
     if channel.split('.')[0] not in enabled(): return []
-    return [{'start':r[1],'stop':r[2],'title':r[3]} for r in store.snapshot()[1] if r[0]==channel]
+    return [{'start':r[1],'stop':r[2],'title':r[3],'description':r[4],'category':r[5],'subtitle':r[6],'episode':r[7],'rating':r[8]} for r in store.snapshot()[1] if r[0]==channel]
 @app.post('/update')
 def update(): launch(); return RedirectResponse('/',303)
 @app.post('/settings')
@@ -108,7 +108,7 @@ def home(channel: str=''):
     c=settings(); y=c['sources']['yandex']; ch,rows=store.snapshot(); allowed=enabled(); ch=[r for r in ch if r[1] in allowed]; rows=[r for r in rows if r[0] in {v[0] for v in ch}]
     options=''.join(f'<option value="{esc(a)}" {"selected" if a==channel else ""}>{esc(b)} · {esc(n)}</option>' for a,b,n in ch)
     selected=channel or (ch[0][0] if ch else '')
-    events=''.join(f'<tr><td>{esc(r[1])}</td><td>{esc(r[3])}</td></tr>' for r in rows if r[0]==selected)
+    events=''.join(f'<tr><td>{esc(r[1])}</td><td>{esc(r[3])}<div><small>{esc(r[6])} {esc(r[5])} {esc(r[8])}</small></div><div>{esc(r[4])}</div></td></tr>' for r in rows if r[0]==selected)
     messages='\n'.join(state['messages'][-20:]); checked=lambda b:'checked' if b else ''
     return f'''<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Modular EPG</title><style>
     *{{box-sizing:border-box}} body{{margin:0;background:#f4f6fa;color:#17233a;font:16px system-ui,sans-serif}}main{{max-width:1060px;margin:auto;padding:28px}}header{{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}}h1{{margin:0}}h2{{font-size:20px}}section{{background:white;border:1px solid #dfe5ec;border-radius:12px;padding:20px;margin-top:16px}}.stats{{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}}.stats div{{background:#f4f6fa;padding:12px;border-radius:8px}}strong{{display:block;font-size:25px}}label{{display:block;margin:10px 0}}input,select,button{{font:inherit;padding:8px}}button,a.btn{{background:#2257ab;color:white;border:0;border-radius:7px;padding:10px 16px;text-decoration:none;cursor:pointer;display:inline-block}}a{{color:#2257ab}}small{{color:#53627b}}table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:9px;border-bottom:1px solid #e6eaf0}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}}.links{{display:flex;gap:10px;flex-wrap:wrap}}.notice{{background:#fff8e6;padding:12px;border-radius:7px}} </style></head><body><main><header><div><h1>Modular EPG {esc(VERSION)}</h1><small>Панель управления телепрограммой</small></div><form action="/update" method="post"><button>Обновить EPG</button></form></header>

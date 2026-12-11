@@ -15,6 +15,9 @@ class Programme:
     stop: datetime | None = None
     description: str = ''
     category: str = ''
+    subtitle: str = ''
+    episode: str = ''
+    rating: str = ''
 
 class Source(Protocol):
     def channels(self) -> list[Channel]: ...

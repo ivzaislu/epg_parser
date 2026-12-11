@@ -1,5 +1,6 @@
 """Experimental HTML adapter; no private API or anti-bot circumvention."""
 import re
+from dataclasses import replace
 import logging
 from collections import deque
 from xml.etree import ElementTree as ET
@@ -89,6 +90,24 @@ def discover_sitemaps(fetch, root_url, region, limit=MAX_SITEMAPS):
     return list(found.values())
 
 
+def read_metadata(row):
+    """Read only explicitly marked fields within the matched programme row.
+    Generic HTML microdata support; live Yandex markup is not verified.
+    """
+    def value(prop):
+        node = row.find(attrs={'itemprop': prop})
+        if node is None:
+            return ''
+        return ' '.join((node.get('content') or node.get_text(' ', strip=True)).split())
+    return {
+        'description': value('description'),
+        'category': value('genre'),
+        'subtitle': value('alternateName'),
+        'episode': value('episodeNumber'),
+        'rating': value('contentRating'),
+    }
+
+
 def parse_schedule(html, day, zone):
     soup = BeautifulSoup(html, 'html.parser')
     events = []
@@ -119,7 +138,7 @@ def parse_schedule(html, day, zone):
         if events and start == events[-1].start:
             if title == events[-1].title: continue
             raise ValueError('Conflicting programme times')
-        events.append(Programme(start, title))
+        events.append(Programme(start, title, **read_metadata(parent)))
         previous = clock
     if not events:
         raise ValueError('No programme rows found; HTML structure not recognized')
@@ -129,7 +148,7 @@ def parse_schedule(html, day, zone):
         raise ValueError('Non-increasing UTC programme times')
     if starts[-1] - starts[0] > timedelta(hours=26):
         raise ValueError('Schedule exceeds 26-hour broadcast window')
-    return [Programme(p.start, p.title, events[i+1].start if i+1<len(events) else None) for i,p in enumerate(events)]
+    return [replace(p, stop=events[i+1].start if i+1<len(events) else None) for i,p in enumerate(events)]
 
 class Source:
     def __init__(self, config):

@@ -26,5 +26,11 @@ assert b"Modular EPG" in get("/")
 root = ET.fromstring(get("/epg.xml"))
 assert len(root.findall("channel")) == 2
 assert root.findall("programme")
+assert root.find("programme/sub-title") is not None
+assert root.find("programme/desc") is not None
+assert root.find("programme/episode-num") is not None
+assert root.find("programme/rating/value") is not None
+programmes=json.loads(get("/api/programmes?channel=demo.1"))
+assert programmes and programmes[0]["subtitle"] and programmes[0]["category"] and programmes[0]["rating"]
 assert ET.fromstring(gzip.decompress(get("/epg.xml.gz"))).tag == "tv"
 print("Docker smoke test passed")

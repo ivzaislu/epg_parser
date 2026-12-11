@@ -1,4 +1,4 @@
-import unittest, tempfile
+import unittest, tempfile, sqlite3
 from pathlib import Path
 from datetime import date, datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
@@ -128,6 +128,49 @@ class Tests(unittest.TestCase):
             far=start+timedelta(hours=10)
             store.put('demo',ch,far.date(),[Programme(far,'Late')])
             self.assertIsNone(store.snapshot()[1][0][2])
+    def test_metadata_microdata(self):
+        html = ('<ul><li><time>10:00</time><h3>A</h3>'
+                '<meta itemprop="description" content="Описание &amp; детали">'
+                '<span itemprop="genre">Новости</span>'
+                '<meta itemprop="alternateName" content="Выпуск">'
+                '<meta itemprop="episodeNumber" content="7">'
+                '<span itemprop="contentRating">12+</span></li>'
+                '<li>11:00<h3>B</h3></li></ul>')
+        a,b = parse_schedule(html,date.today(),ZoneInfo('UTC'))
+        self.assertEqual((a.description,a.category,a.subtitle,a.episode,a.rating),
+                         ('Описание & детали','Новости','Выпуск','7','12+'))
+        self.assertEqual(a.stop,b.start)
+        self.assertEqual(b.description,'')
+    def test_metadata_roundtrip(self):
+        with tempfile.TemporaryDirectory() as d:
+            store=Store(Path(d)/'db'); ch=Channel('1','Test')
+            start=datetime.now(timezone.utc)
+            event=Programme(start,'A',description='Desc & details',category='News',
+                            subtitle='Part <1>',episode='7',rating='12+')
+            store.put('demo',ch,start.date(),[event])
+            row=store.snapshot()[1][0]
+            self.assertEqual(row[4:],('Desc & details','News','Part <1>','7','12+'))
+            p=ET.fromstring(store.xml({'demo'})).find('programme')
+            self.assertEqual(p.findtext('sub-title'),'Part <1>')
+            self.assertEqual(p.findtext('desc'),'Desc & details')
+            self.assertEqual(p.findtext('category'),'News')
+            self.assertEqual(p.findtext('episode-num'),'7')
+            self.assertEqual(p.find('episode-num').get('system'),'onscreen')
+            self.assertEqual(p.findtext('rating/value'),'12+')
+    def test_metadata_migration(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'db'
+            start=datetime.now(timezone.utc)
+            with sqlite3.connect(path) as c:
+                c.execute('CREATE TABLE channels(id TEXT PRIMARY KEY, source TEXT, name TEXT)')
+                c.execute('CREATE TABLE programmes(channel TEXT, day TEXT, start TEXT, stop TEXT, title TEXT, description TEXT, category TEXT, PRIMARY KEY(channel,day,start))')
+                c.execute('INSERT INTO channels VALUES (?,?,?)',('demo.1','demo','Test'))
+                c.execute('INSERT INTO programmes VALUES (?,?,?,?,?,?,?)',('demo.1',start.date().isoformat(),start.isoformat(),None,'Old','Desc','News'))
+            for _ in range(2):
+                store=Store(path)
+                row=store.snapshot()[1][0]
+                self.assertEqual(row[3:],('Old','Desc','News','','',''))
+                self.assertIsNone(ET.fromstring(store.xml({'demo'})).find('programme/sub-title'))
     def test_demo(self):
         source=Source({'timezone':'Europe/Moscow'}); self.assertEqual(len(source.schedule(source.channels()[0],date.today())),12)
 if __name__=='__main__': unittest.main()
