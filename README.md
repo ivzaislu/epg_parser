@@ -1,4 +1,4 @@
-# Modular EPG 0.0.1.9
+# Modular EPG 0.0.1.10
 
 Прототип EPG-сервера: Docker Compose, FastAPI, SQLite, модульные источники, XMLTV и gzip.
 
@@ -16,7 +16,7 @@
 
 После первой успешной публикации:
 
-    docker pull ghcr.io/ivzaislu/epg_parser:0.0.1.9
+    docker pull ghcr.io/ivzaislu/epg_parser:0.0.1.10
     docker compose -f compose.ghcr.yaml up -d
 
 Для обновления на выбранный опубликованный тег установите EPG_VERSION в окружении или .env, затем:
