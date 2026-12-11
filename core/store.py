@@ -1,4 +1,5 @@
 import sqlite3
+from core.images import image_url
 from datetime import timezone, datetime, timedelta
 from xml.etree import ElementTree as ET
 
@@ -11,9 +12,12 @@ class Store:
             # Idempotent migration of existing 0.0.1–0.0.1.3 volumes.
             c.execute('BEGIN IMMEDIATE')
             columns = {row[1] for row in c.execute('PRAGMA table_info(programmes)')}
-            for column in ('subtitle', 'episode', 'rating'):
+            for column in ('subtitle', 'episode', 'rating', 'image'):
                 if column not in columns:
                     c.execute(f"ALTER TABLE programmes ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+            channel_columns = {row[1] for row in c.execute('PRAGMA table_info(channels)')}
+            if 'logo' not in channel_columns:
+                c.execute("ALTER TABLE channels ADD COLUMN logo TEXT NOT NULL DEFAULT ''")
     def db(self):
         return sqlite3.connect(self.path,timeout=30)
     def put(self,source,channel,day,events):
@@ -22,7 +26,7 @@ class Store:
         def utc(d):
             if d.tzinfo is None or d.utcoffset() is None: raise ValueError('Naive datetime')
             return d.astimezone(timezone.utc).isoformat()
-        rows=[(cid,day.isoformat(),utc(p.start),utc(p.stop) if p.stop else None,p.title,p.description,p.category,p.subtitle,p.episode,p.rating) for p in events]
+        rows=[(cid,day.isoformat(),utc(p.start),utc(p.stop) if p.stop else None,p.title,p.description,p.category,p.subtitle,p.episode,p.rating,image_url(p.image)) for p in events]
         if any(not isinstance(r[4], str) or not r[4].strip() for r in rows):
             raise ValueError('Empty programme title')
         if any(r[3] and r[3]<=r[2] for r in rows): raise ValueError('Invalid stop')
@@ -40,14 +44,16 @@ class Store:
                         or datetime.fromisoformat(rows[0][2]) > datetime.fromisoformat(first)+tolerance
                         or datetime.fromisoformat(rows[-1][2]) < datetime.fromisoformat(last)-tolerance):
                         raise ValueError('Possible partial schedule; preserving previous data')
-            c.execute('INSERT OR REPLACE INTO channels VALUES (?,?,?)',(cid,source,channel.name))
+            c.execute('''INSERT INTO channels(id,source,name,logo) VALUES (?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET source=excluded.source,name=excluded.name,
+                logo=COALESCE(NULLIF(excluded.logo,''),channels.logo)''',(cid,source,channel.name,image_url(channel.logo)))
             c.execute('DELETE FROM programmes WHERE channel=? AND day=?',(cid,day.isoformat()))
-            c.executemany('INSERT INTO programmes(channel,day,start,stop,title,description,category,subtitle,episode,rating) VALUES (?,?,?,?,?,?,?,?,?,?)',rows)
+            c.executemany('INSERT INTO programmes(channel,day,start,stop,title,description,category,subtitle,episode,rating,image) VALUES (?,?,?,?,?,?,?,?,?,?,?)',rows)
     def snapshot(self):
         with self.db() as c:
             c.execute('BEGIN')
-            ch=c.execute('SELECT id,source,name FROM channels ORDER BY id').fetchall()
-            rows=c.execute('SELECT channel,start,stop,title,description,category,day,subtitle,episode,rating FROM programmes WHERE start>=? ORDER BY channel,start,day DESC',((datetime.now(timezone.utc)-timedelta(days=2)).isoformat(),)).fetchall()
+            ch=c.execute('SELECT id,source,name,logo FROM channels ORDER BY id').fetchall()
+            rows=c.execute('SELECT channel,start,stop,title,description,category,day,subtitle,episode,rating,image FROM programmes WHERE start>=? ORDER BY channel,start,day DESC',((datetime.now(timezone.utc)-timedelta(days=2)).isoformat(),)).fetchall()
         seen=set(); result=[]
         for row in rows:
             key=row[:2]
@@ -55,7 +61,7 @@ class Store:
         # Reconcile neighbouring broadcast days, only infer a missing stop
         # when the next known start is close and comes from the adjacent day.
         normalized=[]
-        for i,(cid,start,stop,title,desc,cat,day,subtitle,episode,rating) in enumerate(result):
+        for i,(cid,start,stop,title,desc,cat,day,subtitle,episode,rating,image) in enumerate(result):
             if i+1<len(result) and result[i+1][0]==cid:
                 nxt=result[i+1][1]
                 next_day=result[i+1][6]
@@ -65,7 +71,7 @@ class Store:
                     gap=datetime.fromisoformat(nxt)-datetime.fromisoformat(start)
                     if timedelta(0)<gap<=timedelta(hours=6):
                         stop=nxt
-            normalized.append((cid,start,stop,title,desc,cat,subtitle,episode,rating))
+            normalized.append((cid,start,stop,title,desc,cat,subtitle,episode,rating,image_url(image)))
         return ch,normalized
     def prune(self):
         with self.db() as c:
@@ -73,11 +79,14 @@ class Store:
     def xml(self,enabled):
         channels,rows=self.snapshot(); allowed={c[0] for c in channels if c[1] in enabled}
         root=ET.Element('tv',{'generator-info-name':'Modular EPG'})
-        for cid,source,name in channels:
-            if cid in allowed: ET.SubElement(ET.SubElement(root,'channel',id=cid),'display-name').text=name
+        for cid,source,name,logo in channels:
+            if cid in allowed:
+                node=ET.SubElement(root,'channel',id=cid)
+                ET.SubElement(node,'display-name').text=name
+                if image_url(logo): ET.SubElement(node,'icon',src=image_url(logo))
         def stamp(s): return datetime.fromisoformat(s).strftime('%Y%m%d%H%M%S +0000')
         rows=[r for r in rows if r[0] in allowed]
-        for cid,start,stop,title,desc,cat,subtitle,episode,rating in rows:
+        for cid,start,stop,title,desc,cat,subtitle,episode,rating,image in rows:
             attrs={'channel':cid,'start':stamp(start)}
             if stop: attrs['stop']=stamp(stop)
             p=ET.SubElement(root,'programme',attrs)
@@ -85,6 +94,7 @@ class Store:
             if subtitle: ET.SubElement(p,'sub-title',lang='ru').text=subtitle
             if desc: ET.SubElement(p,'desc',lang='ru').text=desc
             if cat: ET.SubElement(p,'category',lang='ru').text=cat
+            if image: ET.SubElement(p,'icon',src=image)
             if episode: ET.SubElement(p,'episode-num',system='onscreen').text=episode
             if rating: ET.SubElement(ET.SubElement(p,'rating'),'value').text=rating
         ET.indent(root)

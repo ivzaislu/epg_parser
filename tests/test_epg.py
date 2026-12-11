@@ -9,6 +9,7 @@ from tests.live_yandex import probe
 from unittest.mock import Mock
 from sources.demo import Source
 from core.store import Store
+from core.images import image_url
 from core.models import Channel, Programme
 
 class Tests(unittest.TestCase):
@@ -149,7 +150,7 @@ class Tests(unittest.TestCase):
                             subtitle='Part <1>',episode='7',rating='12+')
             store.put('demo',ch,start.date(),[event])
             row=store.snapshot()[1][0]
-            self.assertEqual(row[4:],('Desc & details','News','Part <1>','7','12+'))
+            self.assertEqual(row[4:],('Desc & details','News','Part <1>','7','12+',''))
             p=ET.fromstring(store.xml({'demo'})).find('programme')
             self.assertEqual(p.findtext('sub-title'),'Part <1>')
             self.assertEqual(p.findtext('desc'),'Desc & details')
@@ -169,8 +170,34 @@ class Tests(unittest.TestCase):
             for _ in range(2):
                 store=Store(path)
                 row=store.snapshot()[1][0]
-                self.assertEqual(row[3:],('Old','Desc','News','','',''))
+                self.assertEqual(row[3:],('Old','Desc','News','','','',''))
                 self.assertIsNone(ET.fromstring(store.xml({'demo'})).find('programme/sub-title'))
+    def test_image_url_validation(self):
+        for invalid in ['javascript:alert(1)', 'data:image/svg+xml,x', 'http://example.org/a', 'https://u:p@example.org/a', 'https://example.org:444/a', 'https://localhost/a', 'https://example.org/a b']:
+            self.assertEqual(image_url(invalid),'')
+        self.assertEqual(image_url('//cdn.example.org/logo.png','https://tv.yandex.ru'),'https://cdn.example.org/logo.png')
+        self.assertEqual(image_url('/poster.jpg','https://tv.yandex.ru'),'https://tv.yandex.ru/poster.jpg')
+    def test_image_microdata(self):
+        html='<a href="/213/channel/a-12" aria-label="A"><img itemprop="logo" src="//cdn.example.org/logo.png"></a>'
+        self.assertEqual(discover(html,region='213')[0].logo,'https://cdn.example.org/logo.png')
+        events=parse_schedule('<li>12:00<h3>A</h3><meta itemprop="image" content="/poster.jpg"></li>',date.today(),ZoneInfo('UTC'))
+        self.assertEqual(events[0].image,'https://tv.yandex.ru/poster.jpg')
+    def test_image_roundtrip_and_missing_logo(self):
+        with tempfile.TemporaryDirectory() as d:
+            store=Store(Path(d)/'db'); start=datetime.now(timezone.utc)
+            logo='https://cdn.example.org/logo.png'
+            poster='https://cdn.example.org/poster.jpg?a=1&b=2'
+            event=Programme(start,'A',image=poster)
+            store.put('demo',Channel('1','Test',logo=logo),start.date(),[event])
+            store.put('demo',Channel('1','Test'),start.date(),[event])
+            root=ET.fromstring(store.xml({'demo'}))
+            self.assertEqual(root.find('channel/icon').get('src'),logo)
+            self.assertEqual(root.find('programme/icon').get('src'),poster)
+            self.assertEqual(store.snapshot()[0][0][3],logo)
+            self.assertEqual(store.snapshot()[1][0][9],poster)
+            store.put('demo',Channel('1','Test',logo='javascript:bad'),start.date(),[Programme(start,'B',image='javascript:bad')])
+            self.assertIsNone(ET.fromstring(store.xml({'demo'})).find('programme/icon'))
+            self.assertEqual(store.snapshot()[0][0][3],logo)
     def test_demo(self):
         source=Source({'timezone':'Europe/Moscow'}); self.assertEqual(len(source.schedule(source.channels()[0],date.today())),12)
 if __name__=='__main__': unittest.main()

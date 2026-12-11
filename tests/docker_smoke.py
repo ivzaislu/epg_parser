@@ -32,5 +32,9 @@ assert root.find("programme/episode-num") is not None
 assert root.find("programme/rating/value") is not None
 programmes=json.loads(get("/api/programmes?channel=demo.1"))
 assert programmes and programmes[0]["subtitle"] and programmes[0]["category"] and programmes[0]["rating"]
+assert "image" in programmes[0]
+channels=json.loads(get("/api/channels"))
+assert channels and "logo" in channels[0]
+assert b'name="images"' in get("/")
 assert ET.fromstring(gzip.decompress(get("/epg.xml.gz"))).tag == "tv"
 print("Docker smoke test passed")

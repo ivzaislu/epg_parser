@@ -7,6 +7,7 @@ class Channel:
     id: str
     name: str
     url: str = ''
+    logo: str = ''
 
 @dataclass(frozen=True)
 class Programme:
@@ -18,6 +19,7 @@ class Programme:
     subtitle: str = ''
     episode: str = ''
     rating: str = ''
+    image: str = ''
 
 class Source(Protocol):
     def channels(self) -> list[Channel]: ...

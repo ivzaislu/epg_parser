@@ -12,6 +12,7 @@ from urllib.robotparser import RobotFileParser
 from zoneinfo import ZoneInfo
 import httpx
 from bs4 import BeautifulSoup
+from core.images import image_url
 from core.models import Channel, Programme, StopSource
 
 HOST = 'https://tv.yandex.ru'
@@ -27,6 +28,17 @@ class CatalogueNotRecognized(ValueError):
     """The response was accessible but the channel list was not recognized."""
 
 
+def marked_image(row, prop, base=HOST):
+    node = row.find(attrs={'itemprop': prop})
+    if node is None:
+        return ''
+    for attr in ('content', 'src', 'href'):
+        value = image_url(node.get(attr), base)
+        if value:
+            return value
+    return ''
+
+
 def discover(html, base=HOST, region=None):
     out = {}
     for a in BeautifulSoup(html, 'html.parser').find_all('a', href=True):
@@ -39,7 +51,9 @@ def discover(html, base=HOST, region=None):
         label = a.get('aria-label') or a.get('title') or a.get_text(' ', strip=True)
         if not label or len(label) > 100 or CLOCK.search(label):
             label = m[1].replace('-', ' ')
-        out.setdefault(m[2], Channel(m[2], label, HOST+url.path))
+        channel = Channel(m[2], label, HOST+url.path, marked_image(a, 'logo', base))
+        if m[2] not in out or (channel.logo and not out[m[2]].logo):
+            out[m[2]] = channel
     return list(out.values())
 
 def parse_sitemap(xml, region):
@@ -105,6 +119,7 @@ def read_metadata(row):
         'subtitle': value('alternateName'),
         'episode': value('episodeNumber'),
         'rating': value('contentRating'),
+        'image': marked_image(row, 'image'),
     }
 
 
