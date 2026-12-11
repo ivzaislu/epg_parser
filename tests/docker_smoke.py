@@ -92,3 +92,7 @@ with urlopen(Request(BASE+'/api/picons/demo.1',method='DELETE',headers={'X-EPG-U
     assert json.load(r)['removed']
 assert json.loads(get('/api/picons'))['local']==0
 print("Docker smoke test passed")
+
+assert b'id="picon-authorized"' not in get('/')
+assert b'name="picons_authorized"' in get('/')
+assert json.loads(get('/api/picons'))['download_ready'] is False

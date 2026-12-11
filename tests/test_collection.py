@@ -109,7 +109,7 @@ from PIL import Image
 from unittest.mock import Mock
 from core.models import Channel, Programme, StopSource
 from datetime import datetime, timezone
-cfg={'enabled':True,'authorized':True,'auto_picons':True,'timezone':'UTC','region':'213','days_forward':2,'interval_hours':6}
+cfg={'enabled':True,'authorized':True,'picons_authorized':True,'auto_picons':True,'timezone':'UTC','region':'213','days_forward':2,'interval_hours':6}
 calls=[]; downloads=[]
 buf=io.BytesIO(); Image.new('RGBA',(40,20),(0,0,255,255)).save(buf,format='PNG'); png=buf.getvalue()
 class TestSource:
@@ -156,6 +156,41 @@ downloads.clear()
 main.lock.acquire(); main.collect(['yandex'])
 assert downloads==[]
 assert main.state['sources']['yandex']['success']==18
+"""
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp),capture_output=True,text=True,timeout=30)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_manual_picon_permission_from_source_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = """
+import main
+from fastapi.testclient import TestClient
+from unittest.mock import patch
+cfg={'enabled':True,'authorized':True,'picons_authorized':False,'auto_picons':False,'timezone':'UTC','region':'213'}
+main.settings=lambda: {'sources':{'yandex':cfg}}
+client=TestClient(main.app)
+r=client.post('/api/picons/update',json={'authorized':True})
+assert r.status_code==409,r.text
+# Isolate only worker launch, without replacing threading.Thread globally
+# (the test client itself needs real threads).
+import types
+real_threading=main.threading
+from unittest.mock import Mock
+worker=Mock()
+main.threading=types.SimpleNamespace(Thread=Mock(return_value=worker))
+try:
+    cfg['picons_authorized']=True
+    r=client.post('/api/picons/update',json={'limit':5})
+    assert r.status_code==200,r.text
+    worker.start.assert_called_once()
+    main.lock.release()
+    main.picon_state['running']=False
+    cfg['picons_authorized']=False
+    r=client.post('/api/picons/update',json={'names_only':True})
+    assert r.status_code==200,r.text
+    main.lock.release()
+finally:
+    main.threading=real_threading
 """
             result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)

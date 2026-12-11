@@ -140,7 +140,7 @@ def collect(names):
                 disk_guard(c)
                 state['current']={'source':name,'channel':None,'date':None}
                 source=REGISTRY[name][0].Source(cfg)
-                if name=='yandex' and cfg.get('authorized') is True and cfg.get('auto_picons') is True:
+                if name=='yandex' and cfg.get('authorized') is True and cfg.get('picons_authorized') is True and cfg.get('auto_picons') is True:
                     stat.update(picons_saved=0,picons_existing=0,picons_missing=0,picons_errors=0,picons_deferred=0,picons_blocked=False)
                     inline=InlinePicons(source,cfg,c,stat)
                 rotating=callable(getattr(source,'collection_candidates',None))
@@ -323,7 +323,11 @@ def picon_list():
         row.update(kind=kind,processing=processing,standard=bool(kind and processing.get('profile')==current_profile),**attempts.get(row['id'],{}))
     return {'channels':rows,'total':len(rows),'local':sum(bool(r['picon']) for r in rows),
             'verified_names':sum(r['name_verified'] for r in rows),'profile':current_profile,
-            'standard':sum(r['standard'] for r in rows),'job':picon_state.copy()}
+            'standard':sum(r['standard'] for r in rows),
+            'source_ready':bool(cfg.get('enabled') and cfg.get('authorized') is True),
+            'download_ready':bool(cfg.get('enabled') and cfg.get('authorized') is True and cfg.get('picons_authorized') is True),
+            'auto_picons':cfg.get('auto_picons') is True and cfg.get('picons_authorized') is True,
+            'job':picon_state.copy()}
 
 @app.put('/api/picons/{cid}')
 async def upload_picon(cid: str,request: Request):
@@ -537,13 +541,14 @@ async def update_picons(request: Request):
         if len(raw)>1024: raise ValueError()
         data=json.loads(raw)
         names_only=data.get('names_only') is True
-        if not names_only and data.get('authorized') is not True: raise ValueError('Подтвердите права на загрузку и хранение изображений')
         interval=data.get('interval',168); limit=data.get('limit',20)
         if type(interval) is not int or not 1<=interval<=720 or type(limit) is not int or not 1<=limit<=50: raise ValueError('Invalid interval or limit')
     except (ValueError,TypeError,AttributeError) as exc: raise HTTPException(400,str(exc))
     cfg=settings()['sources'].get('yandex',{})
     if not cfg.get('enabled') or cfg.get('authorized') is not True:
-        raise HTTPException(409,'Yandex source not authorized/enabled')
+        raise HTTPException(409,'Включите источник Яндекс и подтвердите разрешение в настройках источника')
+    if not names_only and cfg.get('picons_authorized') is not True:
+        raise HTTPException(409,'Подтвердите права на пиконы в настройках источника Яндекс и сохраните настройки')
     if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора EPG')
     cancel.clear()
     picon_state.update(running=True,selected=0,done=0,saved=0,missing=0,errors=0,recognized=0,names_updated=0,names_only=names_only,processing=False,message='Обнаружение каталога')

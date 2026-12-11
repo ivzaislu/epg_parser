@@ -27,7 +27,12 @@ def merged_config(raw, registry):
                'days_forward': result['days_forward'],
                'interval_hours': result['interval_hours']}
         cfg.update(meta.get('defaults', {}))
-        cfg.update(saved.get(name, {}))
+        previous=saved.get(name,{})
+        cfg.update(previous)
+        # In 0.0.1.23 auto_picons explicitly included image-rights confirmation.
+        # Do not infer consent from general EPG authorization or a local file.
+        if name=='yandex' and 'picons_authorized' not in previous and previous.get('auto_picons') is True:
+            cfg['picons_authorized']=True
         cfg['module'] = f'sources.{name}'
         if meta.get('requires_authorization') and cfg.get('authorized') is not True:
             cfg['enabled'] = False
