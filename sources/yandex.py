@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from bs4 import BeautifulSoup
 from core.images import image_url
-from core.models import Channel, Programme, StopSource
+from core.models import Channel, Programme, StopSource, ChannelUnavailable, ScheduleUnavailable
 
 HOST = 'https://tv.yandex.ru'
 AGENT = 'ModularEPG/' + (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()
@@ -205,7 +205,7 @@ def parse_schedule(html, day, zone):
 
 SOURCE_META = {
     'title': 'Яндекс — экспериментальный модуль',
-    'notice': 'Глобальный sitemap и расписание одного канала в Москве подтверждены серверным тестом; доступность остальных каналов не проверена. По умолчанию тестируется один канал. Используйте только при наличии необходимых прав: https://yandex.ru/legal/tv_termsofuse/ru/',
+    'notice': 'Глобальный sitemap и расписания шести каналов в Москве подтверждены серверным тестом; доступность полного каталога не проверена. По умолчанию тестируется один канал. Используйте только при наличии необходимых прав: https://yandex.ru/legal/tv_termsofuse/ru/',
     'defaults': {'enabled': False, 'timezone': 'Europe/Moscow', 'region': '213', 'delay': 2, 'authorized': False, 'all_channels': False, 'test_channel_limit': 1},
     'fields': {'region': {'label': 'Регион', 'type': 'region'}, 'delay': {'label': 'Пауза между запросами, сек.', 'type': 'int', 'min': 2, 'max': 120}, 'authorized': {'label': 'Подтверждаю наличие необходимых разрешений', 'type': 'bool'}, 'test_channel_limit': {'label': 'Количество тестовых каналов (1–50)', 'type': 'int', 'min': 1, 'max': 50}, 'all_channels': {'label': 'Собирать весь обнаруженный каталог (вместо тестового лимита)', 'type': 'bool'}},
     'requires_authorization': True,
@@ -233,6 +233,17 @@ class Source:
         self.last = time.monotonic()
         try: r = self.client.get(url)
         except httpx.HTTPError as exc: raise StopSource(f'Network error: {exc}') from exc
+        # Only the observed channel-to-regional-home 302 is a local skip.
+        # Never request the redirect target, even when it is on our host.
+        requested = urlsplit(url)
+        if (r.status_code == 302 and requested.scheme == 'https'
+                and requested.netloc == 'tv.yandex.ru' and not requested.fragment
+                and CHANNEL.fullmatch(requested.path)
+                and requested.path.split('/')[1] == self.region
+                and re.fullmatch(r'date=\d{4}-\d{2}-\d{2}', requested.query)):
+            target = f'/{self.region}?{requested.query}'
+            if r.headers.get('location') in (target, HOST + target):
+                raise ChannelUnavailable('HTTP 302 to regional home; channel unavailable for this run (redirect not followed)')
         if r.status_code in (401,403,429) or 300 <= r.status_code < 400 or r.status_code >= 500:
             raise StopSource(f'HTTP {r.status_code}: stopping source (no bypass)')
         return r
@@ -287,7 +298,12 @@ class Source:
             path = url.path
         else:
             raise ValueError('Channel URL does not match configured region or ID')
-        html = self._get(f'{HOST}{path}?date={day.isoformat()}')
+        try:
+            html = self._get(f'{HOST}{path}?date={day.isoformat()}')
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                raise ScheduleUnavailable('HTTP 404: schedule unavailable') from exc
+            raise
         try:
             events = parse_schedule(html, day, self.zone)
         except ScheduleNotRecognized as exc:

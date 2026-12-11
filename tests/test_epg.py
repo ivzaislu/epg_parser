@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from xml.etree import ElementTree as ET
 from sources.yandex import discover, parse_schedule, CatalogueNotRecognized, parse_sitemap, discover_sitemaps, SITEMAP, Source as Yandex
-from core.models import StopSource
+from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable
 from tests.live_yandex import probe
 from unittest.mock import Mock
 import httpx
@@ -145,6 +145,44 @@ class Tests(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 source.schedule(Channel('641','Test',url),date(2026,12,11))
         source._get.assert_not_called()
+    def test_only_exact_regional_home_redirect_skips_channel(self):
+        source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
+        self.addCleanup(source.close)
+        url='https://tv.yandex.ru/213/channel/12-kanal-24?date=2026-12-10'
+        source.delay=0
+        source.client.get=Mock()
+        cases=[
+            (302,'/213?date=2026-12-10',ChannelUnavailable),
+            (302,'https://tv.yandex.ru/213?date=2026-12-10',ChannelUnavailable),
+            (302,'/213?date=2026-12-11',StopSource),
+            (302,'/213?date=2026-12-10&captcha=1',StopSource),
+            (302,'/2?date=2026-12-10',StopSource),
+            (302,'/?date=2026-12-10',StopSource),
+            (302,'https://evil.example/213?date=2026-12-10',StopSource),
+            (302,'/captcha',StopSource),
+            (301,'/213?date=2026-12-10',StopSource),
+            (403,'/213?date=2026-12-10',StopSource),
+            (429,'/213?date=2026-12-10',StopSource),
+            (503,'/213?date=2026-12-10',StopSource),
+        ]
+        for status,location,expected in cases:
+            with self.subTest(status=status,location=location):
+                source.client.get.reset_mock()
+                source.client.get.return_value=httpx.Response(status,headers={'location':location},request=httpx.Request('GET',url))
+                with self.assertRaises(expected):
+                    source._request(url)
+                source.client.get.assert_called_once_with(url)
+        with self.assertRaises(StopSource):
+            source._request('https://tv.yandex.ru/213')
+    def test_schedule_404_is_local(self):
+        source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
+        self.addCleanup(source.close)
+        url='https://tv.yandex.ru/213/channel/12-kanal-24?date=2026-12-10'
+        response=httpx.Response(404,request=httpx.Request('GET',url))
+        source._get=Mock(side_effect=httpx.HTTPStatusError('404',request=response.request,response=response))
+        with self.assertRaises(ScheduleUnavailable):
+            source.schedule(Channel('24','Test','https://tv.yandex.ru/channel/12-kanal-24'),date(2026,12,10))
+        source._get.assert_called_once_with(url)
     def test_schedule_does_not_follow_redirect(self):
         source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
         self.addCleanup(source.close)

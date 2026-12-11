@@ -28,3 +28,11 @@ class Source(Protocol):
 
 class StopSource(RuntimeError):
     """Stop requests to this source for the current run."""
+
+
+class ChannelUnavailable(ValueError):
+    """Skip remaining dates of this channel for this run, not the source."""
+
+
+class ScheduleUnavailable(ValueError):
+    """Skip only this channel/date; preserve cached data."""
