@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from bs4 import BeautifulSoup
 from core.models import Channel,Programme,StopSource,ScheduleUnavailable,ScheduleNotPublished
+from core.http_body import read_body
 
 HOST='https://dzen.ru'
 IMAGE_HOST='avatars.dzeninfra.ru'
@@ -134,7 +135,7 @@ class Source:
         self.test_channel_limit=cfg.get('test_channel_limit',5)
         if type(self.test_channel_limit) is not int or not 1<=self.test_channel_limit<=24: raise ValueError('Invalid channel limit')
         self.client=client or httpx.Client(timeout=30,follow_redirects=False,trust_env=False,
-                        headers={'User-Agent':AGENT,'Accept-Encoding':'identity'})
+                        headers={'User-Agent':AGENT,'Accept-Encoding':'gzip, deflate'})
         self.robots=None
         self.candidate_count=0
         self.last_channel_name='';self.last_channel_logo=''
@@ -146,12 +147,11 @@ class Source:
             with self.client.stream('GET',url) as r:
                 if r.status_code==404 and not robots: raise ScheduleUnavailable('HTTP 404: unavailable page')
                 if r.status_code!=200: raise StopSource(f'Dzen HTTP {r.status_code}: stopping source (no bypass)')
-                if r.headers.get('content-encoding','identity').lower() not in ('','identity'): raise StopSource('Unexpected compressed response')
                 if not robots and 'text/html' not in r.headers.get('content-type','').lower(): raise StopSource('Expected HTML')
-                data=bytearray()
-                for chunk in r.iter_bytes(chunk_size=65536):
-                    data.extend(chunk)
-                    if len(data)>MAX_BYTES: raise StopSource('Dzen response too large')
+                encoding=r.headers.get('content-encoding','identity')
+                log.info('Dzen response: Content-Encoding=%s',encoding[:80])
+                try: data=read_body(r,256*1024 if robots else MAX_BYTES)
+                except ValueError as exc: raise StopSource(f'Dzen response: {exc}') from exc
                 try: return data.decode('utf-8-sig')
                 except UnicodeError as exc: raise StopSource('Invalid UTF-8') from exc
         except httpx.HTTPError as exc: raise StopSource('Dzen network error') from exc

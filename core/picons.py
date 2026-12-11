@@ -16,6 +16,7 @@ import httpx
 from PIL import Image, UnidentifiedImageError
 from core.images import image_url
 from core.models import StopSource
+from core.http_body import read_body
 
 MAX_BYTES=2*1024*1024
 MAX_PIXELS=4_000_000
@@ -277,13 +278,7 @@ class CDN:
                 if r.status_code in (401,403,429) or 300<=r.status_code<400 or r.status_code>=500:
                     raise StopSource(f'CDN HTTP {r.status_code}: stopping (no bypass)')
                 if r.status_code!=200: raise CDNStatus(r.status_code)
-                if r.headers.get('content-encoding','identity').lower()!='identity':
-                    raise ValueError('Unexpected compressed response')
-                out=bytearray()
-                for chunk in r.iter_bytes(chunk_size=65536):
-                    out.extend(chunk)
-                    if len(out)>limit: raise ValueError('CDN response too large')
-                return bytes(out)
+                return read_body(r,limit)
         except httpx.HTTPError as exc:
             raise StopSource(f'CDN network error: {exc}') from exc
     def fetch(self,url):
