@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime, timezone, timedelta
-from core.registry import discover_modules, merged_config, apply_form, due_sources
+from core.registry import discover_modules, merged_config, apply_form, due_sources, migrate_common
 
 class RegistryTests(unittest.TestCase):
     def setUp(self):
@@ -20,6 +20,29 @@ class RegistryTests(unittest.TestCase):
         self.assertFalse(self.config['sources']['yandex']['enabled'])
         self.assertFalse(self.config['sources']['yandex']['auto_picons'])
         self.assertFalse(self.config['sources']['yandex']['picons_authorized'])
+    def test_common_migration_and_inheritance(self):
+        raw={'days_forward':7,'interval_hours':6,'sources':{
+            'yandex':{'days_forward':3,'interval_hours':6,'region':'47'},
+            'tricolor':{'days_forward':3,'interval_hours':24}}}
+        self.assertTrue(migrate_common(raw))
+        self.assertFalse(migrate_common(raw))
+        cfg=merged_config(raw,self.registry)
+        self.assertEqual(cfg['archive_days'],7)
+        self.assertEqual(cfg['interval_hours'],48)
+        self.assertTrue(cfg['sources']['yandex']['inherit_interval'])
+        self.assertFalse(cfg['sources']['yandex']['inherit_days_forward'])
+        self.assertEqual(cfg['sources']['yandex']['interval_hours'],48)
+        self.assertEqual(cfg['sources']['yandex']['region'],'47')
+        self.assertFalse(cfg['sources']['tricolor']['inherit_interval'])
+        self.assertEqual(cfg['sources']['tricolor']['interval_hours'],24)
+        raw.update(days_forward=9,interval_hours=72)
+        cfg=merged_config(raw,self.registry)
+        self.assertEqual(cfg['sources']['yandex']['days_forward'],3)
+        self.assertEqual(cfg['sources']['yandex']['interval_hours'],72)
+        self.assertEqual(cfg['sources']['tricolor']['days_forward'],3)
+        self.assertEqual(cfg['sources']['demo']['interval_hours'],72)
+        self.assertEqual(cfg['sources']['demo']['days_forward'],9)
+
     def test_form_validation(self):
         cfg=self.config['sources']['yandex']
         meta=self.registry['yandex'][1]

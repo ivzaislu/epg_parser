@@ -1,6 +1,6 @@
 {
   "days_forward": 7,
-  "interval_hours": 6,
+  "interval_hours": 48,
   "sources": {
     "yandex": {
       "enabled": false,
@@ -16,5 +16,7 @@
       "timezone": "Europe/Moscow",
       "delay": 3
     }
-  }
+  },
+  "archive_days": 7,
+  "common_settings_version": 1
 }

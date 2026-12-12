@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, Response, RedirectResponse, JSONResp
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from webui import render_home
-from core.store import Store
+from core.store import Store, archive_cutoff
 from core.export_selection import current_selection, validate_selection, included
 from core.quality import Quality
 from core.progress import Progress, collection_scope
@@ -22,7 +22,7 @@ from core.picon_processing import profile as validate_picon_profile
 from core.test_cleanup import remove_demo_data
 from dataclasses import replace
 from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
-from core.registry import discover_modules, merged_config, fields_for, apply_form, due_sources
+from core.registry import discover_modules, merged_config, fields_for, apply_form, due_sources, migrate_common
 
 logging.basicConfig(level=logging.INFO)
 log=logging.getLogger('epg')
@@ -41,7 +41,7 @@ if not TEST_MODE:
     remove_demo_data(store,picons)
 # Retire obsolete settings without deleting previously collected data.
 raw_config=json.loads(CONFIG.read_text())
-changed=False
+changed=migrate_common(raw_config)
 for section in ('sources','export_selection'):
     entries=raw_config.get(section,{})
     for retired in (('dzen',) if TEST_MODE else ('demo','dzen')):
@@ -343,7 +343,7 @@ def collect(names,target=None):
                 log.info('%s: использовано свежих расписаний из SQLite %d',name,stat['reused'])
                 log.info('%s: нет опубликованного расписания %d, недоступных отдельных дней %d',name,stat['missing_schedule_days'],stat['unavailable_schedule_days'])
                 log.info('%s: сохранено %d/%d, пропущено %d, ошибок %d; каналы с данными %d, полные %d, пропущенные %d',name,stat['success'],stat['expected'],stat['skipped'],stat['errors'],stat['channels_with_data'],stat['completed_channels'],stat['skipped_channels'])
-        if not halted(): store.prune()
+        if not halted(): store.prune(settings().get('archive_days',7))
     except (sqlite3.DatabaseError,OSError,StorageFailure) as exc:
         paused.set(); state['errors']+=1; message(f'Сбор приостановлен: {exc}')
     except Exception as exc:
@@ -394,7 +394,7 @@ def export_xml(request):
     cfg,active,selection=export_context()
     base=cfg.get('export_base_url','') or str(request.base_url).rstrip('/')
     return store.xml(set(REGISTRY),lambda cid: export_picon(base,cid),remote_channel_icons=False,
-                     channel_filter=lambda cid,source: included(cid,source,active,selection))
+                     channel_filter=lambda cid,source: included(cid,source,active,selection),archive_days=cfg.get('archive_days',7))
 
 @app.get('/epg.xml')
 def xml(request: Request):
@@ -844,7 +844,7 @@ async def update_picons(request: Request):
 @app.get('/api/programmes')
 def programmes(channel: str):
     if channel.split('.')[0] not in enabled(): return []
-    return [{'start':r[1],'stop':r[2],'title':r[3],'description':r[4],'category':r[5],'subtitle':r[6],'episode':r[7],'rating':r[8],'image':r[9]} for r in store.snapshot()[1] if r[0]==channel]
+    return [{'start':r[1],'stop':r[2],'title':r[3],'description':r[4],'category':r[5],'subtitle':r[6],'episode':r[7],'rating':r[8],'image':r[9]} for r in store.snapshot(settings().get('archive_days',7))[1] if r[0]==channel]
 @app.post('/update')
 def update():
     if not launch(manual=True): raise HTTPException(409,'Collection already running')
@@ -963,7 +963,7 @@ def source_panel(name,meta,cfg):
     <p>Последний полный успешный сбор: {esc(q['last_success'] or '—')}</p>
     <details><summary>История обновлений</summary><table><tr><th>Завершение</th><th>Сохранено / план</th><th>Из кэша</th><th>Пропущено</th><th>Ошибки</th></tr>{history_rows}</table></details>
     </details>
-    <form action="/settings/{esc(name)}" class="source-settings" method="post">{''.join(inputs)}<button>Сохранить настройки</button></form>
+    <details class="source-config"><summary>Настройки модуля</summary><p class="muted">Общие параметры меняются в разделе «Настройки». Горизонт и интервал можно наследовать независимо. Индивидуальное значение применяется только при отключённом наследовании соответствующего параметра.</p><form action="/settings/{esc(name)}" class="source-settings" method="post">{''.join(inputs)}<button>Сохранить настройки</button></form></details>
     <form action="/update/{esc(name)}" method="post"><button {disabled}>Обновить источник</button></form>
     <details><summary>Журнал источника</summary><pre>{messages}</pre></details></section>'''
 @app.get('/api/system')
@@ -976,10 +976,10 @@ def system_info():
 @app.get('/api/dashboard')
 def dashboard():
     allowed=enabled()
-    cutoff=(datetime.now(timezone.utc)-timedelta(days=2)).isoformat()
+    cutoff=archive_cutoff(settings().get('archive_days',7))
     with store.db() as c:
         ch=c.execute('SELECT id,source FROM channels').fetchall()
-        counts=c.execute('SELECT p.channel,COUNT(DISTINCT p.start) FROM programmes p WHERE p.start>=? GROUP BY p.channel',(cutoff,)).fetchall()
+        counts=c.execute('SELECT p.channel,COUNT(DISTINCT p.start) FROM programmes p WHERE p.start>=? OR p.stop>? GROUP BY p.channel',(cutoff,cutoff)).fetchall()
     ids={cid for cid,source in ch if source in allowed}
     return {'channels':len(ids),'programmes':sum(n for cid,n in counts if cid in ids),
             'status':{**state,'paused':paused.is_set(),'stopping':cancel.is_set() and state['running'],'picons_running':picon_state['running']},
@@ -992,11 +992,31 @@ def guide(day: date, ids: str):
     start=datetime.combine(day,datetime.min.time(),timezone.utc).isoformat()
     end=(datetime.fromisoformat(start)+timedelta(days=1)).isoformat()
     allowed=enabled()
-    _,rows=store.snapshot()
+    _,rows=store.snapshot(settings().get('archive_days',7))
     return [{'channel':r[0],'start':r[1],'stop':r[2],'title':r[3],'description':r[4],
              'category':r[5],'subtitle':r[6],'episode':r[7],'rating':r[8],'image':r[9]}
             for r in rows if r[0] in requested and r[0].split('.')[0] in allowed
             and r[1]<end and (r[1]>=start or (r[2] and r[2]>start))]
+
+@app.post('/settings-common')
+async def configure_common(request: Request):
+    raw=await request.body()
+    try:
+        if len(raw)>1024: raise ValueError()
+        form=parse_qs(raw.decode())
+        values={}
+        for key,lo,hi in (('archive_days',7,30),('days_forward',1,14),('interval_hours',1,168)):
+            if len(form[key])!=1: raise ValueError()
+            value=int(form[key][0])
+            if not lo<=value<=hi: raise ValueError()
+            values[key]=value
+    except (ValueError,KeyError,TypeError):
+        raise HTTPException(400,'Архив 7–30 дней, вперёд 1–14 дней, интервал 1–168 часов')
+    with config_lock:
+        cfg=json.loads(CONFIG.read_text()); cfg.update(values)
+        tmp=CONFIG.with_suffix('.tmp')
+        tmp.write_text(json.dumps(cfg,ensure_ascii=False,indent=2)); tmp.replace(CONFIG)
+    return RedirectResponse('/#settings',303)
 
 @app.post('/settings-system')
 async def configure_system(request: Request):
@@ -1016,4 +1036,4 @@ async def configure_system(request: Request):
 def home(channel: str='', images: bool=False):
     c=settings()
     panels=''.join(source_panel(name,meta,c['sources'][name]) for name,(_,meta) in REGISTRY.items())
-    return render_home(VERSION,panels,int(c.get('min_free_mb',500)))
+    return render_home(VERSION,panels,int(c.get('min_free_mb',500)),c)

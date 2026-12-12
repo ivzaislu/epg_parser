@@ -17,10 +17,32 @@ def discover_modules(include_test=False):
             result[entry.name] = (module, meta)
     return result
 
+def migrate_common(raw):
+    """One-time migration: inherit former shared values, preserve explicit differences."""
+    if raw.get('common_settings_version')==1:
+        return False
+    old_days=raw.get('days_forward',7)
+    old_interval=raw.get('interval_hours',6)
+    for cfg in raw.get('sources',{}).values():
+        cfg.setdefault('inherit_days_forward',cfg.get('days_forward',old_days)==old_days)
+        cfg.setdefault('inherit_interval',cfg.get('interval_hours',old_interval)==old_interval)
+        cfg.setdefault('days_forward',old_days)
+        cfg.setdefault('interval_hours',old_interval)
+    raw.setdefault('archive_days',7)
+    raw.setdefault('days_forward',7)
+    if old_interval==6:
+        raw['interval_hours']=48
+    else:
+        raw['interval_hours']=old_interval
+    raw['common_settings_version']=1
+    return True
+
+
 def merged_config(raw, registry):
     result = dict(raw)
     result.setdefault('days_forward', 7)
-    result.setdefault('interval_hours', 6)
+    result.setdefault('interval_hours', 48)
+    result.setdefault('archive_days', 7)
     saved = raw.get('sources', {})
     result['sources'] = dict(saved)
     for name, (_, meta) in registry.items():
@@ -30,6 +52,10 @@ def merged_config(raw, registry):
         cfg.update(meta.get('defaults', {}))
         previous=saved.get(name,{})
         cfg.update(previous)
+        for field,flag in (('days_forward','inherit_days_forward'),('interval_hours','inherit_interval')):
+            cfg[flag]=previous.get(flag,previous.get(field,result[field])==result[field]) is True
+            if cfg[flag]:
+                cfg[field]=result[field]
         # In 0.0.1.23 auto_picons explicitly included image-rights confirmation.
         # Do not infer consent from general EPG authorization or a local file.
         if name=='yandex' and 'picons_authorized' not in previous and previous.get('auto_picons') is True:
@@ -44,8 +70,10 @@ def fields_for(meta):
     return {
         'enabled': {'label': 'Включён', 'type': 'bool'},
         'timezone': {'label': 'Часовой пояс', 'type': 'zone'},
-        'days_forward': {'label': 'Дней вперёд (включая сегодня)', 'type': 'int', 'min': 1, 'max': 14},
-        'interval_hours': {'label': 'Интервал, часов', 'type': 'int', 'min': 1, 'max': 168},
+        'inherit_days_forward': {'label': 'Использовать общий горизонт вперёд', 'type': 'bool'},
+        'days_forward': {'label': 'Дней вперёд (если свои настройки)', 'type': 'int', 'min': 1, 'max': 14},
+        'inherit_interval': {'label': 'Использовать общий интервал', 'type': 'bool'},
+        'interval_hours': {'label': 'Интервал, часов (если свои настройки)', 'type': 'int', 'min': 1, 'max': 168},
         **meta.get('fields', {}),
     }
 

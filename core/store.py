@@ -3,6 +3,11 @@ from core.images import image_url
 from datetime import timezone, datetime, timedelta
 from xml.etree import ElementTree as ET
 
+def archive_cutoff(days=7, now=None):
+    """Beginning of the oldest retained UTC calendar day."""
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    return (now.replace(hour=0, minute=0, second=0, microsecond=0)-timedelta(days=days)).isoformat()
+
 class Store:
     def __init__(self,path):
         self.path=path
@@ -75,11 +80,12 @@ class Store:
         with self.db() as c:
             c.execute('UPDATE channels SET name=?,name_verified=1 WHERE id=?',(name,cid))
 
-    def snapshot(self):
+    def snapshot(self, archive_days=7, now=None):
         with self.db() as c:
             c.execute('BEGIN')
             ch=c.execute('SELECT id,source,name,logo FROM channels ORDER BY id').fetchall()
-            rows=c.execute('SELECT channel,start,stop,title,description,category,day,subtitle,episode,rating,image FROM programmes WHERE start>=? ORDER BY channel,start,day DESC',((datetime.now(timezone.utc)-timedelta(days=2)).isoformat(),)).fetchall()
+            cutoff=archive_cutoff(archive_days,now)
+            rows=c.execute('SELECT channel,start,stop,title,description,category,day,subtitle,episode,rating,image FROM programmes WHERE start>=? OR stop>? ORDER BY channel,start,day DESC',(cutoff,cutoff)).fetchall()
         seen=set(); result=[]
         for row in rows:
             key=row[:2]
@@ -99,12 +105,13 @@ class Store:
                         stop=nxt
             normalized.append((cid,start,stop,title,desc,cat,subtitle,episode,rating,image_url(image)))
         return ch,normalized
-    def prune(self):
+    def prune(self, archive_days=7, now=None):
+        cutoff=archive_cutoff(archive_days,now)
         with self.db() as c:
-            c.execute('DELETE FROM programmes WHERE start<?',((datetime.now(timezone.utc)-timedelta(days=2)).isoformat(),))
+            c.execute('DELETE FROM programmes WHERE start<? AND (stop IS NULL OR stop<=?)',(cutoff,cutoff))
             c.execute('DELETE FROM schedule_updates WHERE NOT EXISTS (SELECT 1 FROM programmes p WHERE p.channel=schedule_updates.channel AND p.day=schedule_updates.day)')
-    def xml(self,enabled,picon_url=None,remote_channel_icons=True,channel_filter=None):
-        channels,rows=self.snapshot(); allowed={c[0] for c in channels if c[1] in enabled and (channel_filter is None or channel_filter(c[0],c[1]))}
+    def xml(self,enabled,picon_url=None,remote_channel_icons=True,channel_filter=None,archive_days=7,now=None):
+        channels,rows=self.snapshot(archive_days,now); allowed={c[0] for c in channels if c[1] in enabled and (channel_filter is None or channel_filter(c[0],c[1]))}
         root=ET.Element('tv',{'generator-info-name':'Modular EPG'})
         for cid,source,name,logo in channels:
             if cid in allowed:

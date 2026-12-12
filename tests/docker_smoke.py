@@ -40,7 +40,11 @@ assert ET.fromstring(gzip.decompress(get("/epg.xml.gz"))).tag == "tv"
 sources=json.loads(get("/api/sources"))
 demo=next(s for s in sources if s["id"]=="demo")
 assert demo["status"]["success"] > 0
-assert demo["config"]["interval_hours"] == 6
+assert demo["config"]["interval_hours"] == 48
+assert demo["config"]["inherit_interval"] is True
+assert demo["config"]["inherit_days_forward"] is True
+assert b'action="/settings-common"' in get("/")
+assert b'id="source-module-list"' in get("/")
 assert b'/settings/demo' in get("/") and b'/update/demo' in get("/")
 quality=json.loads(get("/api/quality"))["demo"]
 assert quality["catalogue_known"] and quality["coverage_percent"] == 100

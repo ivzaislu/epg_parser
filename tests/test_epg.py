@@ -16,6 +16,29 @@ from core.images import image_url
 from core.models import Channel, Programme
 
 class Tests(unittest.TestCase):
+    def test_seven_day_archive_and_boundary_overlap(self):
+        now=datetime(2026,12,12,15,tzinfo=timezone.utc)
+        boundary=datetime(2026,12,5,tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            store=Store(Path(tmp)/'archive.sqlite')
+            ch=Channel('1','Archive')
+            programmes=[
+                Programme(boundary-timedelta(hours=3),'Old',boundary-timedelta(hours=2)),
+                Programme(boundary-timedelta(hours=1),'Boundary',boundary+timedelta(hours=1)),
+            ]
+            store.put('demo',ch,(boundary-timedelta(days=1)).date(),programmes)
+            store.put('demo',ch,boundary.date(),[
+                Programme(boundary+timedelta(hours=1),'Seven days',boundary+timedelta(hours=2))])
+            store.put('demo',ch,now.date(),[Programme(now,'Today',now+timedelta(hours=1))])
+            expected={'Boundary','Seven days','Today'}
+            self.assertEqual({r[3] for r in store.snapshot(7,now)[1]},expected)
+            xml=ET.fromstring(store.xml({'demo'},archive_days=7,now=now))
+            self.assertEqual({p.findtext('title') for p in xml.findall('programme')},expected)
+            store.prune(7,now)
+            with store.db() as db:
+                self.assertEqual({r[0] for r in db.execute('SELECT title FROM programmes')},expected)
+            self.assertEqual({r[3] for r in store.snapshot(7,now+timedelta(days=1))[1]},{'Today'})
+
     def test_discovery(self):
         html='<a href="/213/channel/example-123">Тест</a><a href="/213/channel/example-123">Дубль</a><a href="https://evil.example/213/channel/e-42">Other</a>'
         self.assertEqual(discover(html),[Channel('123','Тест','https://tv.yandex.ru/213/channel/example-123')])
