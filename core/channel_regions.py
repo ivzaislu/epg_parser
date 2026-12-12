@@ -73,6 +73,11 @@ CITIES=[
     {'name':'Чита','region':'68','timezone':'Asia/Chita'},
     {'name':'Магадан','region':'79','timezone':'Asia/Magadan'},
     {'name':'Нижневартовск','region':'1091','timezone':'Asia/Yekaterinburg'},
+    {'name':'Якутск','region':'74','timezone':'Asia/Yakutsk'},
+    {'name':'Мирный (Якутия)','region':'11436','timezone':'Asia/Yakutsk'},
+    {'name':'Симферополь','region':'146','timezone':'Europe/Simferopol'},
+    {'name':'Астана','region':'163','timezone':'Asia/Almaty'},
+    {'name':'Бишкек','region':'10309','timezone':'Asia/Bishkek'},
 ]
 PATH=re.compile(r'^/(?:(\d{1,8})/)?channel/([a-zA-Z0-9_-]+)-(\d+)/?$')
 

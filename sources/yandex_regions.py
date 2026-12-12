@@ -19,4 +19,23 @@ VERIFIED_REGIONS = {
     # Region confirmed: 3 days saved, 5 explicitly not published (2026-12-12).
     '1390': {'region':'42','timezone':'Europe/Moscow','url':'https://tv.yandex.ru/channel/mordoviya-24-1390'},
     '1371': {'region':'1091','timezone':'Asia/Yekaterinburg','url':'https://tv.yandex.ru/channel/samotlor-1371'},
+    # Johann, 2026-12-12: 14 complete, 4 partial with only not_published days.
+    '1384': {'region':'11436','timezone':'Asia/Yakutsk','url':'https://tv.yandex.ru/channel/almaznyy-kray-1384'},
+    '1376': {'region':'146','timezone':'Europe/Simferopol','url':'https://tv.yandex.ru/channel/krym-24-1376'},
+    '1270': {'region':'22','timezone':'Europe/Kaliningrad','url':'https://tv.yandex.ru/channel/kaskad-24-1270'},
+    '1249': {'region':'42','timezone':'Europe/Moscow','url':'https://tv.yandex.ru/channel/ntm-narodnoe-televidenie-mordovii-1249'},
+    '1236': {'region':'20','timezone':'Europe/Moscow','url':'https://tv.yandex.ru/channel/region-29-1236'},
+    '1234': {'region':'49','timezone':'Europe/Moscow','url':'https://tv.yandex.ru/channel/ekspress-1234'},
+    '1233': {'region':'47','timezone':'Europe/Moscow','url':'https://tv.yandex.ru/channel/vremya-n-1233'},
+    '1190': {'region':'192','timezone':'Europe/Moscow','url':'https://tv.yandex.ru/channel/guberniya-33-1190'},
+    '1183': {'region':'195','timezone':'Europe/Ulyanovsk','url':'https://tv.yandex.ru/channel/reporter-73-1183'},
+    '1167': {'region':'43','timezone':'Europe/Moscow','url':'https://tv.yandex.ru/channel/efir-1167'},
+    '1139': {'region':'172','timezone':'Asia/Yekaterinburg','url':'https://tv.yandex.ru/channel/tamyr-tv-1139'},
+    '1138': {'region':'9','timezone':'Europe/Moscow','url':'https://tv.yandex.ru/channel/vot-tv-lipeck-1138'},
+    '1170': {'region':'66','timezone':'Asia/Omsk','url':'https://tv.yandex.ru/channel/obkom-1170'},
+    '1602': {'region':'163','timezone':'Asia/Almaty','url':'https://tv.yandex.ru/channel/tnt4-international-1602'},
+    '1240': {'region':'163','timezone':'Asia/Almaty','url':'https://tv.yandex.ru/channel/tnt-international-1240'},
+    '1416': {'region':'163','timezone':'Asia/Almaty','url':'https://tv.yandex.ru/channel/dom-kino-int-1416'},
+    '1262': {'region':'10309','timezone':'Asia/Bishkek','url':'https://tv.yandex.ru/channel/pyatnica-international-1262'},
+    '1330': {'region':'74','timezone':'Asia/Yakutsk','url':'https://tv.yandex.ru/channel/yakutiya24-1330'},
 }
