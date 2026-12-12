@@ -199,8 +199,13 @@ def collect(names,target=None):
                             by_id[cid]=Channel(cid,cid,a['url'])
                     candidates=[ch for ch in by_id.values() if not assignments.get(ch.id,{}).get('excluded')]
                     limit=None if source.all_channels else source.test_channel_limit
-                    channels=[ch for ch in candidates if ch.id in targets] if targets else progress.select(name,cfg,candidates,limit,assignments=assignments)
-                    stat['deferred_channels']=len(candidates)-len(progress.select(name,cfg,candidates,None,assignments=assignments)) if not targets else 0
+                    if targets:
+                        channels=[ch for ch in candidates if ch.id in targets]
+                        stat['deferred_channels']=0
+                    else:
+                        eligible=progress.select(name,cfg,candidates,None,assignments=assignments)
+                        channels=eligible if limit is None else eligible[:limit]
+                        stat['deferred_channels']=len(candidates)-len(eligible)
                     if targets and not channels: raise ValueError('Канал не найден в каталоге или исключён; проверьте ссылку и настройки')
                     if not channels:
                         message(f'{name}: нет каналов, готовых к сбору; отложено {stat["deferred_channels"]}',stat)

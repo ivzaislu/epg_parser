@@ -6,10 +6,10 @@ from xml.etree import ElementTree as ET
 from sources.yandex import discover, parse_schedule, CatalogueNotRecognized, parse_sitemap, discover_sitemaps, SITEMAP, Source as Yandex
 from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
 from tests.live_yandex import probe
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import httpx
 import warnings
-from bs4 import XMLParsedAsHTMLWarning
+from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 from sources.demo import Source
 from core.store import Store
 from core.images import image_url
@@ -120,6 +120,33 @@ class Tests(unittest.TestCase):
         with warnings.catch_warnings():
             warnings.simplefilter('error', XMLParsedAsHTMLWarning)
             self.assertEqual(source._get(SITEMAP),xml)
+    def test_yandex_schedule_parses_html_once_and_preserves_captcha_stop(self):
+        source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
+        self.addCleanup(source.close)
+        day=date(2026,12,11)
+        ch=Channel('641','Test','https://tv.yandex.ru/channel/moskva-doverie-641')
+        url='https://tv.yandex.ru/213/channel/moskva-doverie-641?date=2026-12-11'
+        html=('<title>Канал «Москва Доверие» — программа передач онлайн в Москве — Яндекс.Телепрограмма</title>'
+              '<a href="/213/channel/moskva-doverie-641">Test<meta itemprop="logo" content="https://yastatic.net/logo.png"></a>'
+              '<li>04:45<h3>Test A</h3></li><li>05:10<h3>Test B</h3></li>')
+        def response(text, url):
+            return httpx.Response(200,text=text,request=httpx.Request('GET',url))
+        source._request=Mock(side_effect=[
+            response('User-agent: *\nAllow: /','https://tv.yandex.ru/robots.txt'),
+            response(html,url),response('<input name="rep">',url)])
+        with patch('sources.yandex.BeautifulSoup',wraps=BeautifulSoup) as parser:
+            events=source.schedule(ch,day)
+            self.assertEqual(parser.call_count,1)
+            self.assertEqual([e.title for e in events],['Test A','Test B'])
+            self.assertEqual(source.last_channel_name,'Москва Доверие')
+            self.assertEqual(source.last_channel_logo,'https://yastatic.net/logo.png')
+            with self.assertRaisesRegex(StopSource,'Possible CAPTCHA'):
+                source.schedule(ch,day)
+            self.assertEqual(parser.call_count,2)
+            self.assertEqual(source.last_channel_name,'')
+            self.assertEqual(source.last_channel_logo,'')
+        self.assertEqual(source._request.call_count,3)
+
     def test_schedule_uses_regional_url(self):
         source=Yandex({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
         self.addCleanup(source.close)

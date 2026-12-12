@@ -12,6 +12,7 @@ from urllib.robotparser import RobotFileParser
 from zoneinfo import ZoneInfo
 import httpx
 from bs4 import BeautifulSoup
+from bs4.element import Tag
 from core.images import image_url
 from core.models import Channel, Programme, StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
 
@@ -29,6 +30,22 @@ class CatalogueNotRecognized(ValueError):
     """The response was accessible but the channel list was not recognized."""
 
 
+class _ParsedHTML(str):
+    """Keep the original response text and its already validated DOM together."""
+    def __new__(cls, text, soup):
+        result = super().__new__(cls, text)
+        result.soup = soup
+        return result
+
+
+def _as_soup(html):
+    if isinstance(html, _ParsedHTML):
+        return html.soup
+    if isinstance(html, Tag):
+        return html
+    return BeautifulSoup(html, 'html.parser')
+
+
 def marked_image(row, prop, base=HOST):
     node = row.find(attrs={'itemprop': prop})
     if node is None:
@@ -42,7 +59,7 @@ def marked_image(row, prop, base=HOST):
 
 def channel_name(html):
     """Confirmed title pattern from Moscow channel pages, not slug guessing."""
-    soup=BeautifulSoup(html,'html.parser')
+    soup=_as_soup(html)
     if not soup.title: return ''
     title=' '.join(soup.title.get_text(' ',strip=True).split())
     match=re.fullmatch(r'Канал «(.{1,160})» — программа передач онлайн в .{1,100} — Яндекс\.Телепрограмма',title)
@@ -51,7 +68,7 @@ def channel_name(html):
 
 def channel_logo(html, channel, *, page_is_channel=False):
     """Use only a logo explicitly associated with the channel, not site OG art."""
-    soup=BeautifulSoup(html,'html.parser')
+    soup=_as_soup(html)
     # Only use the header selector for a directly requested channel page
     # (channel_page validates the URL and refuses redirects).
     # Observed on the live First Channel page on 2026-12-11.
@@ -68,7 +85,7 @@ def channel_logo(html, channel, *, page_is_channel=False):
                 else:
                     return ''
             return next(iter(urls)) if len(urls)==1 else ''
-    urls={ch.logo for ch in discover(html) if ch.id==channel.id and ch.logo}
+    urls={ch.logo for ch in discover(soup) if ch.id==channel.id and ch.logo}
     # Explicit schema.org broadcasting entities, with a matching channel URL.
     for node in soup.select('[itemscope][itemtype]'):
         if not any(t.rstrip('/').rsplit('/',1)[-1] in ('BroadcastService','TelevisionStation')
@@ -86,7 +103,7 @@ def channel_logo(html, channel, *, page_is_channel=False):
 
 def discover(html, base=HOST, region=None):
     out = {}
-    for a in BeautifulSoup(html, 'html.parser').find_all('a', href=True):
+    for a in _as_soup(html).find_all('a', href=True):
         url = urlsplit(urljoin(base, a['href']))
         m = CHANNEL.fullmatch(url.path)
         if url.scheme != 'https' or url.netloc != 'tv.yandex.ru' or not m:
@@ -213,7 +230,7 @@ def schedule_rows(soup, marked_rows):
 
 
 def parse_schedule(html, day, zone):
-    soup = BeautifulSoup(html, 'html.parser')
+    soup = _as_soup(html)
     events = []
     previous = None
     current = day
@@ -277,12 +294,21 @@ class Source:
         self.last = 0.0
         self.client = httpx.Client(timeout=30, headers={'User-Agent': AGENT}, follow_redirects=False)
         self.robots = None
-    def close(self): self.client.close()
+        self.request_count = 0
+        self.wait_seconds = self.http_seconds = self.html_parse_seconds = 0.0
+    def close(self):
+        self.client.close()
+        log.info('Yandex timings: requests=%d throttle=%.2fs http=%.2fs html_parse=%.2fs',
+                 self.request_count, self.wait_seconds, self.http_seconds, self.html_parse_seconds)
     def _request(self, url):
-        time.sleep(max(0, self.delay-(time.monotonic()-self.last)))
+        before_wait = time.monotonic()
+        time.sleep(max(0, self.delay-(before_wait-self.last)))
         self.last = time.monotonic()
+        self.wait_seconds += self.last-before_wait
+        self.request_count += 1
         try: r = self.client.get(url)
         except httpx.HTTPError as exc: raise StopSource(f'Network error: {exc}') from exc
+        finally: self.http_seconds += time.monotonic()-self.last
         # Only the observed channel-to-regional-home 302 is a local skip.
         # Never request the redirect target, even when it is on our host.
         requested = urlsplit(url)
@@ -309,9 +335,16 @@ class Source:
         text = r.text
         is_xml = ('xml' in r.headers.get('content-type','').lower()
                   or text.lstrip('\ufeff \t\r\n').startswith(('<?xml','<urlset','<sitemapindex')))
-        if 'captcha' in str(r.url).lower() or (not is_xml and BeautifulSoup(text,'html.parser').find('input',attrs={'name':'rep'})):
+        if 'captcha' in str(r.url).lower():
             raise StopSource('Possible CAPTCHA; stopping')
-        return text
+        if is_xml:
+            return text
+        before_parse = time.monotonic()
+        soup = BeautifulSoup(text,'html.parser')
+        self.html_parse_seconds += time.monotonic()-before_parse
+        if soup.find('input',attrs={'name':'rep'}):
+            raise StopSource('Possible CAPTCHA; stopping')
+        return _ParsedHTML(text,soup)
     def collection_candidates(self):
         items=discover(self._get(f'{HOST}/{self.region}'), region=self.region)
         if not items:
@@ -362,11 +395,11 @@ class Source:
     def schedule(self,channel,day):
         self.last_channel_logo=''
         self.last_channel_name=''
-        html=self.channel_page(channel,day)
-        self.last_channel_name=channel_name(html)
-        self.last_channel_logo=channel_logo(html,channel,page_is_channel=True)
+        soup=_as_soup(self.channel_page(channel,day))
+        self.last_channel_name=channel_name(soup)
+        self.last_channel_logo=channel_logo(soup,channel,page_is_channel=True)
         try:
-            events = parse_schedule(html, day, self.zone)
+            events = parse_schedule(soup, day, self.zone)
         except ScheduleNotPublished:
             raise
         except ScheduleNotRecognized as exc:
