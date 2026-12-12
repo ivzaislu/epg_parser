@@ -38,8 +38,8 @@ def validate_rows(rows, normalizer=None, imported=False):
         result[row.id]=row
     return list(result.values())
 
-def bundled_channels(module,cfg):
-    """Optional complete catalogue shipped with a trusted module, not a regional subset."""
+def bundled_snapshot(module,cfg):
+    """Optional source catalogue snapshot shipped with a trusted module."""
     path=Path(module.__file__).with_name('channels.json')
     if not path.is_file():
         return None
@@ -50,7 +50,11 @@ def bundled_channels(module,cfg):
         raise ValueError('Unsupported bundled catalogue schema')
     if data.get('scope')!=json.loads(collection_scope(cfg)):
         return None
-    return data['channels']
+    return data
+
+def bundled_channels(module,cfg):
+    data=bundled_snapshot(module,cfg)
+    return data['channels'] if data is not None else None
 
 class Catalogues:
     def __init__(self,store):
@@ -68,14 +72,30 @@ class Catalogues:
                 'updated_at':row[0] if row else None,'origin':row[1] if row else None,
                 'channels':json.loads(row[2]) if row else []}
 
-    def save(self,name,cfg,rows,origin='discovery',normalizer=None):
+    def save(self,name,cfg,rows,origin='discovery',normalizer=None,*,merge=False,seed=None):
+        # Validate new observations first; empty/invalid responses never replace old data.
         rows=validate_rows(rows,normalizer,imported=origin=='import')
-        payload=json.dumps([asdict(ch) for ch in rows],ensure_ascii=False)
-        if len(payload.encode('utf-8'))>MAX_BYTES: raise ValueError('Каталог слишком большой')
+        scope=collection_scope(cfg)
         stamp=datetime.now(timezone.utc).isoformat()
         with self.store.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if merge:
+                old=db.execute('SELECT payload FROM module_catalogues WHERE source=? AND scope=?',(name,scope)).fetchone()
+                previous=json.loads(old[0]) if old else (seed or [])
+                by_id={ch.id:ch for ch in validate_rows(previous,normalizer)} if previous else {}
+                for ch in rows:
+                    prior=by_id.get(ch.id)
+                    if prior:
+                        if prior.name_verified and not ch.name_verified:
+                            ch=replace(ch,name=prior.name,name_verified=True)
+                        if not ch.logo and prior.logo:
+                            ch=replace(ch,logo=prior.logo)
+                    by_id[ch.id]=ch
+                rows=validate_rows(list(by_id.values()),normalizer)
+            payload=json.dumps([asdict(ch) for ch in rows],ensure_ascii=False)
+            if len(payload.encode('utf-8'))>MAX_BYTES: raise ValueError('Каталог слишком большой')
             db.execute('INSERT OR REPLACE INTO module_catalogues VALUES (?,?,?,?,?)',
-                       (name,collection_scope(cfg),stamp,origin,payload))
+                       (name,scope,stamp,origin,payload))
         return rows
 
     def candidates(self,name,cfg,source,normalizer=None,refresh=False,seed=None):
@@ -89,7 +109,7 @@ class Catalogues:
                 rows=self.save(name,cfg,seed,'bundled',normalizer)
                 source.candidate_count=len(rows)
                 return rows
-        rows=self.save(name,cfg,list(source.collection_candidates()),'discovery',normalizer)
+        rows=self.save(name,cfg,list(source.collection_candidates()),'discovery',normalizer,merge=True,seed=seed)
         source.candidate_count=len(rows)
         return rows
 

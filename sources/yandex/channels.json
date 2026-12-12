@@ -1,204 +1,4703 @@
 {
   "schema": 1,
-  "kind": "verified_regional_defaults",
+  "kind": "catalogue",
+  "source": "yandex",
+  "scope": {
+    "region": "213",
+    "timezone": "Europe/Moscow"
+  },
+  "updated_at": "2026-12-12T22:43:14.855207+00:00",
+  "origin": "discovery",
   "channels": [
     {
+      "id": "164",
+      "name": "11 kanal",
+      "url": "https://tv.yandex.ru/channel/11-kanal-164",
+      "logo": "",
+      "name_verified": false
+    },
+    {
       "id": "24",
-      "region": "66",
-      "timezone": "Asia/Omsk",
-      "url": "https://tv.yandex.ru/channel/12-kanal-24"
+      "name": "12 kanal",
+      "url": "https://tv.yandex.ru/channel/12-kanal-24",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1551",
-      "region": "66",
-      "timezone": "Asia/Omsk",
-      "url": "https://tv.yandex.ru/channel/omsktv-1551"
+      "id": "99",
+      "name": "1hd",
+      "url": "https://tv.yandex.ru/channel/1hd-99",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1481",
-      "region": "63",
-      "timezone": "Asia/Irkutsk",
-      "url": "https://tv.yandex.ru/channel/nts-1481"
+      "id": "140",
+      "name": "26 region",
+      "url": "https://tv.yandex.ru/channel/26-region-140",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1464",
-      "region": "68",
-      "timezone": "Asia/Chita",
-      "url": "https://tv.yandex.ru/channel/rtk-zabaykale-1464"
+      "id": "29",
+      "name": "2x2",
+      "url": "https://tv.yandex.ru/channel/2x2-29",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "451",
+      "name": "31 kanal",
+      "url": "https://tv.yandex.ru/channel/31-kanal-451",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "95",
+      "name": "360",
+      "url": "https://tv.yandex.ru/channel/360-95",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "191",
+      "name": "360 novosti",
+      "url": "https://tv.yandex.ru/channel/360-novosti-191",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "470",
+      "name": "365 dney tv",
+      "url": "https://tv.yandex.ru/channel/365-dney-tv-470",
+      "logo": "",
+      "name_verified": false
     },
     {
       "id": "1418",
-      "region": "54",
-      "timezone": "Asia/Yekaterinburg",
-      "url": "https://tv.yandex.ru/channel/4-kanal-1418"
+      "name": "4 kanal",
+      "url": "https://tv.yandex.ru/channel/4-kanal-1418",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1413",
-      "region": "46",
-      "timezone": "Europe/Kirov",
-      "url": "https://tv.yandex.ru/channel/devyatka-1413"
+      "id": "1555",
+      "name": "41 telekanal",
+      "url": "https://tv.yandex.ru/channel/41-telekanal-1555",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1412",
-      "region": "79",
-      "timezone": "Asia/Magadan",
-      "url": "https://tv.yandex.ru/channel/kolyma-plyus-1412"
+      "id": "223",
+      "name": "47 kanal",
+      "url": "https://tv.yandex.ru/channel/47-kanal-223",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "147",
+      "name": "49 kanal",
+      "url": "https://tv.yandex.ru/channel/49-kanal-147",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1257",
+      "name": "4k fashion tv",
+      "url": "https://tv.yandex.ru/channel/4k-fashion-tv-1257",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "399",
+      "name": "6 tv",
+      "url": "https://tv.yandex.ru/channel/6-tv-399",
+      "logo": "",
+      "name_verified": false
     },
     {
       "id": "1409",
-      "region": "62",
-      "timezone": "Asia/Krasnoyarsk",
-      "url": "https://tv.yandex.ru/channel/7-kanal-krasnoyarsk-1409"
+      "name": "7 kanal krasnoyarsk",
+      "url": "https://tv.yandex.ru/channel/7-kanal-krasnoyarsk-1409",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1407",
-      "region": "56",
-      "timezone": "Asia/Yekaterinburg",
-      "url": "https://tv.yandex.ru/channel/ural1-1407"
+      "id": "1241",
+      "name": "7 tv",
+      "url": "https://tv.yandex.ru/channel/7-tv-1241",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1406",
-      "region": "62",
-      "timezone": "Asia/Krasnoyarsk",
-      "url": "https://tv.yandex.ru/channel/telekanal-prima-1406"
+      "id": "128",
+      "name": "78",
+      "url": "https://tv.yandex.ru/channel/78-128",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1393",
-      "region": "12",
-      "timezone": "Europe/Moscow",
-      "url": "https://tv.yandex.ru/channel/region-67-1393"
+      "id": "1111",
+      "name": "8 kanal",
+      "url": "https://tv.yandex.ru/channel/8-kanal-1111",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1391",
-      "region": "76",
-      "timezone": "Asia/Vladivostok",
-      "url": "https://tv.yandex.ru/channel/habarovsk-1391"
+      "id": "1197",
+      "name": "8 kanal",
+      "url": "https://tv.yandex.ru/channel/8-kanal-1197",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1375",
-      "region": "50",
-      "timezone": "Asia/Yekaterinburg",
-      "url": "https://tv.yandex.ru/channel/rifey-tv-1375"
+      "id": "456",
+      "name": "8 kanal",
+      "url": "https://tv.yandex.ru/channel/8-kanal-456",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1390",
-      "region": "42",
-      "timezone": "Europe/Moscow",
-      "url": "https://tv.yandex.ru/channel/mordoviya-24-1390"
+      "id": "182",
+      "name": "8 kanal krasnoyarskiy kray",
+      "url": "https://tv.yandex.ru/channel/8-kanal-krasnoyarskiy-kray-182",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1371",
-      "region": "1091",
-      "timezone": "Asia/Yekaterinburg",
-      "url": "https://tv.yandex.ru/channel/samotlor-1371"
+      "id": "237",
+      "name": "a1",
+      "url": "https://tv.yandex.ru/channel/a1-237",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "89",
+      "name": "a2",
+      "url": "https://tv.yandex.ru/channel/a2-89",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1623",
+      "name": "a3",
+      "url": "https://tv.yandex.ru/channel/a3-1623",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "144",
+      "name": "afontovo",
+      "url": "https://tv.yandex.ru/channel/afontovo-144",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "193",
+      "name": "aist",
+      "url": "https://tv.yandex.ru/channel/aist-193",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1326",
+      "name": "aiva",
+      "url": "https://tv.yandex.ru/channel/aiva-1326",
+      "logo": "",
+      "name_verified": false
     },
     {
       "id": "1384",
-      "region": "11436",
-      "timezone": "Asia/Yakutsk",
-      "url": "https://tv.yandex.ru/channel/almaznyy-kray-1384"
+      "name": "almaznyy kray",
+      "url": "https://tv.yandex.ru/channel/almaznyy-kray-1384",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1376",
-      "region": "146",
-      "timezone": "Europe/Simferopol",
-      "url": "https://tv.yandex.ru/channel/krym-24-1376"
+      "id": "615",
+      "name": "amc",
+      "url": "https://tv.yandex.ru/channel/amc-615",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1270",
-      "region": "22",
-      "timezone": "Europe/Kaliningrad",
-      "url": "https://tv.yandex.ru/channel/kaskad-24-1270"
+      "id": "239",
+      "name": "amedia hit",
+      "url": "https://tv.yandex.ru/channel/amedia-hit-239",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1249",
-      "region": "42",
-      "timezone": "Europe/Moscow",
-      "url": "https://tv.yandex.ru/channel/ntm-narodnoe-televidenie-mordovii-1249"
+      "id": "238",
+      "name": "amedia premium hd",
+      "url": "https://tv.yandex.ru/channel/amedia-premium-hd-238",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1236",
-      "region": "20",
-      "timezone": "Europe/Moscow",
-      "url": "https://tv.yandex.ru/channel/region-29-1236"
+      "id": "85",
+      "name": "anekdot tv",
+      "url": "https://tv.yandex.ru/channel/anekdot-tv-85",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1234",
-      "region": "49",
-      "timezone": "Europe/Moscow",
-      "url": "https://tv.yandex.ru/channel/ekspress-1234"
+      "id": "1438",
+      "name": "ani",
+      "url": "https://tv.yandex.ru/channel/ani-1438",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1233",
-      "region": "47",
-      "timezone": "Europe/Moscow",
-      "url": "https://tv.yandex.ru/channel/vremya-n-1233"
+      "id": "22",
+      "name": "animal planet",
+      "url": "https://tv.yandex.ru/channel/animal-planet-22",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1190",
-      "region": "192",
-      "timezone": "Europe/Moscow",
-      "url": "https://tv.yandex.ru/channel/guberniya-33-1190"
+      "id": "769",
+      "name": "animal planet hd",
+      "url": "https://tv.yandex.ru/channel/animal-planet-hd-769",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1183",
-      "region": "195",
-      "timezone": "Europe/Ulyanovsk",
-      "url": "https://tv.yandex.ru/channel/reporter-73-1183"
+      "id": "1673",
+      "name": "anna detektiv",
+      "url": "https://tv.yandex.ru/channel/anna-detektiv-1673",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1167",
-      "region": "43",
-      "timezone": "Europe/Moscow",
-      "url": "https://tv.yandex.ru/channel/efir-1167"
+      "id": "111",
+      "name": "arhyz 24",
+      "url": "https://tv.yandex.ru/channel/arhyz-24-111",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1139",
-      "region": "172",
-      "timezone": "Asia/Yekaterinburg",
-      "url": "https://tv.yandex.ru/channel/tamyr-tv-1139"
+      "id": "203",
+      "name": "arig us 24",
+      "url": "https://tv.yandex.ru/channel/arig-us-24-203",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1138",
-      "region": "9",
-      "timezone": "Europe/Moscow",
-      "url": "https://tv.yandex.ru/channel/vot-tv-lipeck-1138"
+      "id": "1327",
+      "name": "arirang",
+      "url": "https://tv.yandex.ru/channel/arirang-1327",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1170",
-      "region": "66",
-      "timezone": "Asia/Omsk",
-      "url": "https://tv.yandex.ru/channel/obkom-1170"
+      "id": "201",
+      "name": "aris 24",
+      "url": "https://tv.yandex.ru/channel/aris-24-201",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1602",
-      "region": "163",
-      "timezone": "Asia/Almaty",
-      "url": "https://tv.yandex.ru/channel/tnt4-international-1602"
+      "id": "381",
+      "name": "arktik tv",
+      "url": "https://tv.yandex.ru/channel/arktik-tv-381",
+      "logo": "",
+      "name_verified": false
     },
     {
-      "id": "1240",
-      "region": "163",
-      "timezone": "Asia/Almaty",
-      "url": "https://tv.yandex.ru/channel/tnt-international-1240"
+      "id": "1504",
+      "name": "arsenal",
+      "url": "https://tv.yandex.ru/channel/arsenal-1504",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "109",
+      "name": "astrahan 24",
+      "url": "https://tv.yandex.ru/channel/astrahan-24-109",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1135",
+      "name": "atv media",
+      "url": "https://tv.yandex.ru/channel/atv-media-1135",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "436",
+      "name": "avto plyus",
+      "url": "https://tv.yandex.ru/channel/avto-plyus-436",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1621",
+      "name": "avto24",
+      "url": "https://tv.yandex.ru/channel/avto24-1621",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1512",
+      "name": "baby time",
+      "url": "https://tv.yandex.ru/channel/baby-time-1512",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1115",
+      "name": "balashiha tv",
+      "url": "https://tv.yandex.ru/channel/balashiha-tv-1115",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "125",
+      "name": "bars",
+      "url": "https://tv.yandex.ru/channel/bars-125",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "184",
+      "name": "bashkortostan 24",
+      "url": "https://tv.yandex.ru/channel/bashkortostan-24-184",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "572",
+      "name": "bbc",
+      "url": "https://tv.yandex.ru/channel/bbc-572",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "712",
+      "name": "bbc world news",
+      "url": "https://tv.yandex.ru/channel/bbc-world-news-712",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "468",
+      "name": "belarus 24",
+      "url": "https://tv.yandex.ru/channel/belarus-24-468",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "803",
+      "name": "belgorod 24",
+      "url": "https://tv.yandex.ru/channel/belgorod-24-803",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "675",
+      "name": "belros",
+      "url": "https://tv.yandex.ru/channel/belros-675",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1659",
+      "name": "beri i delay",
+      "url": "https://tv.yandex.ru/channel/beri-i-delay-1659",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1497",
+      "name": "big planet",
+      "url": "https://tv.yandex.ru/channel/big-planet-1497",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1454",
+      "name": "blokbaster hd",
+      "url": "https://tv.yandex.ru/channel/blokbaster-hd-1454",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "552",
+      "name": "bloomberg",
+      "url": "https://tv.yandex.ru/channel/bloomberg-552",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "717",
+      "name": "blues cafe",
+      "url": "https://tv.yandex.ru/channel/blues-cafe-717",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1171",
+      "name": "bober",
+      "url": "https://tv.yandex.ru/channel/bober-1171",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1095",
+      "name": "boks tv",
+      "url": "https://tv.yandex.ru/channel/boks-tv-1095",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1105",
+      "name": "bollywood hd",
+      "url": "https://tv.yandex.ru/channel/bollywood-hd-1105",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "116",
+      "name": "bolshaya aziya",
+      "url": "https://tv.yandex.ru/channel/bolshaya-aziya-116",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "741",
+      "name": "boomerang",
+      "url": "https://tv.yandex.ru/channel/boomerang-741",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1638",
+      "name": "bridge etno",
+      "url": "https://tv.yandex.ru/channel/bridge-etno-1638",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1458",
+      "name": "bridge fresh",
+      "url": "https://tv.yandex.ru/channel/bridge-fresh-1458",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1513",
+      "name": "bridge rock",
+      "url": "https://tv.yandex.ru/channel/bridge-rock-1513",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "102",
+      "name": "bridge tv",
+      "url": "https://tv.yandex.ru/channel/bridge-tv-102",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1403",
+      "name": "bridge tv classic",
+      "url": "https://tv.yandex.ru/channel/bridge-tv-classic-1403",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1404",
+      "name": "bridge tv deluxe",
+      "url": "https://tv.yandex.ru/channel/bridge-tv-deluxe-1404",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1405",
+      "name": "bridge tv hits",
+      "url": "https://tv.yandex.ru/channel/bridge-tv-hits-1405",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "608",
+      "name": "bridge tv russkiy hit",
+      "url": "https://tv.yandex.ru/channel/bridge-tv-russkiy-hit-608",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1435",
+      "name": "bridge tv shlyager",
+      "url": "https://tv.yandex.ru/channel/bridge-tv-shlyager-1435",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "150",
+      "name": "bryanskaya guberniya",
+      "url": "https://tv.yandex.ru/channel/bryanskaya-guberniya-150",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "167",
+      "name": "bst",
+      "url": "https://tv.yandex.ru/channel/bst-167",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "496",
+      "name": "c music tv",
+      "url": "https://tv.yandex.ru/channel/c-music-tv-496",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1553",
+      "name": "cartoon classic",
+      "url": "https://tv.yandex.ru/channel/cartoon-classic-1553",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "612",
+      "name": "cartoon network",
+      "url": "https://tv.yandex.ru/channel/cartoon-network-612",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "198",
+      "name": "centralnoe televidenie ctv",
+      "url": "https://tv.yandex.ru/channel/centralnoe-televidenie-ctv-198",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "50",
+      "name": "che",
+      "url": "https://tv.yandex.ru/channel/che-50",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1557",
+      "name": "chijik",
+      "url": "https://tv.yandex.ru/channel/chijik-1557",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1370",
+      "name": "china tv",
+      "url": "https://tv.yandex.ru/channel/china-tv-1370",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "495",
+      "name": "chpinfo",
+      "url": "https://tv.yandex.ru/channel/chpinfo-495",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "396",
+      "name": "cinema",
+      "url": "https://tv.yandex.ru/channel/cinema-396",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "713",
+      "name": "cnbc",
+      "url": "https://tv.yandex.ru/channel/cnbc-713",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1102",
+      "name": "cnl sibir",
+      "url": "https://tv.yandex.ru/channel/cnl-sibir-1102",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "570",
+      "name": "cnn",
+      "url": "https://tv.yandex.ru/channel/cnn-570",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1509",
+      "name": "curiositystream",
+      "url": "https://tv.yandex.ru/channel/curiositystream-1509",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "525",
+      "name": "da vinci",
+      "url": "https://tv.yandex.ru/channel/da-vinci-525",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "142",
+      "name": "dagestan",
+      "url": "https://tv.yandex.ru/channel/dagestan-142",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1514",
+      "name": "den pobedy",
+      "url": "https://tv.yandex.ru/channel/den-pobedy-1514",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1483",
+      "name": "detectivejam",
+      "url": "https://tv.yandex.ru/channel/detectivejam-1483",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "408",
+      "name": "detskiy",
+      "url": "https://tv.yandex.ru/channel/detskiy-408",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1256",
+      "name": "detskiy mir",
+      "url": "https://tv.yandex.ru/channel/detskiy-mir-1256",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1343",
+      "name": "detskiy telekanal multimaniya",
+      "url": "https://tv.yandex.ru/channel/detskiy-telekanal-multimaniya-1343",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1395",
+      "name": "detskoe kino",
+      "url": "https://tv.yandex.ru/channel/detskoe-kino-1395",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "122",
+      "name": "deutsche welle",
+      "url": "https://tv.yandex.ru/channel/deutsche-welle-122",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1413",
+      "name": "devyatka",
+      "url": "https://tv.yandex.ru/channel/devyatka-1413",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1367",
+      "name": "dialogi o rybalke",
+      "url": "https://tv.yandex.ru/channel/dialogi-o-rybalke-1367",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "21",
+      "name": "discovery channel",
+      "url": "https://tv.yandex.ru/channel/discovery-channel-21",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1156",
+      "name": "discovery channel hd",
+      "url": "https://tv.yandex.ru/channel/discovery-channel-hd-1156",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "524",
+      "name": "discovery science",
+      "url": "https://tv.yandex.ru/channel/discovery-science-524",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "740",
+      "name": "discovery vostochnaya evropa",
+      "url": "https://tv.yandex.ru/channel/discovery-vostochnaya-evropa-740",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1227",
+      "name": "docubox hd",
+      "url": "https://tv.yandex.ru/channel/docubox-hd-1227",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1245",
+      "name": "doktor",
+      "url": "https://tv.yandex.ru/channel/doktor-1245",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "715",
+      "name": "dom kino",
+      "url": "https://tv.yandex.ru/channel/dom-kino-715",
+      "logo": "",
+      "name_verified": false
     },
     {
       "id": "1416",
-      "region": "163",
-      "timezone": "Asia/Almaty",
-      "url": "https://tv.yandex.ru/channel/dom-kino-int-1416"
+      "name": "dom kino int",
+      "url": "https://tv.yandex.ru/channel/dom-kino-int-1416",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1213",
+      "name": "dom kino premium",
+      "url": "https://tv.yandex.ru/channel/dom-kino-premium-1213",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "578",
+      "name": "domashnie jivotnye",
+      "url": "https://tv.yandex.ru/channel/domashnie-jivotnye-578",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "5",
+      "name": "domashniy",
+      "url": "https://tv.yandex.ru/channel/domashniy-5",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "166",
+      "name": "don 24",
+      "url": "https://tv.yandex.ru/channel/don-24-166",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1516",
+      "name": "dorama hd",
+      "url": "https://tv.yandex.ru/channel/dorama-hd-1516",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "573",
+      "name": "drayv",
+      "url": "https://tv.yandex.ru/channel/drayv-573",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1146",
+      "name": "dtx",
+      "url": "https://tv.yandex.ru/channel/dtx-1146",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1530",
+      "name": "ducktv",
+      "url": "https://tv.yandex.ru/channel/ducktv-1530",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1471",
+      "name": "duma tv",
+      "url": "https://tv.yandex.ru/channel/duma-tv-1471",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1218",
+      "name": "dushevnoe",
+      "url": "https://tv.yandex.ru/channel/dushevnoe-1218",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "762",
+      "name": "dv guberniya",
+      "url": "https://tv.yandex.ru/channel/dv-guberniya-762",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "764",
+      "name": "dzerjinsk tv",
+      "url": "https://tv.yandex.ru/channel/dzerjinsk-tv-764",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "64",
+      "name": "eda",
+      "url": "https://tv.yandex.ru/channel/eda-64",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "742",
+      "name": "eda premium",
+      "url": "https://tv.yandex.ru/channel/eda-premium-742",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1508",
+      "name": "eda premium mejdunarodnyy",
+      "url": "https://tv.yandex.ru/channel/eda-premium-mejdunarodnyy-1508",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1669",
+      "name": "edim doma s yuliey vysockoy",
+      "url": "https://tv.yandex.ru/channel/edim-doma-s-yuliey-vysockoy-1669",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1167",
+      "name": "efir",
+      "url": "https://tv.yandex.ru/channel/efir-1167",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "211",
+      "name": "ege",
+      "url": "https://tv.yandex.ru/channel/ege-211",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1381",
+      "name": "eho moskvy",
+      "url": "https://tv.yandex.ru/channel/eho-moskvy-1381",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "66",
+      "name": "eho tv",
+      "url": "https://tv.yandex.ru/channel/eho-tv-66",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1234",
+      "name": "ekspress",
+      "url": "https://tv.yandex.ru/channel/ekspress-1234",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1529",
+      "name": "english class hd",
+      "url": "https://tv.yandex.ru/channel/english-class-hd-1529",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "419",
+      "name": "enisey",
+      "url": "https://tv.yandex.ru/channel/enisey-419",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1561",
+      "name": "epic",
+      "url": "https://tv.yandex.ru/channel/epic-1561",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "656",
+      "name": "europa plus tv",
+      "url": "https://tv.yandex.ru/channel/europa-plus-tv-656",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "175",
+      "name": "evraziya",
+      "url": "https://tv.yandex.ru/channel/evraziya-175",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "505",
+      "name": "evrokino",
+      "url": "https://tv.yandex.ru/channel/evrokino-505",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "121",
+      "name": "evronovosti",
+      "url": "https://tv.yandex.ru/channel/evronovosti-121",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "484",
+      "name": "extreme sports",
+      "url": "https://tv.yandex.ru/channel/extreme-sports-484",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1484",
+      "name": "familyjam",
+      "url": "https://tv.yandex.ru/channel/familyjam-1484",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1439",
+      "name": "fan",
+      "url": "https://tv.yandex.ru/channel/fan-1439",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1654",
+      "name": "fantik",
+      "url": "https://tv.yandex.ru/channel/fantik-1654",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1242",
+      "name": "fashion box hd",
+      "url": "https://tv.yandex.ru/channel/fashion-box-hd-1242",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1204",
+      "name": "fashion one 4k",
+      "url": "https://tv.yandex.ru/channel/fashion-one-4k-1204",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "789",
+      "name": "fashion one hd",
+      "url": "https://tv.yandex.ru/channel/fashion-one-hd-789",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "152",
+      "name": "fashion tv",
+      "url": "https://tv.yandex.ru/channel/fashion-tv-152",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "423",
+      "name": "fashion tv hd",
+      "url": "https://tv.yandex.ru/channel/fashion-tv-hd-423",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1243",
+      "name": "fast fun box hd",
+      "url": "https://tv.yandex.ru/channel/fast-fun-box-hd-1243",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "659",
+      "name": "feniks kino",
+      "url": "https://tv.yandex.ru/channel/feniks-kino-659",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1244",
+      "name": "filmbox arthouse",
+      "url": "https://tv.yandex.ru/channel/filmbox-arthouse-1244",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1228",
+      "name": "filmbox hd",
+      "url": "https://tv.yandex.ru/channel/filmbox-hd-1228",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1194",
+      "name": "food network",
+      "url": "https://tv.yandex.ru/channel/food-network-1194",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "148",
+      "name": "foodmanclub",
+      "url": "https://tv.yandex.ru/channel/foodmanclub-148",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "643",
+      "name": "fox",
+      "url": "https://tv.yandex.ru/channel/fox-643",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "790",
+      "name": "fox hd",
+      "url": "https://tv.yandex.ru/channel/fox-hd-790",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "619",
+      "name": "fox life",
+      "url": "https://tv.yandex.ru/channel/fox-life-619",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "553",
+      "name": "fox life hd",
+      "url": "https://tv.yandex.ru/channel/fox-life-hd-553",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "86",
+      "name": "france 24",
+      "url": "https://tv.yandex.ru/channel/france-24-86",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1176",
+      "name": "fuel tv hd",
+      "url": "https://tv.yandex.ru/channel/fuel-tv-hd-1176",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "105",
+      "name": "futbol",
+      "url": "https://tv.yandex.ru/channel/futbol-105",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1446",
+      "name": "futbolnyy",
+      "url": "https://tv.yandex.ru/channel/futbolnyy-1446",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1421",
+      "name": "gagsnetwork",
+      "url": "https://tv.yandex.ru/channel/gagsnetwork-1421",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1166",
+      "name": "ginger hd",
+      "url": "https://tv.yandex.ru/channel/ginger-hd-1166",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "711",
+      "name": "gis samara",
+      "url": "https://tv.yandex.ru/channel/gis-samara-711",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1473",
+      "name": "glazami turista",
+      "url": "https://tv.yandex.ru/channel/glazami-turista-1473",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1474",
+      "name": "glazami turista 4k",
+      "url": "https://tv.yandex.ru/channel/glazami-turista-4k-1474",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1648",
+      "name": "glazami turista fast tv",
+      "url": "https://tv.yandex.ru/channel/glazami-turista-fast-tv-1648",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "62",
+      "name": "global star",
+      "url": "https://tv.yandex.ru/channel/global-star-62",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1250",
+      "name": "gorodskoy",
+      "url": "https://tv.yandex.ru/channel/gorodskoy-1250",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "786",
+      "name": "gorodskoy telekanal",
+      "url": "https://tv.yandex.ru/channel/gorodskoy-telekanal-786",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1619",
+      "name": "gosfilmofond mashina vremeni",
+      "url": "https://tv.yandex.ru/channel/gosfilmofond-mashina-vremeni-1619",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "145",
+      "name": "groznyy",
+      "url": "https://tv.yandex.ru/channel/groznyy-145",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1074",
+      "name": "gtrk krym",
+      "url": "https://tv.yandex.ru/channel/gtrk-krym-1074",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "155",
+      "name": "guberniya",
+      "url": "https://tv.yandex.ru/channel/guberniya-155",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1190",
+      "name": "guberniya 33",
+      "url": "https://tv.yandex.ru/channel/guberniya-33-1190",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "247",
+      "name": "guberniya samara",
+      "url": "https://tv.yandex.ru/channel/guberniya-samara-247",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "707",
+      "name": "gulli girl",
+      "url": "https://tv.yandex.ru/channel/gulli-girl-707",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "196",
+      "name": "habar 24",
+      "url": "https://tv.yandex.ru/channel/habar-24-196",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1391",
+      "name": "habarovsk",
+      "url": "https://tv.yandex.ru/channel/habarovsk-1391",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "80",
+      "name": "hd media",
+      "url": "https://tv.yandex.ru/channel/hd-media-80",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "528",
+      "name": "hdl",
+      "url": "https://tv.yandex.ru/channel/hdl-528",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1441",
+      "name": "hgtv",
+      "url": "https://tv.yandex.ru/channel/hgtv-1441",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "194",
+      "name": "hit",
+      "url": "https://tv.yandex.ru/channel/hit-194",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1459",
+      "name": "hit hd",
+      "url": "https://tv.yandex.ru/channel/hit-hd-1459",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "75",
+      "name": "hitv",
+      "url": "https://tv.yandex.ru/channel/hitv-75",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1643",
+      "name": "hochu vse znat",
+      "url": "https://tv.yandex.ru/channel/hochu-vse-znat-1643",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1447",
+      "name": "hokkeynyy",
+      "url": "https://tv.yandex.ru/channel/hokkeynyy-1447",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1419",
+      "name": "huzur tv",
+      "url": "https://tv.yandex.ru/channel/huzur-tv-1419",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "424",
+      "name": "illyuzion",
+      "url": "https://tv.yandex.ru/channel/illyuzion-424",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "700",
+      "name": "indiyskoe kino",
+      "url": "https://tv.yandex.ru/channel/indiyskoe-kino-700",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1172",
+      "name": "insight ultra hd",
+      "url": "https://tv.yandex.ru/channel/insight-ultra-hd-1172",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1665",
+      "name": "ishcheyki",
+      "url": "https://tv.yandex.ru/channel/ishcheyki-1665",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "794",
+      "name": "istoriya",
+      "url": "https://tv.yandex.ru/channel/istoriya-794",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "96",
+      "name": "izvestiya",
+      "url": "https://tv.yandex.ru/channel/izvestiya-96",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "174",
+      "name": "jar ptica",
+      "url": "https://tv.yandex.ru/channel/jar-ptica-174",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "440",
+      "name": "jara",
+      "url": "https://tv.yandex.ru/channel/jara-440",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "569",
+      "name": "jimjam",
+      "url": "https://tv.yandex.ru/channel/jimjam-569",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1134",
+      "name": "jivaya planeta",
+      "url": "https://tv.yandex.ru/channel/jivaya-planeta-1134",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1090",
+      "name": "jivaya priroda",
+      "url": "https://tv.yandex.ru/channel/jivaya-priroda-1090",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "421",
+      "name": "jivi",
+      "url": "https://tv.yandex.ru/channel/jivi-421",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1475",
+      "name": "jivi aktivno hd",
+      "url": "https://tv.yandex.ru/channel/jivi-aktivno-hd-1475",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1663",
+      "name": "jivoy",
+      "url": "https://tv.yandex.ru/channel/jivoy-1663",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "241",
+      "name": "joy cook",
+      "url": "https://tv.yandex.ru/channel/joy-cook-241",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "232",
+      "name": "kaleydoskop tv",
+      "url": "https://tv.yandex.ru/channel/kaleydoskop-tv-232",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1449",
+      "name": "kamedi",
+      "url": "https://tv.yandex.ru/channel/kamedi-1449",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "517",
+      "name": "kanal 12",
+      "url": "https://tv.yandex.ru/channel/kanal-12-517",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "20",
+      "name": "karusel",
+      "url": "https://tv.yandex.ru/channel/karusel-20",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "554",
+      "name": "karusel int",
+      "url": "https://tv.yandex.ru/channel/karusel-int-554",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1270",
+      "name": "kaskad 24",
+      "url": "https://tv.yandex.ru/channel/kaskad-24-1270",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "160",
+      "name": "katun 24",
+      "url": "https://tv.yandex.ru/channel/katun-24-160",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1382",
+      "name": "kavkaz 24",
+      "url": "https://tv.yandex.ru/channel/kavkaz-24-1382",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "216",
+      "name": "kazakh tv",
+      "url": "https://tv.yandex.ru/channel/kazakh-tv-216",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1328",
+      "name": "kbs rus",
+      "url": "https://tv.yandex.ru/channel/kbs-rus-1328",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "562",
+      "name": "khl",
+      "url": "https://tv.yandex.ru/channel/khl-562",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "796",
+      "name": "khl hd",
+      "url": "https://tv.yandex.ru/channel/khl-hd-796",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1650",
+      "name": "kids tv hit",
+      "url": "https://tv.yandex.ru/channel/kids-tv-hit-1650",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1515",
+      "name": "kidstv",
+      "url": "https://tv.yandex.ru/channel/kidstv-1515",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1478",
+      "name": "kineko",
+      "url": "https://tv.yandex.ru/channel/kineko-1478",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1617",
+      "name": "kino i jizn",
+      "url": "https://tv.yandex.ru/channel/kino-i-jizn-1617",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "795",
+      "name": "kino tv",
+      "url": "https://tv.yandex.ru/channel/kino-tv-795",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "586",
+      "name": "kinohit",
+      "url": "https://tv.yandex.ru/channel/kinohit-586",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1423",
+      "name": "kinojam 1",
+      "url": "https://tv.yandex.ru/channel/kinojam-1-1423",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1424",
+      "name": "kinojam 2",
+      "url": "https://tv.yandex.ru/channel/kinojam-2-1424",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1649",
+      "name": "kinojam 3",
+      "url": "https://tv.yandex.ru/channel/kinojam-3-1649",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "710",
+      "name": "kinokomediya",
+      "url": "https://tv.yandex.ru/channel/kinokomediya-710",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1527",
+      "name": "kinoman",
+      "url": "https://tv.yandex.ru/channel/kinoman-1527",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1387",
+      "name": "kinomenyu hd",
+      "url": "https://tv.yandex.ru/channel/kinomenyu-hd-1387",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "635",
+      "name": "kinomiks",
+      "url": "https://tv.yandex.ru/channel/kinomiks-635",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1592",
+      "name": "kinomult",
+      "url": "https://tv.yandex.ru/channel/kinomult-1592",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "391",
+      "name": "kinopokaz",
+      "url": "https://tv.yandex.ru/channel/kinopokaz-391",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "678",
+      "name": "kinopokaz hd 2",
+      "url": "https://tv.yandex.ru/channel/kinopokaz-hd-2-678",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "595",
+      "name": "kinopremera",
+      "url": "https://tv.yandex.ru/channel/kinopremera-595",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1147",
+      "name": "kinopremiumhd",
+      "url": "https://tv.yandex.ru/channel/kinopremiumhd-1147",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "766",
+      "name": "kinosemya",
+      "url": "https://tv.yandex.ru/channel/kinosemya-766",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "701",
+      "name": "kinoseriya",
+      "url": "https://tv.yandex.ru/channel/kinoseriya-701",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "551",
+      "name": "kinosvidanie",
+      "url": "https://tv.yandex.ru/channel/kinosvidanie-551",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1628",
+      "name": "kinotv",
+      "url": "https://tv.yandex.ru/channel/kinotv-1628",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1437",
+      "name": "kinoujas",
+      "url": "https://tv.yandex.ru/channel/kinoujas-1437",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1558",
+      "name": "kion hit",
+      "url": "https://tv.yandex.ru/channel/kion-hit-1558",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "97",
+      "name": "klassika kino",
+      "url": "https://tv.yandex.ru/channel/klassika-kino-97",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1417",
+      "name": "klyuch",
+      "url": "https://tv.yandex.ru/channel/klyuch-1417",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1660",
+      "name": "klyukvatv",
+      "url": "https://tv.yandex.ru/channel/klyukvatv-1660",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1661",
+      "name": "knopka",
+      "url": "https://tv.yandex.ru/channel/knopka-1661",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1412",
+      "name": "kolyma plyus",
+      "url": "https://tv.yandex.ru/channel/kolyma-plyus-1412",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1159",
+      "name": "komediya",
+      "url": "https://tv.yandex.ru/channel/komediya-1159",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1589",
+      "name": "kongress tv",
+      "url": "https://tv.yandex.ru/channel/kongress-tv-1589",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1184",
+      "name": "konnyy mir",
+      "url": "https://tv.yandex.ru/channel/konnyy-mir-1184",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "208",
+      "name": "krasnaya liniya",
+      "url": "https://tv.yandex.ru/channel/krasnaya-liniya-208",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1254",
+      "name": "krasnodar on layn",
+      "url": "https://tv.yandex.ru/channel/krasnodar-on-layn-1254",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "199",
+      "name": "krik tv",
+      "url": "https://tv.yandex.ru/channel/krik-tv-199",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1574",
+      "name": "kriminalnoe",
+      "url": "https://tv.yandex.ru/channel/kriminalnoe-1574",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1376",
+      "name": "krym 24",
+      "url": "https://tv.yandex.ru/channel/krym-24-1376",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "685",
+      "name": "kto est kto",
+      "url": "https://tv.yandex.ru/channel/kto-est-kto-685",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "74",
+      "name": "kuban 24",
+      "url": "https://tv.yandex.ru/channel/kuban-24-74",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "618",
+      "name": "kuhnya tv",
+      "url": "https://tv.yandex.ru/channel/kuhnya-tv-618",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "14",
+      "name": "kultura",
+      "url": "https://tv.yandex.ru/channel/kultura-14",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "752",
+      "name": "kuray",
+      "url": "https://tv.yandex.ru/channel/kuray-752",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1255",
+      "name": "kurganru",
+      "url": "https://tv.yandex.ru/channel/kurganru-1255",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1645",
+      "name": "kuzbass pervyy",
+      "url": "https://tv.yandex.ru/channel/kuzbass-pervyy-1645",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1192",
+      "name": "kvn tv",
+      "url": "https://tv.yandex.ru/channel/kvn-tv-1192",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1618",
+      "name": "lapki live",
+      "url": "https://tv.yandex.ru/channel/lapki-live-1618",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1575",
+      "name": "lavstori",
+      "url": "https://tv.yandex.ru/channel/lavstori-1575",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1107",
+      "name": "ldpr tv",
+      "url": "https://tv.yandex.ru/channel/ldpr-tv-1107",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1470",
+      "name": "lenta",
+      "url": "https://tv.yandex.ru/channel/lenta-1470",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1480",
+      "name": "leva",
+      "url": "https://tv.yandex.ru/channel/leva-1480",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "153",
+      "name": "lipeckoe vremya",
+      "url": "https://tv.yandex.ru/channel/lipeckoe-vremya-153",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1253",
+      "name": "lrt",
+      "url": "https://tv.yandex.ru/channel/lrt-1253",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1666",
+      "name": "luch",
+      "url": "https://tv.yandex.ru/channel/luch-1666",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1432",
+      "name": "luch almetevsk",
+      "url": "https://tv.yandex.ru/channel/luch-almetevsk-1432",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "494",
+      "name": "luxe hd",
+      "url": "https://tv.yandex.ru/channel/luxe-hd-494",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "542",
+      "name": "luxetv",
+      "url": "https://tv.yandex.ru/channel/luxetv-542",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "785",
+      "name": "luxury",
+      "url": "https://tv.yandex.ru/channel/luxury-785",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "472",
+      "name": "lya minor tv",
+      "url": "https://tv.yandex.ru/channel/lya-minor-tv-472",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1576",
+      "name": "lyubimoe",
+      "url": "https://tv.yandex.ru/channel/lyubimoe-1576",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1436",
+      "name": "m 1 global",
+      "url": "https://tv.yandex.ru/channel/m-1-global-1436",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "622",
+      "name": "mama",
+      "url": "https://tv.yandex.ru/channel/mama-622",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1173",
+      "name": "match arena",
+      "url": "https://tv.yandex.ru/channel/match-arena-1173",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "547",
+      "name": "match boec",
+      "url": "https://tv.yandex.ru/channel/match-boec-547",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "646",
+      "name": "match futbol 1",
+      "url": "https://tv.yandex.ru/channel/match-futbol-1-646",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "801",
+      "name": "match futbol 1 hd",
+      "url": "https://tv.yandex.ru/channel/match-futbol-1-hd-801",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "593",
+      "name": "match futbol 2",
+      "url": "https://tv.yandex.ru/channel/match-futbol-2-593",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "800",
+      "name": "match futbol 2 hd",
+      "url": "https://tv.yandex.ru/channel/match-futbol-2-hd-800",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "797",
+      "name": "match futbol 3",
+      "url": "https://tv.yandex.ru/channel/match-futbol-3-797",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1174",
+      "name": "match igra",
+      "url": "https://tv.yandex.ru/channel/match-igra-1174",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1177",
+      "name": "match planeta",
+      "url": "https://tv.yandex.ru/channel/match-planeta-1177",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "197",
+      "name": "match premer",
+      "url": "https://tv.yandex.ru/channel/match-premer-197",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1356",
+      "name": "match strana",
+      "url": "https://tv.yandex.ru/channel/match-strana-1356",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "49",
+      "name": "match tv",
+      "url": "https://tv.yandex.ru/channel/match-tv-49",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "178",
+      "name": "matur tv",
+      "url": "https://tv.yandex.ru/channel/matur-tv-178",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "583",
+      "name": "mcm top",
+      "url": "https://tv.yandex.ru/channel/mcm-top-583",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1656",
+      "name": "mechta",
+      "url": "https://tv.yandex.ru/channel/mechta-1656",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1472",
+      "name": "megapolis hd",
+      "url": "https://tv.yandex.ru/channel/megapolis-hd-1472",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "600",
+      "name": "mezzo",
+      "url": "https://tv.yandex.ru/channel/mezzo-600",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "702",
+      "name": "mezzo live hd",
+      "url": "https://tv.yandex.ru/channel/mezzo-live-hd-702",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "743",
+      "name": "mgm hd",
+      "url": "https://tv.yandex.ru/channel/mgm-hd-743",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1295",
+      "name": "mig tv",
+      "url": "https://tv.yandex.ru/channel/mig-tv-1295",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1636",
+      "name": "minijam",
+      "url": "https://tv.yandex.ru/channel/minijam-1636",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "98",
+      "name": "mir 24",
+      "url": "https://tv.yandex.ru/channel/mir-24-98",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "54",
+      "name": "mir",
+      "url": "https://tv.yandex.ru/channel/mir-54",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "204",
+      "name": "mir belogorya",
+      "url": "https://tv.yandex.ru/channel/mir-belogorya-204",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "209",
+      "name": "mir seriala",
+      "url": "https://tv.yandex.ru/channel/mir-seriala-209",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "244",
+      "name": "mir vokrug",
+      "url": "https://tv.yandex.ru/channel/mir-vokrug-244",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1562",
+      "name": "mixm",
+      "url": "https://tv.yandex.ru/channel/mixm-1562",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1390",
+      "name": "mordoviya 24",
+      "url": "https://tv.yandex.ru/channel/mordoviya-24-1390",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1420",
+      "name": "mosfilm zolotaya kollekciya",
+      "url": "https://tv.yandex.ru/channel/mosfilm-zolotaya-kollekciya-1420",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "73",
+      "name": "moskva 24",
+      "url": "https://tv.yandex.ru/channel/moskva-24-73",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "641",
+      "name": "moskva doverie",
+      "url": "https://tv.yandex.ru/channel/moskva-doverie-641",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1658",
+      "name": "moto drayv",
+      "url": "https://tv.yandex.ru/channel/moto-drayv-1658",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "236",
+      "name": "motorsport tv",
+      "url": "https://tv.yandex.ru/channel/motorsport-tv-236",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "653",
+      "name": "moya planeta",
+      "url": "https://tv.yandex.ru/channel/moya-planeta-653",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1531",
+      "name": "moya stihiya",
+      "url": "https://tv.yandex.ru/channel/moya-stihiya-1531",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "751",
+      "name": "mtv",
+      "url": "https://tv.yandex.ru/channel/mtv-751",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1206",
+      "name": "mtv dance international",
+      "url": "https://tv.yandex.ru/channel/mtv-dance-international-1206",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1207",
+      "name": "mtv hits international",
+      "url": "https://tv.yandex.ru/channel/mtv-hits-international-1207",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "513",
+      "name": "mtv live international hd",
+      "url": "https://tv.yandex.ru/channel/mtv-live-international-hd-513",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1205",
+      "name": "mtv rocks international",
+      "url": "https://tv.yandex.ru/channel/mtv-rocks-international-1205",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1145",
+      "name": "mujskoe kino",
+      "url": "https://tv.yandex.ru/channel/mujskoe-kino-1145",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1238",
+      "name": "mujskoe kino hd",
+      "url": "https://tv.yandex.ru/channel/mujskoe-kino-hd-1238",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "412",
+      "name": "mujskoy",
+      "url": "https://tv.yandex.ru/channel/mujskoy-412",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1533",
+      "name": "mujskoy bez reklamy",
+      "url": "https://tv.yandex.ru/channel/mujskoy-bez-reklamy-1533",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1080",
+      "name": "mult",
+      "url": "https://tv.yandex.ru/channel/mult-1080",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "246",
+      "name": "multilandiya",
+      "url": "https://tv.yandex.ru/channel/multilandiya-246",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1440",
+      "name": "multimuzyka",
+      "url": "https://tv.yandex.ru/channel/multimuzyka-1440",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1396",
+      "name": "multsezon",
+      "url": "https://tv.yandex.ru/channel/multsezon-1396",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1178",
+      "name": "museum hd",
+      "url": "https://tv.yandex.ru/channel/museum-hd-1178",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "634",
+      "name": "musicbox tv",
+      "url": "https://tv.yandex.ru/channel/musicbox-tv-634",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "55",
+      "name": "muz tv",
+      "url": "https://tv.yandex.ru/channel/muz-tv-55",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "233",
+      "name": "muzsoyuz",
+      "url": "https://tv.yandex.ru/channel/muzsoyuz-233",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "671",
+      "name": "muzyka pervogo",
+      "url": "https://tv.yandex.ru/channel/muzyka-pervogo-671",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1567",
+      "name": "my",
+      "url": "https://tv.yandex.ru/channel/my-1567",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "434",
+      "name": "myzentv",
+      "url": "https://tv.yandex.ru/channel/myzentv-434",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "775",
+      "name": "nacionalnoe televidenie chuvashii chavash en",
+      "url": "https://tv.yandex.ru/channel/nacionalnoe-televidenie-chuvashii-chavash-en-775",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1203",
+      "name": "nacionalnyy jilishchnyy kanal",
+      "url": "https://tv.yandex.ru/channel/nacionalnyy-jilishchnyy-kanal-1203",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "127",
+      "name": "nadejda",
+      "url": "https://tv.yandex.ru/channel/nadejda-127",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "395",
+      "name": "nano",
+      "url": "https://tv.yandex.ru/channel/nano-395",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1559",
+      "name": "narod vse vidit",
+      "url": "https://tv.yandex.ru/channel/narod-vse-vidit-1559",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1217",
+      "name": "nash detektiv",
+      "url": "https://tv.yandex.ru/channel/nash-detektiv-1217",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1451",
+      "name": "nash kinopokaz hd",
+      "url": "https://tv.yandex.ru/channel/nash-kinopokaz-hd-1451",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "91",
+      "name": "nasha sibir",
+      "url": "https://tv.yandex.ru/channel/nasha-sibir-91",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1455",
+      "name": "nashe mujskoe hd",
+      "url": "https://tv.yandex.ru/channel/nashe-mujskoe-hd-1455",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1637",
+      "name": "nashe nasledie",
+      "url": "https://tv.yandex.ru/channel/nashe-nasledie-1637",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "565",
+      "name": "nashe novoe kino",
+      "url": "https://tv.yandex.ru/channel/nashe-novoe-kino-565",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "577",
+      "name": "nastoyashchee strashnoe televidenie",
+      "url": "https://tv.yandex.ru/channel/nastoyashchee-strashnoe-televidenie-577",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "459",
+      "name": "nat geo wild",
+      "url": "https://tv.yandex.ru/channel/nat-geo-wild-459",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "704",
+      "name": "nat geo wild hd",
+      "url": "https://tv.yandex.ru/channel/nat-geo-wild-hd-704",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "418",
+      "name": "national geographic",
+      "url": "https://tv.yandex.ru/channel/national-geographic-418",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "516",
+      "name": "national geographic hd",
+      "url": "https://tv.yandex.ru/channel/national-geographic-hd-516",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "674",
+      "name": "nauka",
+      "url": "https://tv.yandex.ru/channel/nauka-674",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "100",
+      "name": "neizvestnaya planeta",
+      "url": "https://tv.yandex.ru/channel/neizvestnaya-planeta-100",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1535",
+      "name": "neizvestnaya rossiya",
+      "url": "https://tv.yandex.ru/channel/neizvestnaya-rossiya-1535",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1325",
+      "name": "nezavisimoe televidenie sevastopolya nts",
+      "url": "https://tv.yandex.ru/channel/nezavisimoe-televidenie-sevastopolya-nts-1325",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "734",
+      "name": "nhk world japan",
+      "url": "https://tv.yandex.ru/channel/nhk-world-japan-734",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "731",
+      "name": "nick jr",
+      "url": "https://tv.yandex.ru/channel/nick-jr-731",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "532",
+      "name": "nickelodeon hd",
+      "url": "https://tv.yandex.ru/channel/nickelodeon-hd-532",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "129",
+      "name": "nika tv",
+      "url": "https://tv.yandex.ru/channel/nika-tv-129",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "696",
+      "name": "nntv",
+      "url": "https://tv.yandex.ru/channel/nntv-696",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "691",
+      "name": "nostalgiya",
+      "url": "https://tv.yandex.ru/channel/nostalgiya-691",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "473",
+      "name": "novgorodskoe oblastnoe televidenie",
+      "url": "https://tv.yandex.ru/channel/novgorodskoe-oblastnoe-televidenie-473",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1374",
+      "name": "novoe radio",
+      "url": "https://tv.yandex.ru/channel/novoe-radio-1374",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1560",
+      "name": "novyy igrovoy kanal",
+      "url": "https://tv.yandex.ru/channel/novyy-igrovoy-kanal-1560",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1220",
+      "name": "novyy mir",
+      "url": "https://tv.yandex.ru/channel/novyy-mir-1220",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1249",
+      "name": "ntm narodnoe televidenie mordovii",
+      "url": "https://tv.yandex.ru/channel/ntm-narodnoe-televidenie-mordovii-1249",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1186",
+      "name": "ntrk ingushetiya",
+      "url": "https://tv.yandex.ru/channel/ntrk-ingushetiya-1186",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1481",
+      "name": "nts",
+      "url": "https://tv.yandex.ru/channel/nts-1481",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "11",
+      "name": "ntv",
+      "url": "https://tv.yandex.ru/channel/ntv-11",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1468",
+      "name": "ntv hit",
+      "url": "https://tv.yandex.ru/channel/ntv-hit-1468",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "531",
+      "name": "ntv mir",
+      "url": "https://tv.yandex.ru/channel/ntv-mir-531",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "92",
+      "name": "ntv pravo",
+      "url": "https://tv.yandex.ru/channel/ntv-pravo-92",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "93",
+      "name": "ntv serial",
+      "url": "https://tv.yandex.ru/channel/ntv-serial-93",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "94",
+      "name": "ntv stil",
+      "url": "https://tv.yandex.ru/channel/ntv-stil-94",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "759",
+      "name": "nvk saha",
+      "url": "https://tv.yandex.ru/channel/nvk-saha-759",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1225",
+      "name": "o",
+      "url": "https://tv.yandex.ru/channel/o-1225",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1332",
+      "name": "o kino",
+      "url": "https://tv.yandex.ru/channel/o-kino-1332",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "107",
+      "name": "o2tv",
+      "url": "https://tv.yandex.ru/channel/o2tv-107",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1170",
+      "name": "obkom",
+      "url": "https://tv.yandex.ru/channel/obkom-1170",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "23",
+      "name": "oblastnoe televidenie",
+      "url": "https://tv.yandex.ru/channel/oblastnoe-televidenie-23",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "51",
+      "name": "obshchestvennoe televidenie rossii",
+      "url": "https://tv.yandex.ru/channel/obshchestvennoe-televidenie-rossii-51",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "71",
+      "name": "ocean tv",
+      "url": "https://tv.yandex.ru/channel/ocean-tv-71",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "621",
+      "name": "ohota i rybalka",
+      "url": "https://tv.yandex.ru/channel/ohota-i-rybalka-621",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "430",
+      "name": "ohotnik i rybolov",
+      "url": "https://tv.yandex.ru/channel/ohotnik-i-rybolov-430",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "69",
+      "name": "ohotnik i rybolov",
+      "url": "https://tv.yandex.ru/channel/ohotnik-i-rybolov-69",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1185",
+      "name": "ohotnik i rybolov hd",
+      "url": "https://tv.yandex.ru/channel/ohotnik-i-rybolov-hd-1185",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1495",
+      "name": "okkosport",
+      "url": "https://tv.yandex.ru/channel/okkosport-1495",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1551",
+      "name": "omsktv",
+      "url": "https://tv.yandex.ru/channel/omsktv-1551",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "221",
+      "name": "orenburgskoe regionalnoe televidenie",
+      "url": "https://tv.yandex.ru/channel/orenburgskoe-regionalnoe-televidenie-221",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "511",
+      "name": "orujie",
+      "url": "https://tv.yandex.ru/channel/orujie-511",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "158",
+      "name": "osetiya iryston",
+      "url": "https://tv.yandex.ru/channel/osetiya-iryston-158",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1149",
+      "name": "ostrosyujetnoe hd",
+      "url": "https://tv.yandex.ru/channel/ostrosyujetnoe-hd-1149",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1647",
+      "name": "otchizna",
+      "url": "https://tv.yandex.ru/channel/otchizna-1647",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1199",
+      "name": "otkrytyy mir",
+      "url": "https://tv.yandex.ru/channel/otkrytyy-mir-1199",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "181",
+      "name": "ots",
+      "url": "https://tv.yandex.ru/channel/ots-181",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "460",
+      "name": "otv",
+      "url": "https://tv.yandex.ru/channel/otv-460",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "130",
+      "name": "otv chelyabinsk",
+      "url": "https://tv.yandex.ru/channel/otv-chelyabinsk-130",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1209",
+      "name": "paramount channel",
+      "url": "https://tv.yandex.ru/channel/paramount-channel-1209",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1600",
+      "name": "patriot",
+      "url": "https://tv.yandex.ru/channel/patriot-1600",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1379",
+      "name": "perpetuum mobile",
+      "url": "https://tv.yandex.ru/channel/perpetuum-mobile-1379",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "16",
+      "name": "pervyy",
+      "url": "https://tv.yandex.ru/channel/pervyy-16",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "413",
+      "name": "pervyy delovoy",
+      "url": "https://tv.yandex.ru/channel/pervyy-delovoy-413",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "461",
+      "name": "pervyy gorodskoy",
+      "url": "https://tv.yandex.ru/channel/pervyy-gorodskoy-461",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "763",
+      "name": "pervyy hd",
+      "url": "https://tv.yandex.ru/channel/pervyy-hd-763",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1444",
+      "name": "pervyy kosmicheskiy",
+      "url": "https://tv.yandex.ru/channel/pervyy-kosmicheskiy-1444",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1646",
+      "name": "pervyy oblastnoy",
+      "url": "https://tv.yandex.ru/channel/pervyy-oblastnoy-1646",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "123",
+      "name": "pervyy tulskiy",
+      "url": "https://tv.yandex.ru/channel/pervyy-tulskiy-123",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "212",
+      "name": "pervyy vegetarianskiy",
+      "url": "https://tv.yandex.ru/channel/pervyy-vegetarianskiy-212",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "782",
+      "name": "pervyy yaroslavskiy",
+      "url": "https://tv.yandex.ru/channel/pervyy-yaroslavskiy-782",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1266",
+      "name": "pes i ko",
+      "url": "https://tv.yandex.ru/channel/pes-i-ko-1266",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "245",
+      "name": "pingvin lolo",
+      "url": "https://tv.yandex.ru/channel/pingvin-lolo-245",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1442",
+      "name": "plan b",
+      "url": "https://tv.yandex.ru/channel/plan-b-1442",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1355",
+      "name": "pobeda",
+      "url": "https://tv.yandex.ru/channel/pobeda-1355",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1246",
+      "name": "poehali",
+      "url": "https://tv.yandex.ru/channel/poehali-1246",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "499",
+      "name": "priklyucheniya hd",
+      "url": "https://tv.yandex.ru/channel/priklyucheniya-hd-499",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "58",
+      "name": "pro biznes",
+      "url": "https://tv.yandex.ru/channel/pro-biznes-58",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1448",
+      "name": "pro lyubov",
+      "url": "https://tv.yandex.ru/channel/pro-lyubov-1448",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "159",
+      "name": "prodvijenie",
+      "url": "https://tv.yandex.ru/channel/prodvijenie-159",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "787",
+      "name": "prodvijenie",
+      "url": "https://tv.yandex.ru/channel/prodvijenie-787",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1140",
+      "name": "prodvijenie set",
+      "url": "https://tv.yandex.ru/channel/prodvijenie-set-1140",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "658",
+      "name": "prosveshchenie",
+      "url": "https://tv.yandex.ru/channel/prosveshchenie-658",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "538",
+      "name": "psihologiya 21",
+      "url": "https://tv.yandex.ru/channel/psihologiya-21-538",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "42",
+      "name": "pyatnica",
+      "url": "https://tv.yandex.ru/channel/pyatnica-42",
+      "logo": "",
+      "name_verified": false
     },
     {
       "id": "1262",
-      "region": "10309",
-      "timezone": "Asia/Bishkek",
-      "url": "https://tv.yandex.ru/channel/pyatnica-international-1262"
+      "name": "pyatnica international",
+      "url": "https://tv.yandex.ru/channel/pyatnica-international-1262",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "12",
+      "name": "pyatyy kanal",
+      "url": "https://tv.yandex.ru/channel/pyatyy-kanal-12",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1570",
+      "name": "q arena",
+      "url": "https://tv.yandex.ru/channel/q-arena-1570",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1571",
+      "name": "q footboll",
+      "url": "https://tv.yandex.ru/channel/q-footboll-1571",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1572",
+      "name": "q league",
+      "url": "https://tv.yandex.ru/channel/q-league-1572",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1429",
+      "name": "q sport",
+      "url": "https://tv.yandex.ru/channel/q-sport-1429",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "185",
+      "name": "radost moya",
+      "url": "https://tv.yandex.ru/channel/radost-moya-185",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "110",
+      "name": "ratnik",
+      "url": "https://tv.yandex.ru/channel/ratnik-110",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "18",
+      "name": "rbk",
+      "url": "https://tv.yandex.ru/channel/rbk-18",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1236",
+      "name": "region 29",
+      "url": "https://tv.yandex.ru/channel/region-29-1236",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1393",
+      "name": "region 67",
+      "url": "https://tv.yandex.ru/channel/region-67-1393",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "30",
+      "name": "ren",
+      "url": "https://tv.yandex.ru/channel/ren-30",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1183",
+      "name": "reporter 73",
+      "url": "https://tv.yandex.ru/channel/reporter-73-1183",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "382",
+      "name": "retro tv",
+      "url": "https://tv.yandex.ru/channel/retro-tv-382",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1375",
+      "name": "rifey tv",
+      "url": "https://tv.yandex.ru/channel/rifey-tv-1375",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "575",
+      "name": "rjd",
+      "url": "https://tv.yandex.ru/channel/rjd-575",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "386",
+      "name": "rodnoe kino",
+      "url": "https://tv.yandex.ru/channel/rodnoe-kino-386",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1641",
+      "name": "roman",
+      "url": "https://tv.yandex.ru/channel/roman-1641",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1552",
+      "name": "romance",
+      "url": "https://tv.yandex.ru/channel/romance-1552",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1579",
+      "name": "romantichnoe hd",
+      "url": "https://tv.yandex.ru/channel/romantichnoe-hd-1579",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "31",
+      "name": "rossiya 1",
+      "url": "https://tv.yandex.ru/channel/rossiya-1-31",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "65",
+      "name": "rossiya 1 hd",
+      "url": "https://tv.yandex.ru/channel/rossiya-1-hd-65",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "435",
+      "name": "rossiya planeta",
+      "url": "https://tv.yandex.ru/channel/rossiya-planeta-435",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1258",
+      "name": "rt doc",
+      "url": "https://tv.yandex.ru/channel/rt-doc-1258",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "82",
+      "name": "rtd",
+      "url": "https://tv.yandex.ru/channel/rtd-82",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1169",
+      "name": "rtg international",
+      "url": "https://tv.yandex.ru/channel/rtg-international-1169",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1464",
+      "name": "rtk zabaykale",
+      "url": "https://tv.yandex.ru/channel/rtk-zabaykale-1464",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "154",
+      "name": "rts abakan",
+      "url": "https://tv.yandex.ru/channel/rts-abakan-154",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "559",
+      "name": "rtv lyubimoe kino",
+      "url": "https://tv.yandex.ru/channel/rtv-lyubimoe-kino-559",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "169",
+      "name": "rtvi",
+      "url": "https://tv.yandex.ru/channel/rtvi-169",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "70",
+      "name": "russia today",
+      "url": "https://tv.yandex.ru/channel/russia-today-70",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1229",
+      "name": "russian extreme ultra hd",
+      "url": "https://tv.yandex.ru/channel/russian-extreme-ultra-hd-1229",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "177",
+      "name": "russian musicbox",
+      "url": "https://tv.yandex.ru/channel/russian-musicbox-177",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "168",
+      "name": "russian travel guide",
+      "url": "https://tv.yandex.ru/channel/russian-travel-guide-168",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "638",
+      "name": "russian travel guide",
+      "url": "https://tv.yandex.ru/channel/russian-travel-guide-638",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1627",
+      "name": "russkaya istoriya",
+      "url": "https://tv.yandex.ru/channel/russkaya-istoriya-1627",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "771",
+      "name": "russkiy bestseller",
+      "url": "https://tv.yandex.ru/channel/russkiy-bestseller-771",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1137",
+      "name": "russkiy detektiv",
+      "url": "https://tv.yandex.ru/channel/russkiy-detektiv-1137",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1392",
+      "name": "russkiy ekstrim",
+      "url": "https://tv.yandex.ru/channel/russkiy-ekstrim-1392",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "523",
+      "name": "russkiy ekstrim",
+      "url": "https://tv.yandex.ru/channel/russkiy-ekstrim-523",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "402",
+      "name": "russkiy illyuzion",
+      "url": "https://tv.yandex.ru/channel/russkiy-illyuzion-402",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1601",
+      "name": "russkiy korabl",
+      "url": "https://tv.yandex.ru/channel/russkiy-korabl-1601",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "520",
+      "name": "russkiy roman",
+      "url": "https://tv.yandex.ru/channel/russkiy-roman-520",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "156",
+      "name": "russkiy sever",
+      "url": "https://tv.yandex.ru/channel/russkiy-sever-156",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "77",
+      "name": "rutv",
+      "url": "https://tv.yandex.ru/channel/rutv-77",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "176",
+      "name": "rybinsk 40",
+      "url": "https://tv.yandex.ru/channel/rybinsk-40-176",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1141",
+      "name": "ryjiy",
+      "url": "https://tv.yandex.ru/channel/ryjiy-1141",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "226",
+      "name": "s1",
+      "url": "https://tv.yandex.ru/channel/s1-226",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1351",
+      "name": "samara 24",
+      "url": "https://tv.yandex.ru/channel/samara-24-1351",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1371",
+      "name": "samotlor",
+      "url": "https://tv.yandex.ru/channel/samotlor-1371",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "48",
+      "name": "sankt peterburg",
+      "url": "https://tv.yandex.ru/channel/sankt-peterburg-48",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1479",
+      "name": "sapfir",
+      "url": "https://tv.yandex.ru/channel/sapfir-1479",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "645",
+      "name": "sarafan",
+      "url": "https://tv.yandex.ru/channel/sarafan-645",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "180",
+      "name": "saratov 24",
+      "url": "https://tv.yandex.ru/channel/saratov-24-180",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1573",
+      "name": "scream",
+      "url": "https://tv.yandex.ru/channel/scream-1573",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1099",
+      "name": "setanta sport",
+      "url": "https://tv.yandex.ru/channel/setanta-sport-1099",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "163",
+      "name": "seym",
+      "url": "https://tv.yandex.ru/channel/seym-163",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "644",
+      "name": "shanson tb",
+      "url": "https://tv.yandex.ru/channel/shanson-tb-644",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1208",
+      "name": "shant premium",
+      "url": "https://tv.yandex.ru/channel/shant-premium-1208",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1662",
+      "name": "shef nauchit",
+      "url": "https://tv.yandex.ru/channel/shef-nauchit-1662",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "432",
+      "name": "shokiruyushchee",
+      "url": "https://tv.yandex.ru/channel/shokiruyushchee-432",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "537",
+      "name": "shot tv",
+      "url": "https://tv.yandex.ru/channel/shot-tv-537",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "231",
+      "name": "skazki zayki",
+      "url": "https://tv.yandex.ru/channel/skazki-zayki-231",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1269",
+      "name": "smaylik tv",
+      "url": "https://tv.yandex.ru/channel/smaylik-tv-1269",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1630",
+      "name": "smotrim 100 detskoe",
+      "url": "https://tv.yandex.ru/channel/smotrim-100-detskoe-1630",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1635",
+      "name": "smotrim 100 fakty",
+      "url": "https://tv.yandex.ru/channel/smotrim-100-fakty-1635",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1670",
+      "name": "smotrim 100 gorkogo",
+      "url": "https://tv.yandex.ru/channel/smotrim-100-gorkogo-1670",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1671",
+      "name": "smotrim 100 k 1",
+      "url": "https://tv.yandex.ru/channel/smotrim-100-k-1-1671",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1631",
+      "name": "smotrim 100 klassika",
+      "url": "https://tv.yandex.ru/channel/smotrim-100-klassika-1631",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1632",
+      "name": "smotrim 100 lyubov",
+      "url": "https://tv.yandex.ru/channel/smotrim-100-lyubov-1632",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1633",
+      "name": "smotrim 100 mujskoe",
+      "url": "https://tv.yandex.ru/channel/smotrim-100-mujskoe-1633",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1634",
+      "name": "smotrim 100 prazdnik",
+      "url": "https://tv.yandex.ru/channel/smotrim-100-prazdnik-1634",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1672",
+      "name": "smotrim 100 tok shou",
+      "url": "https://tv.yandex.ru/channel/smotrim-100-tok-shou-1672",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1485",
+      "name": "solnce",
+      "url": "https://tv.yandex.ru/channel/solnce-1485",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1331",
+      "name": "song tv",
+      "url": "https://tv.yandex.ru/channel/song-tv-1331",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1347",
+      "name": "songtv georgia",
+      "url": "https://tv.yandex.ru/channel/songtv-georgia-1347",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1346",
+      "name": "songtv russia",
+      "url": "https://tv.yandex.ru/channel/songtv-russia-1346",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "493",
+      "name": "sony channel",
+      "url": "https://tv.yandex.ru/channel/sony-channel-493",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "576",
+      "name": "sony sci fi",
+      "url": "https://tv.yandex.ru/channel/sony-sci-fi-576",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "744",
+      "name": "sony turbo",
+      "url": "https://tv.yandex.ru/channel/sony-turbo-744",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "57",
+      "name": "sovershenno sekretno",
+      "url": "https://tv.yandex.ru/channel/sovershenno-sekretno-57",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1577",
+      "name": "sovetskaya kinoklassika hd",
+      "url": "https://tv.yandex.ru/channel/sovetskaya-kinoklassika-hd-1577",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "230",
+      "name": "sovetskie multfilmy",
+      "url": "https://tv.yandex.ru/channel/sovetskie-multfilmy-230",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "229",
+      "name": "sovetskoe kino",
+      "url": "https://tv.yandex.ru/channel/sovetskoe-kino-229",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "108",
+      "name": "soyuz",
+      "url": "https://tv.yandex.ru/channel/soyuz-108",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1640",
+      "name": "soyuznyy",
+      "url": "https://tv.yandex.ru/channel/soyuznyy-1640",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "52",
+      "name": "spas",
+      "url": "https://tv.yandex.ru/channel/spas-52",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1445",
+      "name": "sportivnyy",
+      "url": "https://tv.yandex.ru/channel/sportivnyy-1445",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1642",
+      "name": "stal",
+      "url": "https://tv.yandex.ru/channel/stal-1642",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "103",
+      "name": "start",
+      "url": "https://tv.yandex.ru/channel/start-103",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1465",
+      "name": "start air",
+      "url": "https://tv.yandex.ru/channel/start-air-1465",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1625",
+      "name": "start basket",
+      "url": "https://tv.yandex.ru/channel/start-basket-1625",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1476",
+      "name": "start triumf",
+      "url": "https://tv.yandex.ru/channel/start-triumf-1476",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1466",
+      "name": "start world",
+      "url": "https://tv.yandex.ru/channel/start-world-1466",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1251",
+      "name": "strana fm",
+      "url": "https://tv.yandex.ru/channel/strana-fm-1251",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1096",
+      "name": "strashnoe hd",
+      "url": "https://tv.yandex.ru/channel/strashnoe-hd-1096",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1168",
+      "name": "strk hd",
+      "url": "https://tv.yandex.ru/channel/strk-hd-1168",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "8",
+      "name": "sts",
+      "url": "https://tv.yandex.ru/channel/sts-8",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1434",
+      "name": "sts kids hd",
+      "url": "https://tv.yandex.ru/channel/sts-kids-hd-1434",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "104",
+      "name": "sts love",
+      "url": "https://tv.yandex.ru/channel/sts-love-104",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1408",
+      "name": "sts love",
+      "url": "https://tv.yandex.ru/channel/sts-love-1408",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1425",
+      "name": "subbota",
+      "url": "https://tv.yandex.ru/channel/subbota-1425",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1426",
+      "name": "subbota",
+      "url": "https://tv.yandex.ru/channel/subbota-1426",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1427",
+      "name": "subbota",
+      "url": "https://tv.yandex.ru/channel/subbota-1427",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1428",
+      "name": "subbota",
+      "url": "https://tv.yandex.ru/channel/subbota-1428",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1667",
+      "name": "sudby",
+      "url": "https://tv.yandex.ru/channel/sudby-1667",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1549",
+      "name": "sumiko",
+      "url": "https://tv.yandex.ru/channel/sumiko-1549",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1469",
+      "name": "supergeroi",
+      "url": "https://tv.yandex.ru/channel/supergeroi-1469",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "126",
+      "name": "surgut 24",
+      "url": "https://tv.yandex.ru/channel/surgut-24-126",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1554",
+      "name": "suspense",
+      "url": "https://tv.yandex.ru/channel/suspense-1554",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1349",
+      "name": "svetloe tv",
+      "url": "https://tv.yandex.ru/channel/svetloe-tv-1349",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1385",
+      "name": "svoe tv",
+      "url": "https://tv.yandex.ru/channel/svoe-tv-1385",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "162",
+      "name": "svoetv",
+      "url": "https://tv.yandex.ru/channel/svoetv-162",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "220",
+      "name": "tagil tv 24",
+      "url": "https://tv.yandex.ru/channel/tagil-tv-24-220",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1139",
+      "name": "tamyr tv",
+      "url": "https://tv.yandex.ru/channel/tamyr-tv-1139",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1655",
+      "name": "tararam",
+      "url": "https://tv.yandex.ru/channel/tararam-1655",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "137",
+      "name": "tatarstan 24",
+      "url": "https://tv.yandex.ru/channel/tatarstan-24-137",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1511",
+      "name": "tayna",
+      "url": "https://tv.yandex.ru/channel/tayna-1511",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "736",
+      "name": "tayny galaktiki",
+      "url": "https://tv.yandex.ru/channel/tayny-galaktiki-736",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "601",
+      "name": "tbn",
+      "url": "https://tv.yandex.ru/channel/tbn-601",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "737",
+      "name": "teatr",
+      "url": "https://tv.yandex.ru/channel/teatr-737",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1109",
+      "name": "tehno 24",
+      "url": "https://tv.yandex.ru/channel/tehno-24-1109",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1415",
+      "name": "teledom",
+      "url": "https://tv.yandex.ru/channel/teledom-1415",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "443",
+      "name": "telekafe",
+      "url": "https://tv.yandex.ru/channel/telekafe-443",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "227",
+      "name": "telekanal 86",
+      "url": "https://tv.yandex.ru/channel/telekanal-86-227",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1629",
+      "name": "telekanal eh",
+      "url": "https://tv.yandex.ru/channel/telekanal-eh-1629",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1406",
+      "name": "telekanal prima",
+      "url": "https://tv.yandex.ru/channel/telekanal-prima-1406",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "458",
+      "name": "telemiks",
+      "url": "https://tv.yandex.ru/channel/telemiks-458",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "697",
+      "name": "teleputeshestviya",
+      "url": "https://tv.yandex.ru/channel/teleputeshestviya-697",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1477",
+      "name": "terra",
+      "url": "https://tv.yandex.ru/channel/terra-1477",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "242",
+      "name": "terra inkognita",
+      "url": "https://tv.yandex.ru/channel/terra-inkognita-242",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1603",
+      "name": "the explorers",
+      "url": "https://tv.yandex.ru/channel/the-explorers-1603",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "234",
+      "name": "the world live",
+      "url": "https://tv.yandex.ru/channel/the-world-live-234",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "590",
+      "name": "tiji",
+      "url": "https://tv.yandex.ru/channel/tiji-590",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1526",
+      "name": "timeless dizi channel",
+      "url": "https://tv.yandex.ru/channel/timeless-dizi-channel-1526",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1578",
+      "name": "tiptop",
+      "url": "https://tv.yandex.ru/channel/tiptop-1578",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "202",
+      "name": "tivikom",
+      "url": "https://tv.yandex.ru/channel/tivikom-202",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1158",
+      "name": "tivisi hd",
+      "url": "https://tv.yandex.ru/channel/tivisi-hd-1158",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "384",
+      "name": "tk variant",
+      "url": "https://tv.yandex.ru/channel/tk-variant-384",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "533",
+      "name": "tlc",
+      "url": "https://tv.yandex.ru/channel/tlc-533",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "33",
+      "name": "tnt",
+      "url": "https://tv.yandex.ru/channel/tnt-33",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1232",
+      "name": "tnt hd",
+      "url": "https://tv.yandex.ru/channel/tnt-hd-1232",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1240",
+      "name": "tnt international",
+      "url": "https://tv.yandex.ru/channel/tnt-international-1240",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "655",
+      "name": "tnt music",
+      "url": "https://tv.yandex.ru/channel/tnt-music-655",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "56",
+      "name": "tnt4",
+      "url": "https://tv.yandex.ru/channel/tnt4-56",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1602",
+      "name": "tnt4 international",
+      "url": "https://tv.yandex.ru/channel/tnt4-international-1602",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "446",
+      "name": "tnv",
+      "url": "https://tv.yandex.ru/channel/tnv-446",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "188",
+      "name": "tnv planeta",
+      "url": "https://tv.yandex.ru/channel/tnv-planeta-188",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1622",
+      "name": "tochka otryva",
+      "url": "https://tv.yandex.ru/channel/tochka-otryva-1622",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "68",
+      "name": "tochkatv",
+      "url": "https://tv.yandex.ru/channel/tochkatv-68",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "200",
+      "name": "tolyatti 24",
+      "url": "https://tv.yandex.ru/channel/tolyatti-24-200",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "146",
+      "name": "tomskoe vremya",
+      "url": "https://tv.yandex.ru/channel/tomskoe-vremya-146",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1668",
+      "name": "topotoon",
+      "url": "https://tv.yandex.ru/channel/topotoon-1668",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "617",
+      "name": "travel channel",
+      "url": "https://tv.yandex.ru/channel/travel-channel-617",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "425",
+      "name": "travel channel hd",
+      "url": "https://tv.yandex.ru/channel/travel-channel-hd-425",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "773",
+      "name": "traveladventure",
+      "url": "https://tv.yandex.ru/channel/traveladventure-773",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "793",
+      "name": "traveladventure hd",
+      "url": "https://tv.yandex.ru/channel/traveladventure-hd-793",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "218",
+      "name": "tri angela",
+      "url": "https://tv.yandex.ru/channel/tri-angela-218",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "474",
+      "name": "tugan tel",
+      "url": "https://tv.yandex.ru/channel/tugan-tel-474",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "143",
+      "name": "tv 21",
+      "url": "https://tv.yandex.ru/channel/tv-21-143",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1545",
+      "name": "tv 21 vek",
+      "url": "https://tv.yandex.ru/channel/tv-21-vek-1545",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "17",
+      "name": "tv 3",
+      "url": "https://tv.yandex.ru/channel/tv-3-17",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1268",
+      "name": "tv brics",
+      "url": "https://tv.yandex.ru/channel/tv-brics-1268",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1410",
+      "name": "tv centr",
+      "url": "https://tv.yandex.ru/channel/tv-centr-1410",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "32",
+      "name": "tv centr",
+      "url": "https://tv.yandex.ru/channel/tv-centr-32",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "539",
+      "name": "tv centr international",
+      "url": "https://tv.yandex.ru/channel/tv-centr-international-539",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "113",
+      "name": "tv centr krasnoyarsk hd",
+      "url": "https://tv.yandex.ru/channel/tv-centr-krasnoyarsk-hd-113",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1081",
+      "name": "tv guberniya",
+      "url": "https://tv.yandex.ru/channel/tv-guberniya-1081",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "492",
+      "name": "tv xxi",
+      "url": "https://tv.yandex.ru/channel/tv-xxi-492",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "427",
+      "name": "tv1000",
+      "url": "https://tv.yandex.ru/channel/tv1000-427",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "426",
+      "name": "tv1000 action",
+      "url": "https://tv.yandex.ru/channel/tv1000-action-426",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "475",
+      "name": "tv1000 russkoe kino",
+      "url": "https://tv.yandex.ru/channel/tv1000-russkoe-kino-475",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1189",
+      "name": "tv1000 world kino",
+      "url": "https://tv.yandex.ru/channel/tv1000-world-kino-1189",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "607",
+      "name": "tv5 monde",
+      "url": "https://tv.yandex.ru/channel/tv5-monde-607",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "173",
+      "name": "tverskoy prospekt",
+      "url": "https://tv.yandex.ru/channel/tverskoy-prospekt-173",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "112",
+      "name": "tvmchannel",
+      "url": "https://tv.yandex.ru/channel/tvmchannel-112",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1261",
+      "name": "tvs 9 kanal",
+      "url": "https://tv.yandex.ru/channel/tvs-9-kanal-1261",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "72",
+      "name": "tyumenskoe vremya",
+      "url": "https://tv.yandex.ru/channel/tyumenskoe-vremya-72",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1366",
+      "name": "u blog",
+      "url": "https://tv.yandex.ru/channel/u-blog-1366",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1652",
+      "name": "u kids",
+      "url": "https://tv.yandex.ru/channel/u-kids-1652",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "761",
+      "name": "uchaly tv",
+      "url": "https://tv.yandex.ru/channel/uchaly-tv-761",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1461",
+      "name": "udar",
+      "url": "https://tv.yandex.ru/channel/udar-1461",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "214",
+      "name": "udmurtiya",
+      "url": "https://tv.yandex.ru/channel/udmurtiya-214",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1193",
+      "name": "ugra travel",
+      "url": "https://tv.yandex.ru/channel/ugra-travel-1193",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1259",
+      "name": "ultra hd cinema",
+      "url": "https://tv.yandex.ru/channel/ultra-hd-cinema-1259",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "90",
+      "name": "univer tv",
+      "url": "https://tv.yandex.ru/channel/univer-tv-90",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1407",
+      "name": "ural1",
+      "url": "https://tv.yandex.ru/channel/ural1-1407",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "689",
+      "name": "usadba",
+      "url": "https://tv.yandex.ru/channel/usadba-689",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "63",
+      "name": "uspeh",
+      "url": "https://tv.yandex.ru/channel/uspeh-63",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1116",
+      "name": "utv",
+      "url": "https://tv.yandex.ru/channel/utv-1116",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1506",
+      "name": "v gostyah u skazki",
+      "url": "https://tv.yandex.ru/channel/v-gostyah-u-skazki-1506",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1211",
+      "name": "v mire jivotnyh",
+      "url": "https://tv.yandex.ru/channel/v-mire-jivotnyh-1211",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "165",
+      "name": "vetta 24",
+      "url": "https://tv.yandex.ru/channel/vetta-24-165",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "438",
+      "name": "vh1 classic",
+      "url": "https://tv.yandex.ru/channel/vh1-classic-438",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "567",
+      "name": "vh1 european",
+      "url": "https://tv.yandex.ru/channel/vh1-european-567",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1556",
+      "name": "vhs",
+      "url": "https://tv.yandex.ru/channel/vhs-1556",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "579",
+      "name": "viasat explore",
+      "url": "https://tv.yandex.ru/channel/viasat-explore-579",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "478",
+      "name": "viasat history",
+      "url": "https://tv.yandex.ru/channel/viasat-history-478",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "684",
+      "name": "viasat nature cee",
+      "url": "https://tv.yandex.ru/channel/viasat-nature-cee-684",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1372",
+      "name": "viasat naturehistory hd",
+      "url": "https://tv.yandex.ru/channel/viasat-naturehistory-hd-1372",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "548",
+      "name": "viasat sport",
+      "url": "https://tv.yandex.ru/channel/viasat-sport-548",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "778",
+      "name": "viju megahit",
+      "url": "https://tv.yandex.ru/channel/viju-megahit-778",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1517",
+      "name": "viju tv1000",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-1517",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1520",
+      "name": "viju tv1000",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-1520",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1523",
+      "name": "viju tv1000",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-1523",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1518",
+      "name": "viju tv1000 action",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-action-1518",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1521",
+      "name": "viju tv1000 action",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-action-1521",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1524",
+      "name": "viju tv1000 action",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-action-1524",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1519",
+      "name": "viju tv1000 russkoe",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-russkoe-1519",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1522",
+      "name": "viju tv1000 russkoe",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-russkoe-1522",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1525",
+      "name": "viju tv1000 russkoe",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-russkoe-1525",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "777",
+      "name": "vip comedy",
+      "url": "https://tv.yandex.ru/channel/vip-comedy-777",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "779",
+      "name": "vip premiere",
+      "url": "https://tv.yandex.ru/channel/vip-premiere-779",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1373",
+      "name": "vip serial",
+      "url": "https://tv.yandex.ru/channel/vip-serial-1373",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1639",
+      "name": "vkus",
+      "url": "https://tv.yandex.ru/channel/vkus-1639",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1361",
+      "name": "vmeste rf",
+      "url": "https://tv.yandex.ru/channel/vmeste-rf-1361",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1605",
+      "name": "voleybol",
+      "url": "https://tv.yandex.ru/channel/voleybol-1605",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "131",
+      "name": "volga",
+      "url": "https://tv.yandex.ru/channel/volga-131",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "139",
+      "name": "volgograd 1",
+      "url": "https://tv.yandex.ru/channel/volgograd-1-139",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "161",
+      "name": "volgograd 24",
+      "url": "https://tv.yandex.ru/channel/volgograd-24-161",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "501",
+      "name": "voprosy i otvety",
+      "url": "https://tv.yandex.ru/channel/voprosy-i-otvety-501",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "186",
+      "name": "vostok 24",
+      "url": "https://tv.yandex.ru/channel/vostok-24-186",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1138",
+      "name": "vot tv lipeck",
+      "url": "https://tv.yandex.ru/channel/vot-tv-lipeck-1138",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "649",
+      "name": "vremya",
+      "url": "https://tv.yandex.ru/channel/vremya-649",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "205",
+      "name": "vremya arktiki",
+      "url": "https://tv.yandex.ru/channel/vremya-arktiki-205",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1233",
+      "name": "vremya n",
+      "url": "https://tv.yandex.ru/channel/vremya-n-1233",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "171",
+      "name": "vsya ufa",
+      "url": "https://tv.yandex.ru/channel/vsya-ufa-171",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1198",
+      "name": "weacom",
+      "url": "https://tv.yandex.ru/channel/weacom-1198",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1503",
+      "name": "womens magazine",
+      "url": "https://tv.yandex.ru/channel/womens-magazine-1503",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "115",
+      "name": "world business channel",
+      "url": "https://tv.yandex.ru/channel/world-business-channel-115",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "88",
+      "name": "world fashion channel",
+      "url": "https://tv.yandex.ru/channel/world-fashion-channel-88",
+      "logo": "",
+      "name_verified": false
     },
     {
       "id": "1330",
-      "region": "74",
-      "timezone": "Asia/Yakutsk",
-      "url": "https://tv.yandex.ru/channel/yakutiya24-1330"
+      "name": "yakutiya24",
+      "url": "https://tv.yandex.ru/channel/yakutiya24-1330",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "529",
+      "name": "yamal region",
+      "url": "https://tv.yandex.ru/channel/yamal-region-529",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1653",
+      "name": "yo yo",
+      "url": "https://tv.yandex.ru/channel/yo-yo-1653",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "40",
+      "name": "yu",
+      "url": "https://tv.yandex.ru/channel/yu-40",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "224",
+      "name": "yugra",
+      "url": "https://tv.yandex.ru/channel/yugra-224",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "138",
+      "name": "yurgan",
+      "url": "https://tv.yandex.ru/channel/yurgan-138",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1598",
+      "name": "yuvelirochka",
+      "url": "https://tv.yandex.ru/channel/yuvelirochka-1598",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "390",
+      "name": "zagorodnaya jizn",
+      "url": "https://tv.yandex.ru/channel/zagorodnaya-jizn-390",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1534",
+      "name": "zagorodnaya jizn hd",
+      "url": "https://tv.yandex.ru/channel/zagorodnaya-jizn-hd-1534",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "666",
+      "name": "zagorodnyy",
+      "url": "https://tv.yandex.ru/channel/zagorodnyy-666",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "120",
+      "name": "zagorodnyy int",
+      "url": "https://tv.yandex.ru/channel/zagorodnyy-int-120",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1422",
+      "name": "zal suda",
+      "url": "https://tv.yandex.ru/channel/zal-suda-1422",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1664",
+      "name": "zapretnoe dose",
+      "url": "https://tv.yandex.ru/channel/zapretnoe-dose-1664",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "760",
+      "name": "zarechnyy",
+      "url": "https://tv.yandex.ru/channel/zarechnyy-760",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "632",
+      "name": "zdorove",
+      "url": "https://tv.yandex.ru/channel/zdorove-632",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "609",
+      "name": "zdorovoe tv",
+      "url": "https://tv.yandex.ru/channel/zdorovoe-tv-609",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "627",
+      "name": "zee tv",
+      "url": "https://tv.yandex.ru/channel/zee-tv-627",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "477",
+      "name": "zoo tv",
+      "url": "https://tv.yandex.ru/channel/zoo-tv-477",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "509",
+      "name": "zoopark",
+      "url": "https://tv.yandex.ru/channel/zoopark-509",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "15",
+      "name": "zvezda",
+      "url": "https://tv.yandex.ru/channel/zvezda-15",
+      "logo": "",
+      "name_verified": false
+    },
+    {
+      "id": "1431",
+      "name": "zvezda plyus",
+      "url": "https://tv.yandex.ru/channel/zvezda-plyus-1431",
+      "logo": "",
+      "name_verified": false
     }
   ]
 }

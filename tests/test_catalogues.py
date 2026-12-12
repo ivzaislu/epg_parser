@@ -1,7 +1,7 @@
 import tempfile,unittest
 from pathlib import Path
 from unittest.mock import Mock
-from core.catalogues import Catalogues
+from core.catalogues import Catalogues, bundled_channels
 from core.store import Store
 from core.models import Channel
 from sources.yandex import validate_catalogue_channel
@@ -29,6 +29,32 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(len(rows),1)
         self.source.collection_candidates.assert_not_called()
         self.assertEqual(self.cat.get('yandex',self.cfg)['origin'],'bundled')
+
+    def test_bundled_production_catalogues(self):
+        from sources import yandex,tricolor
+        y=bundled_channels(yandex,self.cfg)
+        t=bundled_channels(tricolor,{'timezone':'Europe/Moscow'})
+        self.assertEqual(len(y),670)
+        self.assertEqual(len(t),299)
+        by_id={row['id']:row['url'] for row in y}
+        for cid,entry in yandex.VERIFIED_REGIONS.items():
+            self.assertEqual(by_id[cid],entry['url'])
+        self.assertIsNone(bundled_channels(yandex,dict(self.cfg,region='42')))
+        rows=self.cat.candidates('yandex',self.cfg,self.source,validate_catalogue_channel,seed=y)
+        self.assertEqual(len(rows),670)
+        self.source.collection_candidates.assert_not_called()
+
+    def test_refresh_merges_without_deleting_old_channels(self):
+        known=Channel('1390','Verified name',self.ch.url,'https://example.org/logo.png',True)
+        other=Channel('29','2x2','https://tv.yandex.ru/channel/2x2-29')
+        self.cat.save('yandex',self.cfg,[known,other],normalizer=validate_catalogue_channel)
+        self.source.collection_candidates.return_value=[self.ch,Channel('30','New','https://tv.yandex.ru/channel/new-30')]
+        rows=self.cat.candidates('yandex',self.cfg,self.source,validate_catalogue_channel,refresh=True)
+        by_id={ch.id:ch for ch in rows}
+        self.assertEqual(set(by_id),{'1390','29','30'})
+        self.assertEqual(by_id['1390'].name,'Verified name')
+        self.assertEqual(by_id['1390'].logo,'https://example.org/logo.png')
+        self.assertTrue(by_id['1390'].name_verified)
 
     def test_invalid_import_and_refresh_preserve_snapshot(self):
         self.cat.candidates('yandex',self.cfg,self.source,validate_catalogue_channel)

@@ -1,5 +1,2106 @@
 {
   "schema": 1,
-  "kind": "grouped_live_catalogue",
-  "channels": []
+  "kind": "catalogue",
+  "source": "tricolor",
+  "scope": {
+    "region": "",
+    "timezone": "Europe/Moscow"
+  },
+  "updated_at": "2026-12-12T22:44:30.737796+00:00",
+  "origin": "grouped",
+  "channels": [
+    {
+      "id": "1397_infokanal-hd",
+      "name": "Инфоканал HD",
+      "url": "https://www.tricolor.ru/channels/infokanal-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/f6f/ncavg7oayzci64wwiv08gekjvrliok1p/c8f39f0e-dec6-4e6d-bda7-ba9a008b8acd.png",
+      "name_verified": true
+    },
+    {
+      "id": "27_pervyy-kanal",
+      "name": "Первый канал",
+      "url": "https://www.tricolor.ru/channels/pervyy-kanal/",
+      "logo": "https://www.tricolor.ru/upload/iblock/66f/t4us00wov1uf1oz0kc4aqtauu6s626qe/0a3da16d-a08d-4f2e-bd47-76a22ebd0438.png",
+      "name_verified": true
+    },
+    {
+      "id": "254_rossiya",
+      "name": "Россия",
+      "url": "https://www.tricolor.ru/channels/rossiya/",
+      "logo": "https://www.tricolor.ru/upload/iblock/453/eld0yzntlei53w0ce2vq8316244c9n52/00756c00-3208-4997-a76c-34cf05dc1d50.png",
+      "name_verified": true
+    },
+    {
+      "id": "223_match-tv",
+      "name": "Матч ТВ",
+      "url": "https://www.tricolor.ru/channels/match-tv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/e2e/xltq5x4l02feyyt4vsr14efs17f7wg71/e86698f8-e5ea-46ad-9b45-d9732e1a4dd1.png",
+      "name_verified": true
+    },
+    {
+      "id": "281_telekompaniya-ntv",
+      "name": "Телекомпания НТВ",
+      "url": "https://www.tricolor.ru/channels/telekompaniya-ntv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/647/skbruwemr99q1ouke3fev4h9v0d8evhc/62ebb1db-0cbd-4cbb-bd93-8338ccda3deb.png",
+      "name_verified": true
+    },
+    {
+      "id": "171_pyatyy-kanal",
+      "name": "ПЯТЫЙ КАНАЛ",
+      "url": "https://www.tricolor.ru/channels/pyatyy-kanal/",
+      "logo": "https://www.tricolor.ru/upload/iblock/323/5wh4hsnogoed83ppz6joio6v8ut4p9j0/5-канал-иконка.png",
+      "name_verified": true
+    },
+    {
+      "id": "127_rossiya-kultura",
+      "name": "Россия - Культура",
+      "url": "https://www.tricolor.ru/channels/rossiya-kultura/",
+      "logo": "https://www.tricolor.ru/upload/iblock/cdf/72ryffshss7b1m769gpb0bvwnv1wse20/f59710c8-067c-4fae-92a1-b1c07416251c.png",
+      "name_verified": true
+    },
+    {
+      "id": "99_rossiya-24",
+      "name": "Россия-24",
+      "url": "https://www.tricolor.ru/channels/rossiya-24/",
+      "logo": "https://www.tricolor.ru/upload/iblock/b3e/34d6jj8g1fxlwsi3a7809i6db7ic6yfi/e85a3aeb-ffd3-48d1-807e-938a2cc8a195.png",
+      "name_verified": true
+    },
+    {
+      "id": "80_detsko-yunosheskiy-telekanal-karusel",
+      "name": "Детско-юношеский телеканал \"Карусель\"",
+      "url": "https://www.tricolor.ru/channels/detsko-yunosheskiy-telekanal-karusel/",
+      "logo": "https://www.tricolor.ru/upload/iblock/5c5/1tjwgyu9z5nnlqnab0unrgme9yolsgr0/cbff8c9e-90c8-4010-802b-19b616efd7be.png",
+      "name_verified": true
+    },
+    {
+      "id": "122_obshchestvennoe-televidenie-rossii",
+      "name": "Общественное телевидение России",
+      "url": "https://www.tricolor.ru/channels/obshchestvennoe-televidenie-rossii/",
+      "logo": "https://www.tricolor.ru/upload/iblock/7e1/t6tcz1b1twzrzkgkyyaqzvq55f9a86xr/aa0f82ff-909a-4c43-b43b-8d38bfe03f93.png",
+      "name_verified": true
+    },
+    {
+      "id": "347_tv-tsentr-moskva",
+      "name": "ТВ ЦЕНТР - Москва",
+      "url": "https://www.tricolor.ru/channels/tv-tsentr-moskva/",
+      "logo": "https://www.tricolor.ru/upload/iblock/72d/gpoeghxavoh7w2w7p2tgnan9r6azcjrj/9568d5e0-58fe-43b6-afad-cfcc51d308f7.png",
+      "name_verified": true
+    },
+    {
+      "id": "74_ren-tv",
+      "name": "РЕН ТВ",
+      "url": "https://www.tricolor.ru/channels/ren-tv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ec9/hdzaa3n0ywhye3u2szm4zk19cebn84vp/898a1091-783f-4feb-a3fa-4ae86df1c9c9.png",
+      "name_verified": true
+    },
+    {
+      "id": "112_spas",
+      "name": "Спас",
+      "url": "https://www.tricolor.ru/channels/spas/",
+      "logo": "https://www.tricolor.ru/upload/iblock/a8d/shzg29wp8a1ttp0xb4hkg4r1s5f05x1q/68445cd7-115f-4f7a-a2c3-96c5a066aa03.png",
+      "name_verified": true
+    },
+    {
+      "id": "183_sts",
+      "name": "СТС",
+      "url": "https://www.tricolor.ru/channels/sts/",
+      "logo": "https://www.tricolor.ru/upload/iblock/eca/0rkjb7w0kztmp0ccgoyf4a8oun1mbdjv/b45652eb-3b95-43a1-a54e-57a7086e12ff.png",
+      "name_verified": true
+    },
+    {
+      "id": "151_domashniy",
+      "name": "Домашний",
+      "url": "https://www.tricolor.ru/channels/domashniy/",
+      "logo": "https://www.tricolor.ru/upload/iblock/eaf/4jsdwl9y4pkf4q095db2upt8io214y0n/7e2ad407-6844-4895-a9d0-552ac4881d81.png",
+      "name_verified": true
+    },
+    {
+      "id": "182_tv-3",
+      "name": "ТВ-3",
+      "url": "https://www.tricolor.ru/channels/tv-3/",
+      "logo": "https://www.tricolor.ru/upload/iblock/fe2/w7x0jxbtug3czc063g0xlpjcvt1bqscw/1d5426bf-9c13-4dd1-acf7-814032871838.png",
+      "name_verified": true
+    },
+    {
+      "id": "141_pyatnitsa",
+      "name": "ПЯТНИЦА!",
+      "url": "https://www.tricolor.ru/channels/pyatnitsa/",
+      "logo": "https://www.tricolor.ru/upload/iblock/f51/cc3su4iuw2wlqskgp7u64x0mg4v13jdq/24fb95af-a7d0-487f-b318-244fb7a614fb.png",
+      "name_verified": true
+    },
+    {
+      "id": "111_zvezda",
+      "name": "ЗВЕЗДА",
+      "url": "https://www.tricolor.ru/channels/zvezda/",
+      "logo": "https://www.tricolor.ru/upload/iblock/b1e/y5dbkxfyo4qn5y1d7r9s1rczarct1xd2/c7296025-2120-45db-b6c3-0f6aae8e0a88.png",
+      "name_verified": true
+    },
+    {
+      "id": "179_mir",
+      "name": "МИР",
+      "url": "https://www.tricolor.ru/channels/mir/",
+      "logo": "https://www.tricolor.ru/upload/iblock/92b/znezugkxvcaj2vdh8ujzwcqokunh9dp3/3837efaf-a586-40a4-9970-6fdc3f17f401.png",
+      "name_verified": true
+    },
+    {
+      "id": "63_tnt",
+      "name": "ТНТ",
+      "url": "https://www.tricolor.ru/channels/tnt/",
+      "logo": "https://www.tricolor.ru/upload/iblock/b4a/pkqmdxsi3nuijarhnae9nulfygaq0ri4/d00c37f4-1747-42e7-92ac-97637605709b.png",
+      "name_verified": true
+    },
+    {
+      "id": "197_muz-tv",
+      "name": "МУЗ-ТВ",
+      "url": "https://www.tricolor.ru/channels/muz-tv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/1f3/2pu5pr9pe7uxzhpewrz4i6blz9cjg8v4/de1ef7b2-71f2-4e7e-a85d-9adb075e5967.png",
+      "name_verified": true
+    },
+    {
+      "id": "133_leomax24",
+      "name": "LEOMAX24",
+      "url": "https://www.tricolor.ru/channels/leomax24/",
+      "logo": "https://www.tricolor.ru/upload/iblock/867/kao1116qw6edjp30vxgedr7p1t5moxox/744e02f0-981c-4249-b0f5-cc3885a371bf.png",
+      "name_verified": true
+    },
+    {
+      "id": "784_subbota",
+      "name": "Суббота!",
+      "url": "https://www.tricolor.ru/channels/subbota/",
+      "logo": "https://www.tricolor.ru/upload/iblock/558/53t1xee60gaez3ddwr6k4tbxqpbicup2/f47ee39c-74fc-4923-9275-45f3712e89c5.png",
+      "name_verified": true
+    },
+    {
+      "id": "30_che",
+      "name": "ЧЕ!",
+      "url": "https://www.tricolor.ru/channels/che/",
+      "logo": "https://www.tricolor.ru/upload/iblock/56c/53unk3px3n8kmhk7l27fedt3w71katgb/4f9c87f6-d20b-4a3f-bf31-546ec4bc2750.png",
+      "name_verified": true
+    },
+    {
+      "id": "42_yuvelirochka",
+      "name": "Ювелирочка",
+      "url": "https://www.tricolor.ru/channels/yuvelirochka/",
+      "logo": "https://www.tricolor.ru/upload/iblock/fa8/86l77spwaeyg1af62kafhtlpqc9jwp68/56545935-a4a6-4423-ba34-d8e651cb1636.png",
+      "name_verified": true
+    },
+    {
+      "id": "545_promo-tv",
+      "name": "Промо ТВ",
+      "url": "https://www.tricolor.ru/channels/promo-tv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/573/eznl5nnkxrmoh5jorqb802oqz0yeqnsd/036dd8b1-47e0-461a-a5eb-86f299c808ca.png",
+      "name_verified": true
+    },
+    {
+      "id": "206_sts-love",
+      "name": "СТС Love",
+      "url": "https://www.tricolor.ru/channels/sts-love/",
+      "logo": "https://www.tricolor.ru/upload/iblock/698/lzi51vq6i0el7ww2pd2n27ielxgsafv7/beffc600-64ba-4e76-8d00-14b327e24918.png",
+      "name_verified": true
+    },
+    {
+      "id": "267_moy-mir",
+      "name": "Мой Мир",
+      "url": "https://www.tricolor.ru/channels/moy-mir/",
+      "logo": "https://www.tricolor.ru/upload/iblock/92c/xmjeebhkfv6dmctfk2fphxiuh5i63gnm/moy-mir.png",
+      "name_verified": true
+    },
+    {
+      "id": "2844_yuvelirtreyd",
+      "name": "Ювелиртрейд",
+      "url": "https://www.tricolor.ru/channels/yuvelirtreyd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/6ae/q502odq2mfryvg38uw5h4awp3knsf3sh/703e282a-5b67-41c2-9eef-ee352258719e.png",
+      "name_verified": true
+    },
+    {
+      "id": "1501_den-pobedy-hd",
+      "name": "День Победы HD",
+      "url": "https://www.tricolor.ru/channels/den-pobedy-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/c22/ib3l978qzisj5ypu4n3tuuwb697bm16w/187901f1-53e8-4e91-ad12-98e828bacf78.png",
+      "name_verified": true
+    },
+    {
+      "id": "3011_telemag",
+      "name": "ТелеМаг",
+      "url": "https://www.tricolor.ru/channels/telemag/",
+      "logo": "https://www.tricolor.ru/upload/iblock/c11/3msav70dm4y0q35l33enongrnvgnslne/ТелеМаг-иконка.png",
+      "name_verified": true
+    },
+    {
+      "id": "52_shopping-live",
+      "name": "Shopping Live",
+      "url": "https://www.tricolor.ru/channels/shopping-live/",
+      "logo": "https://www.tricolor.ru/upload/iblock/022/6trw2coydrs2m3lxg9pt0v5wt4l9w8sl/ddcb00e2-6056-43b2-921b-a497f142f695.png",
+      "name_verified": true
+    },
+    {
+      "id": "2299_torre-ricca",
+      "name": "Torre Ricca",
+      "url": "https://www.tricolor.ru/channels/torre-ricca/",
+      "logo": "https://www.tricolor.ru/upload/iblock/635/o0yfdmoo0oyv0ka0rdym1y0abamzxs97/ef8a2d1e-b63f-439b-b22b-d7e14b7dfb4d.png",
+      "name_verified": true
+    },
+    {
+      "id": "582_telekanal-izvestiya",
+      "name": "Телеканал Известия",
+      "url": "https://www.tricolor.ru/channels/telekanal-izvestiya/",
+      "logo": "https://www.tricolor.ru/upload/iblock/c43/r5ilap2s4815604181jep6li7jehggrg/645db772-ba84-40ba-b6b2-9808c9e306a3.png",
+      "name_verified": true
+    },
+    {
+      "id": "2597_yuvelirochka-hd",
+      "name": "Ювелирочка HD",
+      "url": "https://www.tricolor.ru/channels/yuvelirochka-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/573/ogu0euoacbg4uzxe1cw9sxod3ji5verl/56545935-a4a6-4423-ba34-d8e651cb1636.png",
+      "name_verified": true
+    },
+    {
+      "id": "155_nano",
+      "name": "Нано",
+      "url": "https://www.tricolor.ru/channels/nano/",
+      "logo": "https://www.tricolor.ru/upload/iblock/db4/76wl91llfq2jh8tvjx1ut7ijyro3ch2l/7e8bed3d-29a9-4496-8bbd-ce4ec8bee4fc.png",
+      "name_verified": true
+    },
+    {
+      "id": "983_luxury",
+      "name": "Luxury",
+      "url": "https://www.tricolor.ru/channels/luxury/",
+      "logo": "https://www.tricolor.ru/upload/iblock/d21/3bv1vncj4ngxe9mjyz9odpt919qtznoe/0624009d-4e7f-4e08-8273-883bc12c5350.png",
+      "name_verified": true
+    },
+    {
+      "id": "2150_bolshoy-efir-hd",
+      "name": "Большой эфир HD",
+      "url": "https://www.tricolor.ru/channels/bolshoy-efir-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/1c6/o7w7on2sffdwsyzytpinj212vzk0wnoj/b90f78ea-b6df-40e6-9481-ac14f4e7415a.png",
+      "name_verified": true
+    },
+    {
+      "id": "207_soyuz",
+      "name": "Союз",
+      "url": "https://www.tricolor.ru/channels/soyuz/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ca1/maa1p54wsjvmo2d8lebtqxfdxcg0iwpn/73937874-bc6a-4209-9a1c-1bcc0e34de3e.png",
+      "name_verified": true
+    },
+    {
+      "id": "67_tnt4",
+      "name": "ТНТ4",
+      "url": "https://www.tricolor.ru/channels/tnt4/",
+      "logo": "https://www.tricolor.ru/upload/iblock/46e/08eqa1ghmr9tw3k83klea8aexqylu36h/9a168165-958c-49ff-8898-fa84e2da5836.png",
+      "name_verified": true
+    },
+    {
+      "id": "18_2x2",
+      "name": "2x2",
+      "url": "https://www.tricolor.ru/channels/2x2/",
+      "logo": "https://www.tricolor.ru/upload/iblock/9b6/y4wegckxoosu105hl5hxh7ppt0g8k823/ff60a71e-5a0f-4cad-961f-a253e2b961da.png",
+      "name_verified": true
+    },
+    {
+      "id": "79_insight-uhd",
+      "name": "INSIGHT UHD",
+      "url": "https://www.tricolor.ru/channels/insight-uhd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/7a0/q1vditin2n56x5v03da1r1j41vc7jpo2/b91a0d08-a5c8-4d46-bf1b-10cc74c5621a.png",
+      "name_verified": true
+    },
+    {
+      "id": "296_kino-uhd",
+      "name": "КИНО UHD",
+      "url": "https://www.tricolor.ru/channels/kino-uhd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/2ba/3yzsgz0oga8bhkblfem3ipyq8oap0fcb/ca0fe9bd-503b-43e2-9346-58c1c2a941d6.png",
+      "name_verified": true
+    },
+    {
+      "id": "96_russian-extreme-ultra",
+      "name": "Russian Extreme Ultra",
+      "url": "https://www.tricolor.ru/channels/russian-extreme-ultra/",
+      "logo": "https://www.tricolor.ru/upload/iblock/96a/vhw8wv6ho78ep1moc4tfoin280bjorz4/ed84feed-ad4f-4440-9c41-7ef5acf1a1ff.png",
+      "name_verified": true
+    },
+    {
+      "id": "190_pervyy-kosmicheskiy-hd",
+      "name": "Первый Космический HD",
+      "url": "https://www.tricolor.ru/channels/pervyy-kosmicheskiy-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/317/z7n7ro4d7xipmjl2mx2r5u4p0rpgawoy/29598100-5357-44ee-bd6e-d4bc08589d2e.png",
+      "name_verified": true
+    },
+    {
+      "id": "1090_pobeda",
+      "name": "ПОБЕДА",
+      "url": "https://www.tricolor.ru/channels/pobeda/",
+      "logo": "https://www.tricolor.ru/upload/iblock/a36/dfe63op66cx88roeuicbugzvbqe39um8/f056e675-39e6-404b-9492-4668bb5491cd.png",
+      "name_verified": true
+    },
+    {
+      "id": "2037_den-pobedy",
+      "name": "День Победы",
+      "url": "https://www.tricolor.ru/channels/den-pobedy/",
+      "logo": "https://www.tricolor.ru/upload/iblock/916/trs7ke5yfiqkjh8poou7mvpa0hihyen1/187901f1-53e8-4e91-ad12-98e828bacf78.png",
+      "name_verified": true
+    },
+    {
+      "id": "9_pervyy-kanal-hd",
+      "name": "Первый канал HD",
+      "url": "https://www.tricolor.ru/channels/pervyy-kanal-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/d08/wx5pxp1daioisz60123wgqgv32u1k8kn/669acdba-6ca4-4e87-a6b9-ad22683e9b28.png",
+      "name_verified": true
+    },
+    {
+      "id": "498_rossiya-hd",
+      "name": "Россия HD",
+      "url": "https://www.tricolor.ru/channels/rossiya-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/45c/elsy4z09vko2blzcaztv2aqcdra0lj5z/3b8e99fb-8b49-4e1d-a5e9-87b4b39be419.png",
+      "name_verified": true
+    },
+    {
+      "id": "499_match-tv-hd",
+      "name": "Матч ТВ HD",
+      "url": "https://www.tricolor.ru/channels/match-tv-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/e20/bzl55grnv9lkuqedk5d34fvnnz83pwrq/451401ae-41f4-4c20-8a2a-859245351941.png",
+      "name_verified": true
+    },
+    {
+      "id": "43_telekompaniya-ntv-hd",
+      "name": "Телекомпания НТВ HD",
+      "url": "https://www.tricolor.ru/channels/telekompaniya-ntv-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/435/ttmy40p9qru1bzakzrryxqn5uezg3qbe/46576758-c8f7-45a8-b18e-f60f7f8f49fd.png",
+      "name_verified": true
+    },
+    {
+      "id": "502_tnt-hd",
+      "name": "ТНТ HD",
+      "url": "https://www.tricolor.ru/channels/tnt-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/9c3/u19pqv8bsyjzqzz0477pc33h28jwb6po/d00c37f4-1747-42e7-92ac-97637605709b.png",
+      "name_verified": true
+    },
+    {
+      "id": "2157_bolshoy-efir",
+      "name": "Большой эфир",
+      "url": "https://www.tricolor.ru/channels/bolshoy-efir/",
+      "logo": "https://www.tricolor.ru/upload/iblock/e84/6jjphljc3an3np540hhpasbdq436c261/b90f78ea-b6df-40e6-9481-ac14f4e7415a.png",
+      "name_verified": true
+    },
+    {
+      "id": "3522_agent-osobogo-naznacheniya",
+      "name": "Агент особого назначения",
+      "url": "https://www.tricolor.ru/channels/agent-osobogo-naznacheniya/",
+      "logo": "https://www.tricolor.ru/upload/iblock/fe9/re1w2541hyea5g3udz7qty0u4hc8wwti/agent-osobogo-naznachenij.png",
+      "name_verified": true
+    },
+    {
+      "id": "3512_zal36",
+      "name": "Зал 36",
+      "url": "https://www.tricolor.ru/channels/zal36/",
+      "logo": "https://www.tricolor.ru/upload/iblock/693/9y2f71cw9gpeg9gucb8stqd9s3n179lm/402х402z36.png",
+      "name_verified": true
+    },
+    {
+      "id": "3472_zal35",
+      "name": "Зал 35",
+      "url": "https://www.tricolor.ru/channels/zal35/",
+      "logo": "https://www.tricolor.ru/upload/iblock/fa8/4sjn8l4bsc5blbjf7xzmo6xxr8n4ae1x/402х402z35.png",
+      "name_verified": true
+    },
+    {
+      "id": "515_okhotniki-za-privideniyami",
+      "name": "Охотники за привидениями",
+      "url": "https://www.tricolor.ru/channels/okhotniki-za-privideniyami/",
+      "logo": "https://www.tricolor.ru/upload/iblock/1f1/hojknfd9kjows1qplmx8z01vj15w9d3p/402х402op.png",
+      "name_verified": true
+    },
+    {
+      "id": "2866_znakhar",
+      "name": "Знахарь",
+      "url": "https://www.tricolor.ru/channels/znakhar/",
+      "logo": "https://www.tricolor.ru/upload/iblock/170/gmhrvtsp2usvqwy8lp9rna3rv17hf8cp/402х402zn.png",
+      "name_verified": true
+    },
+    {
+      "id": "2867_next",
+      "name": "Next",
+      "url": "https://www.tricolor.ru/channels/next/",
+      "logo": "https://www.tricolor.ru/upload/iblock/016/a00mg88t899nid1wj2fxozry6idv2fbc/next.png",
+      "name_verified": true
+    },
+    {
+      "id": "2868_komissar-reks",
+      "name": "Комиссар Рекс",
+      "url": "https://www.tricolor.ru/channels/komissar-reks/",
+      "logo": "https://www.tricolor.ru/upload/iblock/440/tuzlrbt1v77co0o1kmfnvnjvzlsvzi1r/Komisar-reks.png",
+      "name_verified": true
+    },
+    {
+      "id": "2829_rybolovnye-skazki",
+      "name": "Рыболовные сказки",
+      "url": "https://www.tricolor.ru/channels/rybolovnye-skazki/",
+      "logo": "https://www.tricolor.ru/upload/iblock/773/j0bhnyewjjysaua0nbixl0vyjv9p73sq/ryb-skazki.png",
+      "name_verified": true
+    },
+    {
+      "id": "2830_sovetskiy-detektiv",
+      "name": "Советский детектив",
+      "url": "https://www.tricolor.ru/channels/sovetskiy-detektiv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/fd5/rnvjob36j7zn9bi2dldthfy9kobfumc2/Sovetskiy-detektiv.png",
+      "name_verified": true
+    },
+    {
+      "id": "2831_astrakhanskiy-klev",
+      "name": "Астраханский клев",
+      "url": "https://www.tricolor.ru/channels/astrakhanskiy-klev/",
+      "logo": "https://www.tricolor.ru/upload/iblock/dc9/t8m9mej3qzo90ouz74vv799jceh8mfm9/Astrahonskiy-klev.png",
+      "name_verified": true
+    },
+    {
+      "id": "2832_ulitsy-razbitykh-fonarey",
+      "name": "Улицы разбитых фонарей",
+      "url": "https://www.tricolor.ru/channels/ulitsy-razbitykh-fonarey/",
+      "logo": "https://www.tricolor.ru/upload/iblock/2be/lmt6wwhhtrnjw00j6my0srys4blswywl/Ulici-razbitih-fanarey.png",
+      "name_verified": true
+    },
+    {
+      "id": "2826_smotret-vsem",
+      "name": "Смотреть всем!",
+      "url": "https://www.tricolor.ru/channels/smotret-vsem/",
+      "logo": "https://www.tricolor.ru/upload/iblock/273/0i76l4d7qoprc4y0yeiazoeg2k6pdv1i/402sv.png",
+      "name_verified": true
+    },
+    {
+      "id": "2827_zhenskiy-detektiv",
+      "name": "Женский детектив",
+      "url": "https://www.tricolor.ru/channels/zhenskiy-detektiv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/da9/w978pvir13nkxl55fyz0d7p4ospkhhed/Jenskiy-detektiv.png",
+      "name_verified": true
+    },
+    {
+      "id": "2825_balabol",
+      "name": "Балабол",
+      "url": "https://www.tricolor.ru/channels/balabol/",
+      "logo": "https://www.tricolor.ru/upload/iblock/cc9/va02qx5lawkzg71ewd9kf7wkz590b4vj/Balabol.png",
+      "name_verified": true
+    },
+    {
+      "id": "2736_istoricheskiy-hd",
+      "name": "Исторический",
+      "url": "https://www.tricolor.ru/channels/istoricheskiy-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/a75/qh9qw35kpmkkvpexnz64i3hsue29km7j/Исторический.png",
+      "name_verified": true
+    },
+    {
+      "id": "2737_sovetskie-filmy",
+      "name": "Советские фильмы",
+      "url": "https://www.tricolor.ru/channels/sovetskie-filmy/",
+      "logo": "https://www.tricolor.ru/upload/iblock/488/tumwxy4jlgd0tms9k6zoiwsdmsj300hq/sovetskie-filmi.png",
+      "name_verified": true
+    },
+    {
+      "id": "834_melodramy",
+      "name": "Мелодрамы",
+      "url": "https://www.tricolor.ru/channels/melodramy/",
+      "logo": "https://www.tricolor.ru/upload/iblock/455/63a28onio1rgv8sl84iir1v96xa00wdp/melodrami.png",
+      "name_verified": true
+    },
+    {
+      "id": "842_komedii",
+      "name": "Комедии",
+      "url": "https://www.tricolor.ru/channels/komedii/",
+      "logo": "https://www.tricolor.ru/upload/iblock/2c9/j2la37ejzqvypfnrvt5o2sslcuinzu8i/Комедии.png",
+      "name_verified": true
+    },
+    {
+      "id": "2713_boeviki",
+      "name": "Боевики",
+      "url": "https://www.tricolor.ru/channels/boeviki/",
+      "logo": "https://www.tricolor.ru/upload/iblock/1b3/0gzolbmadm5cj3hmvs7uuqmmknf40c5y/Боевики.png",
+      "name_verified": true
+    },
+    {
+      "id": "2717_ment-v-zakone",
+      "name": "Мент в законе",
+      "url": "https://www.tricolor.ru/channels/ment-v-zakone/",
+      "logo": "https://www.tricolor.ru/upload/iblock/5ac/u9jxmnzjqu2vdneh8jzegpbftzxy4obo/402х402mk.png",
+      "name_verified": true
+    },
+    {
+      "id": "2718_prostokvashino",
+      "name": "Мультсериал \"Простоквашино\"",
+      "url": "https://www.tricolor.ru/channels/prostokvashino/",
+      "logo": "https://www.tricolor.ru/upload/iblock/8d4/6b810x6ijzjfiiv9w9nhi7uphn9v5ht5/Multserial-prostokvachino.png",
+      "name_verified": true
+    },
+    {
+      "id": "2719_paseka-vladimira-ryabukhina-na-urale",
+      "name": "Пасека Владимира Рябухина на Урале",
+      "url": "https://www.tricolor.ru/channels/paseka-vladimira-ryabukhina-na-urale/",
+      "logo": "https://www.tricolor.ru/upload/iblock/34a/d0wceerp9q0vfm06oh0em2vz6kzdgiy3/paseka-vr.png",
+      "name_verified": true
+    },
+    {
+      "id": "2695_sapfir",
+      "name": "САПФИР",
+      "url": "https://www.tricolor.ru/channels/sapfir/",
+      "logo": "https://www.tricolor.ru/upload/iblock/3e8/bvvqk5lwqr9em4132s1i2vjnns9rgixc/c1bc7033-c58e-476e-9274-03424c8896b4.png",
+      "name_verified": true
+    },
+    {
+      "id": "2640_kionkhit",
+      "name": "КИОНХИТ",
+      "url": "https://www.tricolor.ru/channels/kionkhit/",
+      "logo": "https://www.tricolor.ru/upload/iblock/bff/4i9av3jai7thq4d4r5brel7rksz947ar/7c662e16-2684-44ef-a581-2e2338b09cb2.png",
+      "name_verified": true
+    },
+    {
+      "id": "2694_kineko",
+      "name": "КИНЕКО",
+      "url": "https://www.tricolor.ru/channels/kineko/",
+      "logo": "https://www.tricolor.ru/upload/iblock/84f/nag6j398x6rwifbuianrwry7e4o6tjg4/99575589-b25f-4b89-9c4d-8aec90e22163.png",
+      "name_verified": true
+    },
+    {
+      "id": "2638_detectivejam",
+      "name": "DetectiveJam",
+      "url": "https://www.tricolor.ru/channels/detectivejam/",
+      "logo": "https://www.tricolor.ru/upload/iblock/262/12q9pmf6qj0ykgtmuxp2zzoq15k45k50/72550d40-4057-4b03-903c-dbb3f30cfa94.png",
+      "name_verified": true
+    },
+    {
+      "id": "2281_kriminalnoe",
+      "name": "Криминальное",
+      "url": "https://www.tricolor.ru/channels/kriminalnoe/",
+      "logo": "https://www.tricolor.ru/upload/iblock/f95/ikw8m656ure7baae4bcuoea3e8edla75/7a6b89b6-c726-428c-b2c1-47b91866d78d.png",
+      "name_verified": true
+    },
+    {
+      "id": "2073_start-air",
+      "name": "START AIR",
+      "url": "https://www.tricolor.ru/channels/start-air/",
+      "logo": "https://www.tricolor.ru/upload/iblock/08b/yhr1awwxh7l4uw8gv9vd09r3cpfm221x/старт-эйр-иконка.png",
+      "name_verified": true
+    },
+    {
+      "id": "2074_start-world",
+      "name": "START WORLD",
+      "url": "https://www.tricolor.ru/channels/start-world/",
+      "logo": "https://www.tricolor.ru/upload/iblock/b86/32e9yr543fvljvny4iw05dtvao3aknum/старт-ворлд-иконка.png",
+      "name_verified": true
+    },
+    {
+      "id": "301_kinopokaz",
+      "name": "Кинопоказ",
+      "url": "https://www.tricolor.ru/channels/kinopokaz/",
+      "logo": "https://www.tricolor.ru/upload/iblock/37a/n1uv1z1n9tahdpmgcb4scpv3m1tqx80s/2089c222-08f5-4f63-9d8c-0be799e17ed8.png",
+      "name_verified": true
+    },
+    {
+      "id": "286_premialnoe-hd",
+      "name": "Премиальное HD",
+      "url": "https://www.tricolor.ru/channels/premialnoe-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/847/lh7od4kvirw9lsizkbkwc1prk84wfmuc/c712f20d-8401-40eb-8d4e-c3ff4179c2b3.png",
+      "name_verified": true
+    },
+    {
+      "id": "291_premialnoe",
+      "name": "Премиальное",
+      "url": "https://www.tricolor.ru/channels/premialnoe/",
+      "logo": "https://www.tricolor.ru/upload/iblock/f8c/v2ym94eh5n6sp3xpto02lcjlrzxgm56e/415ca813-86f5-45c0-ae2f-009187df010b.png",
+      "name_verified": true
+    },
+    {
+      "id": "292_ostrosyuzhetnoe-hd",
+      "name": "Остросюжетное HD",
+      "url": "https://www.tricolor.ru/channels/ostrosyuzhetnoe-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/750/su3myc2cpjsg1gpl72qbm2557l1ldsl1/2bbe2760-9460-487c-bf9d-ae8882a060f3.png",
+      "name_verified": true
+    },
+    {
+      "id": "289_ostrosyuzhetnoe",
+      "name": "Остросюжетное",
+      "url": "https://www.tricolor.ru/channels/ostrosyuzhetnoe/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ba9/ekrrq7qu4bxoq70cb3h00leth0rlng3a/b1038430-51f5-4b6c-9ece-951b9d819c02.png",
+      "name_verified": true
+    },
+    {
+      "id": "298_shokiruyushchee-hd",
+      "name": "Шокирующее HD",
+      "url": "https://www.tricolor.ru/channels/shokiruyushchee-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/603/pi9n9twdaxzr7pxqcg1v3m99bjs89j58/94cca601-31d8-4ca0-b440-1579c8183c88.png",
+      "name_verified": true
+    },
+    {
+      "id": "933_shokiruyushchee",
+      "name": "Шокирующее",
+      "url": "https://www.tricolor.ru/channels/shokiruyushchee/",
+      "logo": "https://www.tricolor.ru/upload/iblock/e33/9p4sxd11qgqacelvfjfg2sgng9x94h3g/c92ff189-14b2-4e36-8dbe-5cb29dedf784.png",
+      "name_verified": true
+    },
+    {
+      "id": "297_komediynoe-hd",
+      "name": "Комедийное HD",
+      "url": "https://www.tricolor.ru/channels/komediynoe-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/5de/50kiqezdftw143ice8md7egylbr56kub/befcb715-4d18-4b7a-b1e6-0dd423da03d7.png",
+      "name_verified": true
+    },
+    {
+      "id": "1012_komediynoe",
+      "name": "Комедийное",
+      "url": "https://www.tricolor.ru/channels/komediynoe/",
+      "logo": "https://www.tricolor.ru/upload/iblock/444/yh4dvrlk299i4je06ci9m399kqrwabta/1be85de9-7ce2-4c27-8ef1-ce5d5a7d2c0b.png",
+      "name_verified": true
+    },
+    {
+      "id": "935_romantichnoe-hd",
+      "name": "Романтичное HD",
+      "url": "https://www.tricolor.ru/channels/romantichnoe-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/50c/pp4e67zsjd2p2nwk1zyxislonz6dnjkl/23e597d6-c25d-48a7-a4b3-ae482422bc31.png",
+      "name_verified": true
+    },
+    {
+      "id": "934_romantichnoe",
+      "name": "Романтичное",
+      "url": "https://www.tricolor.ru/channels/romantichnoe/",
+      "logo": "https://www.tricolor.ru/upload/iblock/cb3/ra3zqdrd5a50gcqhoqntm73c2eyqanua/5da060c8-ffff-4e2b-aa6f-de92e3f94876.png",
+      "name_verified": true
+    },
+    {
+      "id": "293_dushevnoe-hd",
+      "name": "Душевное HD",
+      "url": "https://www.tricolor.ru/channels/dushevnoe-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/242/zqxm3bigx0twaeli4argx50we1p7808z/f65e382f-6c49-4b4f-82d6-e844626abff9.png",
+      "name_verified": true
+    },
+    {
+      "id": "295_dushevnoe",
+      "name": "Душевное",
+      "url": "https://www.tricolor.ru/channels/dushevnoe/",
+      "logo": "https://www.tricolor.ru/upload/iblock/13a/w2dsf8sbwtlzvv2jywvuie78z4bu6tfm/092b0220-f623-4fa9-9149-950147a0df88.png",
+      "name_verified": true
+    },
+    {
+      "id": "294_nashe-hd",
+      "name": "Наше HD",
+      "url": "https://www.tricolor.ru/channels/nashe-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/a90/hexo05xu7owub8j732to89oxkcqy656n/2565aa82-ad7b-4c52-be14-83b263d67807.png",
+      "name_verified": true
+    },
+    {
+      "id": "302_nashe",
+      "name": "Наше",
+      "url": "https://www.tricolor.ru/channels/nashe/",
+      "logo": "https://www.tricolor.ru/upload/iblock/66d/kd11c1k1b12u9v4fh89050xn1r7ybfqu/fb2e76c1-9e62-4fae-b625-7dbcdf25704a.png",
+      "name_verified": true
+    },
+    {
+      "id": "299_lyubimoe-hd",
+      "name": "Любимое HD",
+      "url": "https://www.tricolor.ru/channels/lyubimoe-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/1fe/2dirqf8tgqifladzq1rxsko5qes4vxq7/72f7684b-c698-44cd-a7b3-3d14915a8270.png",
+      "name_verified": true
+    },
+    {
+      "id": "2148_kriminalnoe-hd",
+      "name": "Криминальное HD",
+      "url": "https://www.tricolor.ru/channels/kriminalnoe-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/e6e/unxtjjq2z5ayzoptdk9r8cd223rtnb6p/cff8ff69-2409-4940-ab45-b940f8413657.png",
+      "name_verified": true
+    },
+    {
+      "id": "167_dom-kino",
+      "name": "Дом Кино",
+      "url": "https://www.tricolor.ru/channels/dom-kino/",
+      "logo": "https://www.tricolor.ru/upload/iblock/87c/7nzugr7s2y7zd8dcgbzhdyzm6y82245r/fdcb18f9-1360-4f4b-859c-321281f5ca94.png",
+      "name_verified": true
+    },
+    {
+      "id": "71_dom-kino-premium-hd",
+      "name": "Дом Кино Премиум HD",
+      "url": "https://www.tricolor.ru/channels/dom-kino-premium-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/6c9/oa7719n4bdug46rryphrtyvmrey150mj/124fdace-9d4f-4192-9597-01ab6d4fb0f9.png",
+      "name_verified": true
+    },
+    {
+      "id": "1566_kinopokaz-hd",
+      "name": "Кинопоказ HD",
+      "url": "https://www.tricolor.ru/channels/kinopokaz-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/464/03q49lvu6dniiyq3v7alocm49yupn8jl/f37e09b9-d314-4f21-9d0b-b0f179e8c330.png",
+      "name_verified": true
+    },
+    {
+      "id": "982_fan-hd",
+      "name": "FAN HD",
+      "url": "https://www.tricolor.ru/channels/fan-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ee3/wus3hhrqit2yq6ld572mfc0fyqxo37ne/62bc2825-e940-4761-b445-31c084a177f1.png",
+      "name_verified": true
+    },
+    {
+      "id": "2505_lavstori-hd",
+      "name": "Лавстори HD",
+      "url": "https://www.tricolor.ru/channels/lavstori-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/29a/586aoscvdybl07ol0pvqkdncsjs2231z/9b5b9f2e-9e52-4e33-a02b-7d8bb5a3a970.png",
+      "name_verified": true
+    },
+    {
+      "id": "1002_kino-tv-hd",
+      "name": "Кино ТВ HD",
+      "url": "https://www.tricolor.ru/channels/kino-tv-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/faf/oujmhrm688pua6rvu4c1nzzi8xxo8r27/53388f49-7b38-4fd6-8e33-482b8c93dfc8.png",
+      "name_verified": true
+    },
+    {
+      "id": "2642_kinojam-2",
+      "name": "KinoJam 2",
+      "url": "https://www.tricolor.ru/channels/kinojam-2/",
+      "logo": "https://www.tricolor.ru/upload/iblock/e31/k97as7kpwt4rpqk1rco8l7f0j6y0ll03/1d18bbdc-3358-4d75-8dac-ffe7b0d9236b.png",
+      "name_verified": true
+    },
+    {
+      "id": "1000_cinema",
+      "name": "Cinema",
+      "url": "https://www.tricolor.ru/channels/cinema/",
+      "logo": "https://www.tricolor.ru/upload/iblock/53a/zgiy39sh51xado9ksgegxq3m1s9x26xp/ec9c8ddc-4afb-4d9a-8fa8-16746d179204.png",
+      "name_verified": true
+    },
+    {
+      "id": "1001_komediya",
+      "name": "Комедия",
+      "url": "https://www.tricolor.ru/channels/komediya/",
+      "logo": "https://www.tricolor.ru/upload/iblock/133/oyoc2lm6li5eg3e5wltz1v4u3c9209wa/875b1fa3-6209-471a-b757-3fa8c729f3d6.png",
+      "name_verified": true
+    },
+    {
+      "id": "92_feniks-plyus-kino",
+      "name": "Феникс плюс Кино",
+      "url": "https://www.tricolor.ru/channels/feniks-plyus-kino/",
+      "logo": "https://www.tricolor.ru/upload/iblock/8c0/0emcvkoiog1qpd4d025jhmi77y1p867z/f0d66652-901e-4ca8-9fe2-c83cb451dac8.png",
+      "name_verified": true
+    },
+    {
+      "id": "710_ntv-serial",
+      "name": "НТВ Сериал",
+      "url": "https://www.tricolor.ru/channels/ntv-serial/",
+      "logo": "https://www.tricolor.ru/upload/iblock/49b/er2d1fme1jvgdf81yge1q5eyn45fu57k/edc736af-2135-4d5e-8b83-801bc6114081.png",
+      "name_verified": true
+    },
+    {
+      "id": "1701_mosfilm-zolotaya-kollektsiya",
+      "name": "Мосфильм. Золотая коллекция",
+      "url": "https://www.tricolor.ru/channels/mosfilm-zolotaya-kollektsiya/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ef0/ozhqtnej9dgio0k7p9khwznupp0ecf0h/e668067b-e929-4c02-9da2-09f67d8b4815.png",
+      "name_verified": true
+    },
+    {
+      "id": "1562_khit-hd",
+      "name": "Хит HD",
+      "url": "https://www.tricolor.ru/channels/khit-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/25b/qfb5wctb8bnn642e2jqsmmqeqlm8a95s/4eaf1fee-f921-484c-9b26-110fcfb35faa.png",
+      "name_verified": true
+    },
+    {
+      "id": "1402_blokbaster",
+      "name": "Блокбастер",
+      "url": "https://www.tricolor.ru/channels/blokbaster/",
+      "logo": "https://www.tricolor.ru/upload/iblock/8aa/0d6x1qtllekcbsngr148r4pwbaoeeg8v/e728c437-9444-48e7-885a-ea25529a6b30.png",
+      "name_verified": true
+    },
+    {
+      "id": "1563_blokbaster-hd",
+      "name": "Блокбастер HD",
+      "url": "https://www.tricolor.ru/channels/blokbaster-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/f6d/b8vmib2i2t3n7qd384pwswwnk0p98109/e728c437-9444-48e7-885a-ea25529a6b30.png",
+      "name_verified": true
+    },
+    {
+      "id": "1333_bollywood",
+      "name": "Bollywood",
+      "url": "https://www.tricolor.ru/channels/bollywood/",
+      "logo": "https://www.tricolor.ru/upload/iblock/656/75x3iuecgapkd55xd671anhqfcwqsjt7/a9dfe0c9-8175-4fca-8acf-edca923d6bab.png",
+      "name_verified": true
+    },
+    {
+      "id": "1700_mosfilm-zolotaya-kollektsiya-hd",
+      "name": "Мосфильм. Золотая коллекция HD",
+      "url": "https://www.tricolor.ru/channels/mosfilm-zolotaya-kollektsiya-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/597/f9bfz81w6829x3fzoyh6z8jvb7vvdr1y/e668067b-e929-4c02-9da2-09f67d8b4815.png",
+      "name_verified": true
+    },
+    {
+      "id": "1403_nashe-muzhskoe",
+      "name": "Наше Мужское",
+      "url": "https://www.tricolor.ru/channels/nashe-muzhskoe/",
+      "logo": "https://www.tricolor.ru/upload/iblock/16c/l1zvl5qqrvmjphfk0a9ce39ilxai1rgg/445a8be4-85c0-43d1-88ce-e2a6161a8473.png",
+      "name_verified": true
+    },
+    {
+      "id": "1401_nash-kinopokaz",
+      "name": "Наш Кинопоказ",
+      "url": "https://www.tricolor.ru/channels/nash-kinopokaz/",
+      "logo": "https://www.tricolor.ru/upload/iblock/fa4/3vbi9su7gh5pf9ysealkei3f23boqofd/22e716fc-24e0-43d1-9668-9ffe74cf509f.png",
+      "name_verified": true
+    },
+    {
+      "id": "1564_nash-kinopokaz-hd",
+      "name": "Наш Кинопоказ HD",
+      "url": "https://www.tricolor.ru/channels/nash-kinopokaz-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/cd3/ym71kcx1um3ecxeu28hguxhxh3pqufq3/8096e05e-19ca-432a-ad41-ff8a1c68dde4.png",
+      "name_verified": true
+    },
+    {
+      "id": "1652_kamedi-hd",
+      "name": "Камеди HD",
+      "url": "https://www.tricolor.ru/channels/kamedi-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ae4/s87o6estv4pte1dcdhuj1rjtvli2yy1o/b7e0b762-dbed-4126-8116-74771eb69353.png",
+      "name_verified": true
+    },
+    {
+      "id": "1565_nashe-muzhskoe-hd",
+      "name": "Наше Мужское HD",
+      "url": "https://www.tricolor.ru/channels/nashe-muzhskoe-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/294/xh34bug70qzo65z1xuys7en4ns32zk6r/9717faf2-97cd-488c-82b8-30601223c659.png",
+      "name_verified": true
+    },
+    {
+      "id": "2641_kinojam-1",
+      "name": "KinoJam 1",
+      "url": "https://www.tricolor.ru/channels/kinojam-1/",
+      "logo": "https://www.tricolor.ru/upload/iblock/e19/gdrijdbgj9czvtcz72ugintayyiv1n8x/358278bb-cca1-4414-8f7d-668000658e39.png",
+      "name_verified": true
+    },
+    {
+      "id": "1651_pro-lyubov-hd",
+      "name": "Про Любовь HD",
+      "url": "https://www.tricolor.ru/channels/pro-lyubov-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/20e/um4398ra7kb99r4kdcqcz9xsugnbwdxp/786cbe25-873b-43b0-93ee-a2016a7efbb1.png",
+      "name_verified": true
+    },
+    {
+      "id": "247_russkiy-detektiv",
+      "name": "Русский детектив",
+      "url": "https://www.tricolor.ru/channels/russkiy-detektiv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/2e6/pornnl57hg9v3x5vsceyionw7cc4hcg2/c05e5537-9f9a-447a-9d9a-7d7a6708c751.png",
+      "name_verified": true
+    },
+    {
+      "id": "2506_lavstori",
+      "name": "Лавстори",
+      "url": "https://www.tricolor.ru/channels/lavstori/",
+      "logo": "https://www.tricolor.ru/upload/iblock/401/hb9j9f3zjqwery30mjr42exvt066t2d3/9b5b9f2e-9e52-4e33-a02b-7d8bb5a3a970.png",
+      "name_verified": true
+    },
+    {
+      "id": "89_russkiy-roman",
+      "name": "Русский роман",
+      "url": "https://www.tricolor.ru/channels/russkiy-roman/",
+      "logo": "https://www.tricolor.ru/upload/iblock/0d5/r05u6ubvuceghb2b8j50yrl46x36d1wz/f719b557-2204-4f60-bff5-9a4721905ef1.png",
+      "name_verified": true
+    },
+    {
+      "id": "2558_sovetskaya-kinoklassika-hd",
+      "name": "Советская киноклассика HD",
+      "url": "https://www.tricolor.ru/channels/sovetskaya-kinoklassika-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/5e8/mb17wf9fcc7ld0kumpeh6y7xsj31o1ca/61c6eb72-8d60-456c-8b66-592665769261.png",
+      "name_verified": true
+    },
+    {
+      "id": "2559_sovetskaya-kinoklassika",
+      "name": "Советская киноклассика",
+      "url": "https://www.tricolor.ru/channels/sovetskaya-kinoklassika/",
+      "logo": "https://www.tricolor.ru/upload/iblock/a5a/8dxnazbt8y3zs2iazjp9utvnyezg810x/61c6eb72-8d60-456c-8b66-592665769261.png",
+      "name_verified": true
+    },
+    {
+      "id": "1404_khit",
+      "name": "Хит",
+      "url": "https://www.tricolor.ru/channels/khit/",
+      "logo": "https://www.tricolor.ru/upload/iblock/e5e/jl8kual3ihh355crj6eu2ixjyeul9voi/a9a6484d-a7d6-499f-89c8-7c6712010e42.png",
+      "name_verified": true
+    },
+    {
+      "id": "1400_pro-lyubov",
+      "name": "Про Любовь",
+      "url": "https://www.tricolor.ru/channels/pro-lyubov/",
+      "logo": "https://www.tricolor.ru/upload/iblock/b82/bjrv2lq4fts7vuuqidxfnjinbzecfr81/c2eeca6d-37f2-4bd5-b78e-94f054fbd026.png",
+      "name_verified": true
+    },
+    {
+      "id": "288_lyubimoe",
+      "name": "Любимое",
+      "url": "https://www.tricolor.ru/channels/lyubimoe/",
+      "logo": "https://www.tricolor.ru/upload/iblock/4f3/q25uqjpyjnqad2z0vmiz8mflczmdro10/3f236e3b-e4ae-4b69-af18-d72595270fb4.png",
+      "name_verified": true
+    },
+    {
+      "id": "73_russkiy-bestseller",
+      "name": "Русский бестселлер",
+      "url": "https://www.tricolor.ru/channels/russkiy-bestseller/",
+      "logo": "https://www.tricolor.ru/upload/iblock/274/vuqm8ej83h2fnr6egexb0qyg3ph1z99x/9ce4e216-d719-4af8-849c-51c212a0ef99.png",
+      "name_verified": true
+    },
+    {
+      "id": "1399_kamedi",
+      "name": "Камеди",
+      "url": "https://www.tricolor.ru/channels/kamedi/",
+      "logo": "https://www.tricolor.ru/upload/iblock/c67/473hqir2esmrz2rh0ycgzhaq7rgaged9/78e3b29e-6cb6-4b70-a4f2-b93e6b81ad6b.png",
+      "name_verified": true
+    },
+    {
+      "id": "193_nst",
+      "name": "НСТ",
+      "url": "https://www.tricolor.ru/channels/nst/",
+      "logo": "https://www.tricolor.ru/upload/iblock/bd0/n2f5xu1boqrd9wiysi8hq621pdfj4ioj/0437ca06-3c6d-4360-ba70-bd2dfba08a40.png",
+      "name_verified": true
+    },
+    {
+      "id": "1654_trash",
+      "name": "TRASH",
+      "url": "https://www.tricolor.ru/channels/trash/",
+      "logo": "https://www.tricolor.ru/upload/iblock/dba/3mowaq6lrhdn86toy12rq0pbz0dez9e3/d4380016-5d34-4e16-93c5-16d29598fdc4.png",
+      "name_verified": true
+    },
+    {
+      "id": "881_dorama",
+      "name": "Дорама",
+      "url": "https://www.tricolor.ru/channels/dorama/",
+      "logo": "https://www.tricolor.ru/upload/iblock/26b/ib2ni8ii17e5juob4ihvml8y0tcwlcry/5281f9e0-27e8-45fc-8083-5b41a4929e2d.png",
+      "name_verified": true
+    },
+    {
+      "id": "504_tv-poisk",
+      "name": "ТВ Поиск",
+      "url": "https://www.tricolor.ru/channels/tv-poisk/",
+      "logo": "https://www.tricolor.ru/upload/iblock/31f/yschff4hdez91fl251jjj96w9zju7kb4/e6cdf39a-826a-4cb5-a624-2b2d06e8da5f.png",
+      "name_verified": true
+    },
+    {
+      "id": "831_sherlok-kholms-i-doktor-vatson",
+      "name": "Шерлок Холмс и доктор Ватсон",
+      "url": "https://www.tricolor.ru/channels/sherlok-kholms-i-doktor-vatson/",
+      "logo": "https://www.tricolor.ru/upload/iblock/920/tzsb3lil3h5df683u6o4g81bgq6mzd3y/Sherlor-Holms-i-Doktor-Vatson.png",
+      "name_verified": true
+    },
+    {
+      "id": "832_postuchis-v-moyu-dver",
+      "name": "Постучись в мою дверь",
+      "url": "https://www.tricolor.ru/channels/postuchis-v-moyu-dver/",
+      "logo": "https://www.tricolor.ru/upload/iblock/57d/p92whgqufytyfnp676p0sjmmtun6vknc/402х402pd.png",
+      "name_verified": true
+    },
+    {
+      "id": "833_mentovskie-voyny",
+      "name": "Ментовские войны",
+      "url": "https://www.tricolor.ru/channels/mentovskie-voyny/",
+      "logo": "https://www.tricolor.ru/upload/iblock/6eb/k4l7b3bxnww4f8j4stkn0mblhzwpxa1y/Mentovskie-voini.png",
+      "name_verified": true
+    },
+    {
+      "id": "835_zolotaya-kollektsiya-kinostudii-im-gorkogo",
+      "name": "Золотая коллекция киностудии им. Горького",
+      "url": "https://www.tricolor.ru/channels/zolotaya-kollektsiya-kinostudii-im-gorkogo/",
+      "logo": "https://www.tricolor.ru/upload/iblock/0e4/pp2ud00wxuzgt87w3xpfkqccxqwk4xrp/zolotaya-kinostudia-gorkogo.png",
+      "name_verified": true
+    },
+    {
+      "id": "836_nekrasivaya-podruzhka",
+      "name": "Некрасивая подружка",
+      "url": "https://www.tricolor.ru/channels/nekrasivaya-podruzhka/",
+      "logo": "https://www.tricolor.ru/upload/iblock/bfb/bnf0mi0zwephk2700et3vzuml6nkw74i/Nekrasivaj-podruzgka.png",
+      "name_verified": true
+    },
+    {
+      "id": "837_multfilmy-iz-detstva",
+      "name": "Мультфильмы из детства",
+      "url": "https://www.tricolor.ru/channels/multfilmy-iz-detstva/",
+      "logo": "https://www.tricolor.ru/upload/iblock/e70/6nrms9ynreky2fnhl2so2b43141bmn1j/mult-iz-detstva.png",
+      "name_verified": true
+    },
+    {
+      "id": "838_agent-natsionalnoy-bezopasnosti",
+      "name": "Агент национальной безопасности",
+      "url": "https://www.tricolor.ru/channels/agent-natsionalnoy-bezopasnosti/",
+      "logo": "https://www.tricolor.ru/upload/iblock/1ac/qlow15dceuxe768siq7mv9hp7v3fq1u2/402х402ab.png",
+      "name_verified": true
+    },
+    {
+      "id": "839_znanie",
+      "name": "Знание",
+      "url": "https://www.tricolor.ru/channels/znanie/",
+      "logo": "https://www.tricolor.ru/upload/iblock/bf1/9ldo8rjlimoouarah5hk686ti08jk8w9/9e222142-1394-449e-95f8-8de6267e44c5.png",
+      "name_verified": true
+    },
+    {
+      "id": "840_sovetskie-multfilmy",
+      "name": "Советские мультфильмы",
+      "url": "https://www.tricolor.ru/channels/sovetskie-multfilmy/",
+      "logo": "https://www.tricolor.ru/upload/iblock/d9e/6nto27727rskwn46euv0xy5qixzet58k/Sovetskie-multfilmi.png",
+      "name_verified": true
+    },
+    {
+      "id": "841_smeshariki",
+      "name": "Смешарики",
+      "url": "https://www.tricolor.ru/channels/smeshariki/",
+      "logo": "https://www.tricolor.ru/upload/iblock/878/pc3pr7nlifion1ay7ee6oz79ovffutlr/Смешарики.png",
+      "name_verified": true
+    },
+    {
+      "id": "2179_scream",
+      "name": "Scream",
+      "url": "https://www.tricolor.ru/channels/scream/",
+      "logo": "https://www.tricolor.ru/upload/iblock/f8f/ntuy0rmtw69k3jp5hx0s3pu0xfpzygtl/9fda8a2f-348f-4732-ab58-4a5834b334ae.png",
+      "name_verified": true
+    },
+    {
+      "id": "117_kapitan-fantastika-hd",
+      "name": "Капитан Фантастика HD",
+      "url": "https://www.tricolor.ru/channels/kapitan-fantastika-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/8f0/ojbm4y7jdr0sq5uxxi9vqqdfnhtsyua4/155985bc-eee5-4c12-9463-e867d6c9d735.png",
+      "name_verified": true
+    },
+    {
+      "id": "1867_sts-kids",
+      "name": "СТС Kids",
+      "url": "https://www.tricolor.ru/channels/sts-kids/",
+      "logo": "https://www.tricolor.ru/upload/iblock/39f/t08jlcg50lz6fwko323olpqhz610zy94/960f98ff-3918-4326-ab8d-6ce4a471b9df.png",
+      "name_verified": true
+    },
+    {
+      "id": "2613_kinomult",
+      "name": "КиноМульт",
+      "url": "https://www.tricolor.ru/channels/kinomult/",
+      "logo": "https://www.tricolor.ru/upload/iblock/7ec/w4zpwxsovxjrde2uzc5ow22ac5jjwoob/5821461c-1712-4271-a342-57c4390fad01.png",
+      "name_verified": true
+    },
+    {
+      "id": "2052_tiptop-hd",
+      "name": "ТипТоп HD",
+      "url": "https://www.tricolor.ru/channels/tiptop-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/201/2s6qssnpc3yzsjppev4kxrphdxcrfw54/21247259-6fc6-4018-985d-34e3003ea8a6.png",
+      "name_verified": true
+    },
+    {
+      "id": "2068_chizhik-hd",
+      "name": "Чижик HD",
+      "url": "https://www.tricolor.ru/channels/chizhik-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/2c1/m302f6ab3x2k80fgt7tj32uxcf3ny6dy/3ba21f2c-cb99-4df1-b2cb-bd114c92f938.png",
+      "name_verified": true
+    },
+    {
+      "id": "2714_znaki-sudby",
+      "name": "Знаки судьбы",
+      "url": "https://www.tricolor.ru/channels/znaki-sudby/",
+      "logo": "https://www.tricolor.ru/upload/iblock/e12/qvkc48i5vxxa0frpad736ce1zv42emj5/zn.png",
+      "name_verified": true
+    },
+    {
+      "id": "91_o",
+      "name": "О!",
+      "url": "https://www.tricolor.ru/channels/o/",
+      "logo": "https://www.tricolor.ru/upload/iblock/5ef/6us109esd8zqiwr8vqwsir3cgdfmfwgi/20865f79-632e-4fa3-a8c8-b4957637d34d.png",
+      "name_verified": true
+    },
+    {
+      "id": "2715_okhota-i-rybalka-pensionera-v-sibiri",
+      "name": "Охота и рыбалка пенсионера в Сибири",
+      "url": "https://www.tricolor.ru/channels/okhota-i-rybalka-pensionera-v-sibiri/",
+      "logo": "https://www.tricolor.ru/upload/iblock/63c/xy10gbze7h5xvbmc58eblu4rhnqiq4o5/ohota-rybalka-pensionera.png",
+      "name_verified": true
+    },
+    {
+      "id": "188_ryzhiy",
+      "name": "Рыжий",
+      "url": "https://www.tricolor.ru/channels/ryzhiy/",
+      "logo": "https://www.tricolor.ru/upload/iblock/b7a/wp9eq3r1uptqms8x1imulgmwolo3a9ze/67a7714c-194e-4888-a96a-4f0492010811.png",
+      "name_verified": true
+    },
+    {
+      "id": "2716_mazhor",
+      "name": "Мажор",
+      "url": "https://www.tricolor.ru/channels/mazhor/",
+      "logo": "https://www.tricolor.ru/upload/iblock/947/jg97gl6trf0or4zt5t3zbwkodvysors1/402х402mz.png",
+      "name_verified": true
+    },
+    {
+      "id": "211_solntse",
+      "name": "Солнце",
+      "url": "https://www.tricolor.ru/channels/solntse/",
+      "logo": "https://www.tricolor.ru/upload/iblock/f81/3as34cydx5ofgcbuo5eab9tohx7hvrjw/ef27b2c2-9f9a-4de9-a14c-18e32d0be64a.png",
+      "name_verified": true
+    },
+    {
+      "id": "131_mult",
+      "name": "Мульт",
+      "url": "https://www.tricolor.ru/channels/mult/",
+      "logo": "https://www.tricolor.ru/upload/iblock/f63/w54cchafla1wmuarm99j310aaa51dx6h/83d16d26-24fd-4d49-956c-b029e4dd901b.png",
+      "name_verified": true
+    },
+    {
+      "id": "2738_selskiy-detektiv",
+      "name": "Сельский детектив",
+      "url": "https://www.tricolor.ru/channels/selskiy-detektiv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/582/qkpzexaeaiipndhw2b262se5r00njx6b/402х402sd.png",
+      "name_verified": true
+    },
+    {
+      "id": "8_ani",
+      "name": "Ani",
+      "url": "https://www.tricolor.ru/channels/ani/",
+      "logo": "https://www.tricolor.ru/upload/iblock/b03/np6o0yt1vzdaz0dfcvtytj1tnnys2pc7/178f6ee2-ffb5-4a7f-ac0b-0b0d536d142d.png",
+      "name_verified": true
+    },
+    {
+      "id": "2739_zolotaya-kollektsiya-lenfilma",
+      "name": "Золотая коллекция Ленфильма",
+      "url": "https://www.tricolor.ru/channels/zolotaya-kollektsiya-lenfilma/",
+      "logo": "https://www.tricolor.ru/upload/iblock/646/lo36m6md67v941zcs0nvuazy1t9bids7/zolotaya-kollecciya-lenfilma.png",
+      "name_verified": true
+    },
+    {
+      "id": "262_multilandiya",
+      "name": "Мультиландия",
+      "url": "https://www.tricolor.ru/channels/multilandiya/",
+      "logo": "https://www.tricolor.ru/upload/iblock/2b8/7i2u2wf6u1wk7qwwk4aavis3ifi2p896/fd289086-7622-40fc-a566-b3010590febb.png",
+      "name_verified": true
+    },
+    {
+      "id": "2639_familyjam",
+      "name": "FamilyJam",
+      "url": "https://www.tricolor.ru/channels/familyjam/",
+      "logo": "https://www.tricolor.ru/upload/iblock/8dd/9hi36cf8n6uqyk1augrt8yjdml711gzz/753d00c7-966b-4082-8d4f-51ef79449569.png",
+      "name_verified": true
+    },
+    {
+      "id": "176_tiji",
+      "name": "TiJi",
+      "url": "https://www.tricolor.ru/channels/tiji/",
+      "logo": "https://www.tricolor.ru/upload/iblock/1cc/iysa8frh28mfpdmwv0j7823s9j0kovlg/5d12ebca-fc79-415f-a9af-fd81dbc0e1e9.png",
+      "name_verified": true
+    },
+    {
+      "id": "279_gulli-girl",
+      "name": "Gulli Girl",
+      "url": "https://www.tricolor.ru/channels/gulli-girl/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ed4/bcv5txsy96dlggmtep0yalnhndgzv6iy/12f40875-3dc5-4760-9f54-bab492a0f8e1.png",
+      "name_verified": true
+    },
+    {
+      "id": "517_detskiy",
+      "name": "Детский",
+      "url": "https://www.tricolor.ru/channels/detskiy/",
+      "logo": "https://www.tricolor.ru/upload/iblock/696/z0b2po10dku6ppqomzh1cedn27kn33w3/Detskiy.png",
+      "name_verified": true
+    },
+    {
+      "id": "518_telemaster",
+      "name": "Телемастер",
+      "url": "https://www.tricolor.ru/channels/telemaster/",
+      "logo": "https://www.tricolor.ru/upload/iblock/660/54cjxl9f6zzofv2xfnv3dpnr617jrmz6/d6271737-d0ec-4e47-a0c4-21b982ca630a.png",
+      "name_verified": true
+    },
+    {
+      "id": "33_detskiy-mir",
+      "name": "Детский Мир",
+      "url": "https://www.tricolor.ru/channels/detskiy-mir/",
+      "logo": "https://www.tricolor.ru/upload/iblock/409/u2nsamddrvlnkitabj5cvzgkdj1a9w0g/ecdcf3fe-271d-4db5-bbeb-3b8faa3e3202.png",
+      "name_verified": true
+    },
+    {
+      "id": "522_radost-moya",
+      "name": "Радость моя",
+      "url": "https://www.tricolor.ru/channels/radost-moya/",
+      "logo": "https://www.tricolor.ru/upload/iblock/c30/g926hthr3jfs3tcczjdcmbqwbbnqd18t/c81f9571-f848-46b7-a115-9bcb12f448a7.png",
+      "name_verified": true
+    },
+    {
+      "id": "523_multimuzyka",
+      "name": "Мультимузыка",
+      "url": "https://www.tricolor.ru/channels/multimuzyka/",
+      "logo": "https://www.tricolor.ru/upload/iblock/4bf/eu7qn99772h3um156m80e2yacvjuaari/dbdd9ac3-f7df-431f-b58b-c5798fbb5c27.png",
+      "name_verified": true
+    },
+    {
+      "id": "851_v-gostyakh-u-skazki",
+      "name": "В гостях у сказки",
+      "url": "https://www.tricolor.ru/channels/v-gostyakh-u-skazki/",
+      "logo": "https://www.tricolor.ru/upload/iblock/58f/2238lo8yyonjiyhm5b1wt9y3bt5tlvwn/fb2b19fc-0a53-49c4-9968-b8947ac74a05.png",
+      "name_verified": true
+    },
+    {
+      "id": "1084_shayan-tv",
+      "name": "ШАЯН ТВ",
+      "url": "https://www.tricolor.ru/channels/shayan-tv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/e18/98tupidhbdbuj1aog0vv0t214o1a37i6/5ab6b151-d2b2-408e-83aa-78bae48a5a0e.png",
+      "name_verified": true
+    },
+    {
+      "id": "100_food-time-hd",
+      "name": "Food time HD",
+      "url": "https://www.tricolor.ru/channels/food-time-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/76e/prfuplvppbaurg2u84wjflqlpdih0ipv/1b767e89-2ad3-4306-a379-03359287bdd2.png",
+      "name_verified": true
+    },
+    {
+      "id": "76_eda",
+      "name": "Еда",
+      "url": "https://www.tricolor.ru/channels/eda/",
+      "logo": "https://www.tricolor.ru/upload/iblock/26c/t1w8b7fadimrd923jm8vjiyeo71vkv0j/07058810-ed64-4daf-abb2-a5b705360d38.png",
+      "name_verified": true
+    },
+    {
+      "id": "520_okhotnik-i-rybolov-hd",
+      "name": "Охотник и рыболов HD",
+      "url": "https://www.tricolor.ru/channels/okhotnik-i-rybolov-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/3c8/ygve2i2f643dlfk31qtbqtabdre2qs3r/a510a9ad-62ad-4d53-9c21-7c053e79f7bc.png",
+      "name_verified": true
+    },
+    {
+      "id": "233_rybolov",
+      "name": "Рыболов",
+      "url": "https://www.tricolor.ru/channels/rybolov/",
+      "logo": "https://www.tricolor.ru/upload/iblock/110/tjmkykjexrbx67xj9h1xdh3hzo0jb4la/77d32ece-15db-4d54-8cb6-a1cfee255b20.png",
+      "name_verified": true
+    },
+    {
+      "id": "185_fashion-lifestyle-hd",
+      "name": "Fashion & LifeStyle HD",
+      "url": "https://www.tricolor.ru/channels/fashion-lifestyle-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/e60/is9h940wmr88d6yj52cfjhejju24f5gy/a33617ba-9300-4544-bc25-8a2be2795954.png",
+      "name_verified": true
+    },
+    {
+      "id": "2498_lapki-live",
+      "name": "Лапки Live",
+      "url": "https://www.tricolor.ru/channels/lapki-live/",
+      "logo": "https://www.tricolor.ru/upload/iblock/c73/qow99xdqbik4gr2v180eqc4e06wgu6bd/12b0fc30-080d-4899-9200-305332f312f4.png",
+      "name_verified": true
+    },
+    {
+      "id": "172_yu",
+      "name": "Ю",
+      "url": "https://www.tricolor.ru/channels/yu/",
+      "logo": "https://www.tricolor.ru/upload/iblock/87a/9zflv03otermknedw2c346mfzvneei0n/иконка-Ю.png",
+      "name_verified": true
+    },
+    {
+      "id": "37_360-ru",
+      "name": "360.ru",
+      "url": "https://www.tricolor.ru/channels/360-ru/",
+      "logo": "https://www.tricolor.ru/upload/iblock/0eb/aj90div3uic35m52qpluku6sx43xs1oa/4b1f4fb1-989e-443c-8d9c-4d7f41700034.png",
+      "name_verified": true
+    },
+    {
+      "id": "68_telekafe",
+      "name": "Телекафе",
+      "url": "https://www.tricolor.ru/channels/telekafe/",
+      "logo": "https://www.tricolor.ru/upload/iblock/33c/vaojr6tp1jb13al0mfknp0q9fm7v4fu0/2c731ffc-8c4d-49da-aedb-de9eafbb2a1b.png",
+      "name_verified": true
+    },
+    {
+      "id": "259_mama",
+      "name": "Мама",
+      "url": "https://www.tricolor.ru/channels/mama/",
+      "logo": "https://www.tricolor.ru/upload/iblock/9f0/bpvgef2b25hmhvu1dakddm5t9dkqu1qe/2d0f1308-1a73-43c5-87ca-ade1d21079f9.png",
+      "name_verified": true
+    },
+    {
+      "id": "759_tsentralnoe-televidenie",
+      "name": "Центральное телевидение",
+      "url": "https://www.tricolor.ru/channels/tsentralnoe-televidenie/",
+      "logo": "https://www.tricolor.ru/upload/iblock/39d/l3p9t32dlcbgy7hj1bx8xs6yb47e42b2/fd3b2e78-0177-472d-952b-95a9a84d4aa3.png",
+      "name_verified": true
+    },
+    {
+      "id": "231_sarafan",
+      "name": "Сарафан",
+      "url": "https://www.tricolor.ru/channels/sarafan/",
+      "logo": "https://www.tricolor.ru/upload/iblock/3bb/1osqc6d5pjp5yyij2v2z8gooek918dnu/e3325ce1-51c9-4a47-ac70-94a70b944289.png",
+      "name_verified": true
+    },
+    {
+      "id": "802_ntv-khit",
+      "name": "НТВ Хит",
+      "url": "https://www.tricolor.ru/channels/ntv-khit/",
+      "logo": "https://www.tricolor.ru/upload/iblock/545/7c72mktcrowde0kt6b5oyn5ghag3etk4/559cd2e2-8919-4a37-8c97-48df27c0706f.png",
+      "name_verified": true
+    },
+    {
+      "id": "711_ntv-stil",
+      "name": "НТВ Стиль жизни",
+      "url": "https://www.tricolor.ru/channels/ntv-stil/",
+      "logo": "https://www.tricolor.ru/upload/iblock/d1b/ri8g9yrrott93ln2i478sfp0twpfhaie/ntv-style.png",
+      "name_verified": true
+    },
+    {
+      "id": "2841_travel-plyusadventure",
+      "name": "Travel+Adventure",
+      "url": "https://www.tricolor.ru/channels/travel-plyusadventure/",
+      "logo": "https://www.tricolor.ru/upload/iblock/437/8a0b1biml0vz2n21xa060gx9hxbnhp27/65ca18a5-b72d-479b-8d68-e298d3c568a3.png",
+      "name_verified": true
+    },
+    {
+      "id": "2842_travel-plyusadventure-hd",
+      "name": "Travel+Adventure HD",
+      "url": "https://www.tricolor.ru/channels/travel-plyusadventure-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/f3b/36ewyxz7i3mhyh87pd3lmkopd0k0i9iu/65ca18a5-b72d-479b-8d68-e298d3c568a3.png",
+      "name_verified": true
+    },
+    {
+      "id": "11_anekdot-tv",
+      "name": "Анекдот ТВ",
+      "url": "https://www.tricolor.ru/channels/anekdot-tv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/e64/h55r0hpvgd4zynjj3eokf87vw1evmqb0/7f9715a2-976d-49f2-9e7b-3efdb822738c.png",
+      "name_verified": true
+    },
+    {
+      "id": "1655_zal-suda",
+      "name": "Зал суда",
+      "url": "https://www.tricolor.ru/channels/zal-suda/",
+      "logo": "https://www.tricolor.ru/upload/iblock/dad/9m4y8gz949cb6gtm5fpwwudwienc8c1w/f30fe5c2-dfd8-4a80-9a60-f25e29b92099.png",
+      "name_verified": true
+    },
+    {
+      "id": "22_bobyer",
+      "name": "Бобёр",
+      "url": "https://www.tricolor.ru/channels/bobyer/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ac4/rqf3a8npecjqwynhs595ytnfmhxfsiiv/96053419-4b47-47d9-ab52-5536fd10c3db.png",
+      "name_verified": true
+    },
+    {
+      "id": "162_priklyucheniya-hd",
+      "name": "Приключения HD",
+      "url": "https://www.tricolor.ru/channels/priklyucheniya-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/110/qklwbqeu0aspnfjhoo0pc8itbfzr78pk/4b93970f-fc08-4123-8393-69405b961fcf.png",
+      "name_verified": true
+    },
+    {
+      "id": "105_teleputeshestviya",
+      "name": "Телепутешествия",
+      "url": "https://www.tricolor.ru/channels/teleputeshestviya/",
+      "logo": "https://www.tricolor.ru/upload/iblock/d71/31wim2qd5qztnlhq6v4udaixpd8gzp7m/49072686-08d4-4129-9d80-bdf5732142fa.png",
+      "name_verified": true
+    },
+    {
+      "id": "2845_teleputeshestviya-hd",
+      "name": "Телепутешествия HD",
+      "url": "https://www.tricolor.ru/channels/teleputeshestviya-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/342/68le19fhk43uxjdet0pgxzn7qbz7y0f2/49072686-08d4-4129-9d80-bdf5732142fa.png",
+      "name_verified": true
+    },
+    {
+      "id": "20_v-mire-zhivotnykh-hd",
+      "name": "В мире животных HD",
+      "url": "https://www.tricolor.ru/channels/v-mire-zhivotnykh-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/9f6/h11qf103iq19k31v72haodp4zoe308qd/c757c375-eba7-4321-a1db-4e0bf91bfa17.png",
+      "name_verified": true
+    },
+    {
+      "id": "272_zoo-tv",
+      "name": "Зоо ТВ",
+      "url": "https://www.tricolor.ru/channels/zoo-tv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/c57/fzwtxfj8tfmxswv0y5us5i10ej2ntdi1/f51b2bd6-00a5-40e1-bb85-d359c6bd7835.png",
+      "name_verified": true
+    },
+    {
+      "id": "189_zagorodnyy",
+      "name": "Загородный",
+      "url": "https://www.tricolor.ru/channels/zagorodnyy/",
+      "logo": "https://www.tricolor.ru/upload/iblock/328/g7ezla4wiqfytoa5wrfqdv1rlwt9ap50/f2730edc-deaf-4943-8897-1c4e63bd2edc.png",
+      "name_verified": true
+    },
+    {
+      "id": "87_t24",
+      "name": "Т24",
+      "url": "https://www.tricolor.ru/channels/t24/",
+      "logo": "https://www.tricolor.ru/upload/iblock/346/z3d36kzt55ad1xr5v07r0ta3w99kuz1d/1a239e42-7400-4a63-9041-c9d40e04bebc.png",
+      "name_verified": true
+    },
+    {
+      "id": "119_zhivaya-planeta",
+      "name": "Живая Планета",
+      "url": "https://www.tricolor.ru/channels/zhivaya-planeta/",
+      "logo": "https://www.tricolor.ru/upload/iblock/782/zfm4bk4kzysxntwvc7n1m4ba0jzxwagy/512696b6-b32b-409d-b2d9-fa169a8fd49f.png",
+      "name_verified": true
+    },
+    {
+      "id": "107_moya-planeta",
+      "name": "Моя Планета",
+      "url": "https://www.tricolor.ru/channels/moya-planeta/",
+      "logo": "https://www.tricolor.ru/upload/iblock/02b/e317fw0m7eyhdkgl9mopcjg8j7wx6bod/ff052cf6-e370-409a-a29f-63489e13496a.png",
+      "name_verified": true
+    },
+    {
+      "id": "72_istoriya",
+      "name": "История",
+      "url": "https://www.tricolor.ru/channels/istoriya/",
+      "logo": "https://www.tricolor.ru/upload/iblock/061/ltw1m68ozng3q0xqskf6l2ksrijyp34u/545e02b1-6fb5-4b7c-8317-51572dd373c7.png",
+      "name_verified": true
+    },
+    {
+      "id": "526_nauka",
+      "name": "Наука",
+      "url": "https://www.tricolor.ru/channels/nauka/",
+      "logo": "https://www.tricolor.ru/upload/iblock/6ae/crw1i7yj3ixa28weketwi7hau00f3rbu/b7ec161b-293e-4005-8ac0-ea237ec1e0a6.png",
+      "name_verified": true
+    },
+    {
+      "id": "75_vremya",
+      "name": "Время",
+      "url": "https://www.tricolor.ru/channels/vremya/",
+      "logo": "https://www.tricolor.ru/upload/iblock/a08/bhw9wtc8jk27i0djn8b420pnffw84n8q/290153f8-1aef-43fb-ae45-4f0a5ce4c1cb.png",
+      "name_verified": true
+    },
+    {
+      "id": "115_poekhali",
+      "name": "ПОЕХАЛИ!",
+      "url": "https://www.tricolor.ru/channels/poekhali/",
+      "logo": "https://www.tricolor.ru/upload/iblock/a3d/vn43wna69gn6ja0s4rabvi0h4g74szy3/c41c68e3-6777-41ef-9a39-5b4f8876cc8a.png",
+      "name_verified": true
+    },
+    {
+      "id": "225_rtd",
+      "name": "RTД",
+      "url": "https://www.tricolor.ru/channels/rtd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/2a7/os283i3ba9eg7wntud06mm2ev6r545p7/68dad099-0b1e-42f7-84c7-bc3700e7eab1.png",
+      "name_verified": true
+    },
+    {
+      "id": "527_english-class",
+      "name": "English Class",
+      "url": "https://www.tricolor.ru/channels/english-class/",
+      "logo": "https://www.tricolor.ru/upload/iblock/597/hgx4v95ljc2r8pnxl8a65rl6w5gs7wbr/1b07d895-3d55-4e18-891f-f1a17270e153.png",
+      "name_verified": true
+    },
+    {
+      "id": "1335_arsenal-hd",
+      "name": "Арсенал HD",
+      "url": "https://www.tricolor.ru/channels/arsenal-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/437/hxiaqp11mij6ld4q42f525rpj9ktpdk0/075d1ce6-13e3-493d-b280-802195b160d0.png",
+      "name_verified": true
+    },
+    {
+      "id": "110_doktor",
+      "name": "Доктор",
+      "url": "https://www.tricolor.ru/channels/doktor/",
+      "logo": "https://www.tricolor.ru/upload/iblock/435/gccr60abdx3hc3aud6l6nuxcges3nkye/4a4dc0a2-48d7-4f83-b68b-6a26ed5b88ab.png",
+      "name_verified": true
+    },
+    {
+      "id": "59_tonus",
+      "name": "Тонус",
+      "url": "https://www.tricolor.ru/channels/tonus/",
+      "logo": "https://www.tricolor.ru/upload/iblock/2c6/zfld0gwvrohopv97rel8g574eunu0my8/d44c9aaa-f4e9-4a60-b395-12019018aea2.png",
+      "name_verified": true
+    },
+    {
+      "id": "712_ntv-pravo",
+      "name": "НТВ Право",
+      "url": "https://www.tricolor.ru/channels/ntv-pravo/",
+      "logo": "https://www.tricolor.ru/upload/iblock/d02/0zrnsu2lo7i5bjhfhmfl4zej3t4gqgzd/d5cbaca3-f906-4b9e-9019-01bc03f8c722.png",
+      "name_verified": true
+    },
+    {
+      "id": "104_oruzhie",
+      "name": "Оружие",
+      "url": "https://www.tricolor.ru/channels/oruzhie/",
+      "logo": "https://www.tricolor.ru/upload/iblock/6f8/ac7c67vysb66ud0wqf1yxesw1oqvdr9p/71787c9c-2d1d-4a80-b301-1b51f1b32bd1.png",
+      "name_verified": true
+    },
+    {
+      "id": "178_rbk",
+      "name": "РБК",
+      "url": "https://www.tricolor.ru/channels/rbk/",
+      "logo": "https://www.tricolor.ru/upload/iblock/5af/hw3uk9xpcbvsgbgo7zmev0br4jjnxbeb/90c48132-4428-4f9f-8d1a-0597dcb5f787.png",
+      "name_verified": true
+    },
+    {
+      "id": "2627_solovyev-live",
+      "name": "СОЛОВЬЁВ LIVE",
+      "url": "https://www.tricolor.ru/channels/solovyev-live/",
+      "logo": "https://www.tricolor.ru/upload/iblock/947/1lp3dmy1ow83cucky2q46seyj5t3hb5d/0ea0a13b-63ca-433b-98c9-c1a2294bdba1.png",
+      "name_verified": true
+    },
+    {
+      "id": "140_mir-24",
+      "name": "МИР 24",
+      "url": "https://www.tricolor.ru/channels/mir-24/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ab5/0va3ndlbhtv637db10h0lhu61e3swb8h/4d512eb5-390b-49fc-9742-525905729664.png",
+      "name_verified": true
+    },
+    {
+      "id": "224_rt",
+      "name": "RT",
+      "url": "https://www.tricolor.ru/channels/rt/",
+      "logo": "https://www.tricolor.ru/upload/iblock/91b/pbr6pglefmvlbxg2r9h865ap4iw65aul/854f7d2f-cd7a-4387-91c4-e5f22f81bd22.png",
+      "name_verified": true
+    },
+    {
+      "id": "529_vmeste-rf",
+      "name": "ВМЕСТЕ-РФ",
+      "url": "https://www.tricolor.ru/channels/vmeste-rf/",
+      "logo": "https://www.tricolor.ru/upload/iblock/31e/3hbn13kyyc7u5j31l4ieq8oll3dqrv48/3a468706-640f-4d00-98ed-e57ca5845c09.png",
+      "name_verified": true
+    },
+    {
+      "id": "1698_khokkey-tv-hd",
+      "name": "Хоккей ТВ HD",
+      "url": "https://www.tricolor.ru/channels/khokkey-tv-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/b66/thp52oqlu97n18lpz6zp85x24j28gcyb/af19a93b-9ce8-4c26-8073-01b857aaf57b.png",
+      "name_verified": true
+    },
+    {
+      "id": "1759_tv-sport-hd",
+      "name": "ТВ Спорт HD",
+      "url": "https://www.tricolor.ru/channels/tv-sport-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/699/fk14aj7g6sop7349gqou5sqb6nhkk3cd/577e3327-6e8a-4682-8ca8-25b1ba08d18a.png",
+      "name_verified": true
+    },
+    {
+      "id": "1805_myach-hd",
+      "name": "Мяч HD",
+      "url": "https://www.tricolor.ru/channels/myach-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/4e7/q06a1bjhqhkg3f8a7ffpc1i110e2g95l/77ce62c3-a2ba-40cb-930c-7b18edd53ed0.png",
+      "name_verified": true
+    },
+    {
+      "id": "2947_voleybol",
+      "name": "Волейбол",
+      "url": "https://www.tricolor.ru/channels/voleybol/",
+      "logo": "https://www.tricolor.ru/upload/iblock/a46/9qi00tiu6855uptd8gii6m720pia9tzv/cc5c7709-1892-432a-bc49-d086c48fc0f2.png",
+      "name_verified": true
+    },
+    {
+      "id": "530_russian-extreme-hd",
+      "name": "Russian Extreme HD",
+      "url": "https://www.tricolor.ru/channels/russian-extreme-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/5ee/ntzky19mvfn038lgubjphvcum0vlml29/68e5b267-9751-40bf-9537-f7d80613c994.png",
+      "name_verified": true
+    },
+    {
+      "id": "1032_mma-tv-com",
+      "name": "MMA-TV.com",
+      "url": "https://www.tricolor.ru/channels/mma-tv-com/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ddc/6yra3onb4ctwb64l2h38iwx8ahzt9v2o/2d7c9dd4-751a-4b28-819c-5de088ab7ff5.png",
+      "name_verified": true
+    },
+    {
+      "id": "1343_start-hd",
+      "name": "СТАРТ HD",
+      "url": "https://www.tricolor.ru/channels/start-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/c1a/snq51jf9x2wwxkv9g2zwjdorltqui7py/240c7b2a-30b5-4ea2-8917-020a47dc02f8.png",
+      "name_verified": true
+    },
+    {
+      "id": "169_ru-tv",
+      "name": "РУ.ТВ",
+      "url": "https://www.tricolor.ru/channels/ru-tv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/168/f1k2v03emmhxaj492and1lme6lg2dw9g/ру-тв-иконка.png",
+      "name_verified": true
+    },
+    {
+      "id": "535_muzyka-pervogo",
+      "name": "Музыка Первого",
+      "url": "https://www.tricolor.ru/channels/muzyka-pervogo/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ec9/rkgiwlsae0m6hj39n6a303e28rdg23nj/249b2510-5a76-4a47-adb4-6714e8edc28a.png",
+      "name_verified": true
+    },
+    {
+      "id": "2033_classic-music-hd",
+      "name": "Classic Music HD",
+      "url": "https://www.tricolor.ru/channels/classic-music-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ba2/u7ai0u1r3wid6s4qh1ol4i4rtycqs3p4/fd217d0e-18c5-4e65-80d2-fa13e34cd844.png",
+      "name_verified": true
+    },
+    {
+      "id": "31_bridge",
+      "name": "BRIDGE",
+      "url": "https://www.tricolor.ru/channels/bridge/",
+      "logo": "https://www.tricolor.ru/upload/iblock/9d8/1yxlqswfqtda4tdxotnas5t9roeibg8j/9cb207fc-2a3e-49de-b39c-7fa91ef9af4c.png",
+      "name_verified": true
+    },
+    {
+      "id": "180_bridge-russkiy-khit",
+      "name": "BRIDGE РУССКИЙ ХИТ",
+      "url": "https://www.tricolor.ru/channels/bridge-russkiy-khit/",
+      "logo": "https://www.tricolor.ru/upload/iblock/2ef/5y9xd57ldltozv0pdabmwiiexuh9nyrd/44c51bd9-a220-4567-bec2-952f516685f2.png",
+      "name_verified": true
+    },
+    {
+      "id": "49_bridge-classic",
+      "name": "BRIDGE CLASSIC",
+      "url": "https://www.tricolor.ru/channels/bridge-classic/",
+      "logo": "https://www.tricolor.ru/upload/iblock/276/xb68joippx7kt179xxmekk270sqmduv8/6896ad5b-c187-4aa2-b49e-6ca9d377a8ac.png",
+      "name_verified": true
+    },
+    {
+      "id": "41_bridge-hits",
+      "name": "BRIDGE HITS",
+      "url": "https://www.tricolor.ru/channels/bridge-hits/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ce0/r2byx0fleifb430cdthu4cv6ojydwc2b/cc8380d6-df18-4f2e-92dc-0aefe03e0baf.png",
+      "name_verified": true
+    },
+    {
+      "id": "751_zhara",
+      "name": "ЖАРА",
+      "url": "https://www.tricolor.ru/channels/zhara/",
+      "logo": "https://www.tricolor.ru/upload/iblock/e77/l4l6i31n0lilj211fzi99ifxhg4719pm/79da8bb6-db9e-4ca4-ae76-52da0f4905f2.png",
+      "name_verified": true
+    },
+    {
+      "id": "205_shanson-tv",
+      "name": "Шансон ТВ",
+      "url": "https://www.tricolor.ru/channels/shanson-tv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/0bb/gwi97n8xckch1qkgt6z6r8b4ukpiemk5/2a3105eb-78d4-4d63-8e04-1dc5bab05b94.png",
+      "name_verified": true
+    },
+    {
+      "id": "192_europa-plus-tv",
+      "name": "Europa Plus TV",
+      "url": "https://www.tricolor.ru/channels/europa-plus-tv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/766/7lw839ouody3h9eg06mihwl3ray38bf3/d0a5d793-7258-4121-a20d-bcd00df6fb55.png",
+      "name_verified": true
+    },
+    {
+      "id": "830_zhar-ptitsa",
+      "name": "ЖАР ПТИЦА",
+      "url": "https://www.tricolor.ru/channels/zhar-ptitsa/",
+      "logo": "https://www.tricolor.ru/upload/iblock/11f/fspe8ubu0y4qzn6g0f4h4kq6gkq8v8vi/3e3ebbfd-21d6-4f2f-82e9-adc35f0f4e5f.png",
+      "name_verified": true
+    },
+    {
+      "id": "227_belros",
+      "name": "БелРос",
+      "url": "https://www.tricolor.ru/channels/belros/",
+      "logo": "https://www.tricolor.ru/upload/iblock/b35/3bggnk34dw1211pe1g207gjl4vd9vhbn/4cf682aa-03c1-49d0-b50f-04cb5a3de7f0.png",
+      "name_verified": true
+    },
+    {
+      "id": "227_soyuzniy",
+      "name": "Союзный",
+      "url": "https://www.tricolor.ru/channels/soyuzniy/",
+      "logo": "https://www.tricolor.ru/upload/iblock/9ff/4t8s0m6zlabe9yij5vg7c0idb5fj9iwq/союзный-иконка.png",
+      "name_verified": true
+    },
+    {
+      "id": "157_moskva-24",
+      "name": "Москва 24",
+      "url": "https://www.tricolor.ru/channels/moskva-24/",
+      "logo": "https://www.tricolor.ru/upload/iblock/13b/3msme871whqgb1sxn8r1x1rgbrjb7uoi/e51ad99d-b2d5-4c8d-a41d-7540aac97d7f.png",
+      "name_verified": true
+    },
+    {
+      "id": "2850_sankt-peterburg",
+      "name": "Санкт-Петербург",
+      "url": "https://www.tricolor.ru/channels/sankt-peterburg/",
+      "logo": "https://www.tricolor.ru/upload/iblock/3d5/q5z2l01o4ppskl3zabz8ip8alp39z5g1/f4ba05f0-9e23-4b91-b85e-f75ca46cf8f2.png",
+      "name_verified": true
+    },
+    {
+      "id": "538_tnv-planeta",
+      "name": "ТНВ-Планета",
+      "url": "https://www.tricolor.ru/channels/tnv-planeta/",
+      "logo": "https://www.tricolor.ru/upload/iblock/67e/qpxkqyn50rozyt12s31g5o7btmbxt3hz/7e3c48fb-5b2a-4a17-9a09-17f93ec120ea.png",
+      "name_verified": true
+    },
+    {
+      "id": "40_bst",
+      "name": "БСТ",
+      "url": "https://www.tricolor.ru/channels/bst/",
+      "logo": "https://www.tricolor.ru/upload/iblock/4bc/5vlp1y1k7nlrchffhc4r4npcghhpzy21/bfe05d2e-64fb-451f-a602-cb4c8539908a.png",
+      "name_verified": true
+    },
+    {
+      "id": "5_dagestan",
+      "name": "Дагестан",
+      "url": "https://www.tricolor.ru/channels/dagestan/",
+      "logo": "https://www.tricolor.ru/upload/iblock/dda/qf361zginq1vch1t432o4a4lm4jpwg17/02d3909f-d941-4419-86a3-424159e60cf4.png",
+      "name_verified": true
+    },
+    {
+      "id": "101_don-24",
+      "name": "ДОН 24",
+      "url": "https://www.tricolor.ru/channels/don-24/",
+      "logo": "https://www.tricolor.ru/upload/iblock/a1f/02t5f4hsb7x7qu4h5urysonzxqtd03s9/bc1826e5-07b2-437e-a48b-3e36a0674586.png",
+      "name_verified": true
+    },
+    {
+      "id": "2_arkhyz-24",
+      "name": "Архыз 24",
+      "url": "https://www.tricolor.ru/channels/arkhyz-24/",
+      "logo": "https://www.tricolor.ru/upload/iblock/8bd/qy3g1m6scbnyfqylc06hw8uw3v87xm0u/365b7ca9-75e3-479b-b7db-37934efa8e11.png",
+      "name_verified": true
+    },
+    {
+      "id": "539_groznyy",
+      "name": "Грозный",
+      "url": "https://www.tricolor.ru/channels/groznyy/",
+      "logo": "https://www.tricolor.ru/upload/iblock/7dd/r1g520ld2eoxk1f0yasd4ol3gb404eox/bfe530a9-f85a-4b54-b5a7-85984d9a355c.png",
+      "name_verified": true
+    },
+    {
+      "id": "2492_volga-24",
+      "name": "Волга 24",
+      "url": "https://www.tricolor.ru/channels/volga-24/",
+      "logo": "https://www.tricolor.ru/upload/iblock/532/m25lwe22usyl0eta0njw2w0hq4nx4yj6/87ab1844-8bf5-4dc5-8073-9fbcbda7fd63.png",
+      "name_verified": true
+    },
+    {
+      "id": "540_magas",
+      "name": "Магас",
+      "url": "https://www.tricolor.ru/channels/magas/",
+      "logo": "https://www.tricolor.ru/upload/iblock/c79/g3c9lf4vxlcyf1qiyqniwo5bsu0qs35v/7adf911e-93fa-4662-a1e6-119bff825074.png",
+      "name_verified": true
+    },
+    {
+      "id": "82_kuban-24",
+      "name": "Кубань 24",
+      "url": "https://www.tricolor.ru/channels/kuban-24/",
+      "logo": "https://www.tricolor.ru/upload/iblock/3da/gxr8f1b1oih5ybqo9d8553pgjm3cd3z5/c678e350-bb41-4a47-a83a-15ab48c0d90e.png",
+      "name_verified": true
+    },
+    {
+      "id": "541_sever",
+      "name": "Север",
+      "url": "https://www.tricolor.ru/channels/sever/",
+      "logo": "https://www.tricolor.ru/upload/iblock/dfb/3s0ano7k6h7a0epn6lcvcbmq23a16ntx/c8f457c7-87cd-45ec-9239-d26a25deedc1.png",
+      "name_verified": true
+    },
+    {
+      "id": "124_tv-guberniya",
+      "name": "TV Губерния",
+      "url": "https://www.tricolor.ru/channels/tv-guberniya/",
+      "logo": "https://www.tricolor.ru/upload/iblock/870/qs5z4vrdtp8ounmx3271vlwkkh9z9h8d/64b53666-8e0f-4b26-9d01-6d1d12b22a86.png",
+      "name_verified": true
+    },
+    {
+      "id": "44_mir-belogorya",
+      "name": "Мир Белогорья",
+      "url": "https://www.tricolor.ru/channels/mir-belogorya/",
+      "logo": "https://www.tricolor.ru/upload/iblock/dd6/4jz8xkcavfvhsuessppgzxk8gp7pzube/8708dc4c-f59c-4482-a460-3c01d6126ec0.png",
+      "name_verified": true
+    },
+    {
+      "id": "2616_yapervyy",
+      "name": "ЯПервый",
+      "url": "https://www.tricolor.ru/channels/yapervyy/",
+      "logo": "https://www.tricolor.ru/upload/iblock/881/r313fw915jbyl1st2t1ym5918rgc34hv/54d5cf73-e7b3-42f0-ac59-73bbeb1c6339.png",
+      "name_verified": true
+    },
+    {
+      "id": "1131_volgograd-24",
+      "name": "Волгоград 24",
+      "url": "https://www.tricolor.ru/channels/volgograd-24/",
+      "logo": "https://www.tricolor.ru/upload/iblock/d80/axp0lsvkwbfbfyytz78gf90v1ecsu4rg/a6b82255-0e39-4391-bb6d-cb0c9a4478c8.png",
+      "name_verified": true
+    },
+    {
+      "id": "235_svoyetv-stavropolskiy-kray",
+      "name": "СвоёТВ.Ставропольский край",
+      "url": "https://www.tricolor.ru/channels/svoyetv-stavropolskiy-kray/",
+      "logo": "https://www.tricolor.ru/upload/iblock/95b/92v869g40eq4ek22c303igxp1nfs7iru/stvr.png",
+      "name_verified": true
+    },
+    {
+      "id": "253_chavash-en",
+      "name": "Чаваш Ен",
+      "url": "https://www.tricolor.ru/channels/chavash-en/",
+      "logo": "https://www.tricolor.ru/upload/iblock/8d5/t56ajtqqriltpnyy28omrm37yxs2p4nn/d215e4d3-c703-45ed-97c2-a5b3c4b85b36.png",
+      "name_verified": true
+    },
+    {
+      "id": "764_osetiya-iryston",
+      "name": "Осетия-Ирыстон",
+      "url": "https://www.tricolor.ru/channels/osetiya-iryston/",
+      "logo": "https://www.tricolor.ru/upload/iblock/06e/kn18yrq96c3jkzbh9qoixkcx81pu7erd/764b516e-e6fa-45e4-b43d-c81df7a5a3ee.png",
+      "name_verified": true
+    },
+    {
+      "id": "93_radio-rossii",
+      "name": "Радио России",
+      "url": "https://www.tricolor.ru/channels/radio-rossii/",
+      "logo": "https://www.tricolor.ru/upload/iblock/85e/3ah1gh1n0rx98ogyf7zkbxtr9m88zftf/09c70c77-6efb-4006-bdc1-39cce427a402.png",
+      "name_verified": true
+    },
+    {
+      "id": "248_mayak",
+      "name": "Маяк",
+      "url": "https://www.tricolor.ru/channels/mayak/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ffd/mdx1ldmw1i89zvnmthxv6b08kn8u6qp4/705916ab-16f6-442f-b9c4-73b5e801a736.png",
+      "name_verified": true
+    },
+    {
+      "id": "219_vesti-fm",
+      "name": "Вести FM",
+      "url": "https://www.tricolor.ru/channels/vesti-fm/",
+      "logo": "https://www.tricolor.ru/upload/iblock/0d9/b4hjxboh3qkw8jrjaweb3571v0412ri2/aa137f45-e246-4447-8236-6015b0365c01.png",
+      "name_verified": true
+    },
+    {
+      "id": "282_radio-rodnykh-dorog",
+      "name": "Радио Родных Дорог",
+      "url": "https://www.tricolor.ru/channels/radio-rodnykh-dorog/",
+      "logo": "https://www.tricolor.ru/upload/iblock/b7f/8r8uh0v4vn5e3g7x3onqnkmhrec9mrfk/28142cd3-3a63-4574-bf05-c88d3f37f512.png",
+      "name_verified": true
+    },
+    {
+      "id": "285_dorozhnoe-radio",
+      "name": "Дорожное радио",
+      "url": "https://www.tricolor.ru/channels/dorozhnoe-radio/",
+      "logo": "https://www.tricolor.ru/upload/iblock/23a/4p58a3rdbrpvk1f2lt86rovl4td24t21/2179869e-8f36-4338-aae0-c10ad58cd827.png",
+      "name_verified": true
+    },
+    {
+      "id": "81_evropa-plyus",
+      "name": "Европа Плюс",
+      "url": "https://www.tricolor.ru/channels/evropa-plyus/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ff5/c43jjl4lgc9l74n4motiqfm0q0y7b1nx/c3473fa5-38a9-4b90-b7b0-5de764cbc232.png",
+      "name_verified": true
+    },
+    {
+      "id": "187_maximum",
+      "name": "MAXIMUM",
+      "url": "https://www.tricolor.ru/channels/maximum/",
+      "logo": "https://www.tricolor.ru/upload/iblock/d72/1ql1ilwip1wqeutnigtei17v7fj8ua30/22997b1d-f3cf-4d2c-a776-c9e857ee05cd.png",
+      "name_verified": true
+    },
+    {
+      "id": "237_russkoe-radio",
+      "name": "Русское радио",
+      "url": "https://www.tricolor.ru/channels/russkoe-radio/",
+      "logo": "https://www.tricolor.ru/upload/iblock/6d4/uhd48q7kg369e27mysidpdvvk0db0e8g/русское-иконка.png",
+      "name_verified": true
+    },
+    {
+      "id": "217_radio-vanya",
+      "name": "Радио Ваня",
+      "url": "https://www.tricolor.ru/channels/radio-vanya/",
+      "logo": "https://www.tricolor.ru/upload/iblock/28f/w49rte2usdzwvr9mbn5ktmlkvzygnzol/72d37131-f4e9-49f2-bf13-5edb19f6dbf8.png",
+      "name_verified": true
+    },
+    {
+      "id": "77_dfm",
+      "name": "DFM",
+      "url": "https://www.tricolor.ru/channels/dfm/",
+      "logo": "https://www.tricolor.ru/upload/iblock/86f/0tojj59k18ybblxb37kon9sbb5dds7aw/дфм-иконка.png",
+      "name_verified": true
+    },
+    {
+      "id": "78_love-radio",
+      "name": "Love Radio",
+      "url": "https://www.tricolor.ru/channels/love-radio/",
+      "logo": "https://www.tricolor.ru/upload/iblock/e80/zyykk0h4nqgq3dswslg9hkrbmoht69zb/67c9a84e-2669-4dfa-9fee-e2515d722226.png",
+      "name_verified": true
+    },
+    {
+      "id": "234_retro-fm",
+      "name": "Ретро FM",
+      "url": "https://www.tricolor.ru/channels/retro-fm/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ae6/hfdrger0hygl35kuxuo1kn9wzz3a2ui2/1d82e7ef-5978-4f63-912f-6ebc9f5a308e.png",
+      "name_verified": true
+    },
+    {
+      "id": "83_khit-fm",
+      "name": "Хит FM",
+      "url": "https://www.tricolor.ru/channels/khit-fm/",
+      "logo": "https://www.tricolor.ru/upload/iblock/a0d/y3p72h5k6twulaszlugt08poapblwx01/хит-фм-иконка.png",
+      "name_verified": true
+    },
+    {
+      "id": "160_radio-7-na-semi-kholmakh",
+      "name": "Радио 7 на семи холмах",
+      "url": "https://www.tricolor.ru/channels/radio-7-na-semi-kholmakh/",
+      "logo": "https://www.tricolor.ru/upload/iblock/194/opzcda7ks7i35rqfwg562hqi8vnjqiyq/радио-7-иконка.png",
+      "name_verified": true
+    },
+    {
+      "id": "210_voskresenie",
+      "name": "Воскресение",
+      "url": "https://www.tricolor.ru/channels/voskresenie/",
+      "logo": "https://www.tricolor.ru/upload/iblock/47b/6vzl0a1cf3zom2mphozk664svvrzlpbs/4b62d9d1-007d-466e-b4dc-4188905f9cc3.png",
+      "name_verified": true
+    },
+    {
+      "id": "201_radio-zvezda",
+      "name": "Радио ЗВЕЗДА",
+      "url": "https://www.tricolor.ru/channels/radio-zvezda/",
+      "logo": "https://www.tricolor.ru/upload/iblock/088/np9e0iia9xxodto5v547k0z8e56p5bk8/d49f1332-c66d-4112-8e06-304f6613e9e7.png",
+      "name_verified": true
+    },
+    {
+      "id": "153_kultura",
+      "name": "Культура",
+      "url": "https://www.tricolor.ru/channels/kultura/",
+      "logo": "https://www.tricolor.ru/upload/iblock/f63/zvyu7xm3g3dpdaq6abmd7r4mnx73drbb/aa95b290-819e-4e3f-9bc4-03cb93d7b790.png",
+      "name_verified": true
+    },
+    {
+      "id": "243_radio-komsomolskaya-pravda",
+      "name": "Радио Комсомольская правда",
+      "url": "https://www.tricolor.ru/channels/radio-komsomolskaya-pravda/",
+      "logo": "https://www.tricolor.ru/upload/iblock/0eb/h4edf2o2zmjbl772psoat2xonv4j55zj/528a400c-3d36-4cca-9b48-f86c36c7b758.png",
+      "name_verified": true
+    },
+    {
+      "id": "113_radio-mir",
+      "name": "Радио МИР",
+      "url": "https://www.tricolor.ru/channels/radio-mir/",
+      "logo": "https://www.tricolor.ru/upload/iblock/acf/q1kuo60rhpclztflwmupw8407uq6di8s/2f251795-2a06-4125-b7ab-949729b7ad86.png",
+      "name_verified": true
+    },
+    {
+      "id": "277_modnoe-radio",
+      "name": "Модное Радио",
+      "url": "https://www.tricolor.ru/channels/modnoe-radio/",
+      "logo": "https://www.tricolor.ru/upload/iblock/9fd/uf9m13jwgamfkafkn137j2eubn1oxyap/55bb984d-7301-4e8f-a00b-35124edbb75b.png",
+      "name_verified": true
+    },
+    {
+      "id": "228_radio-dlya-dvoikh",
+      "name": "Радио для Двоих",
+      "url": "https://www.tricolor.ru/channels/radio-dlya-dvoikh/",
+      "logo": "https://www.tricolor.ru/upload/iblock/3b4/s76k97wmevlyosp8rxka68ah18c55fy4/a4318210-de24-4d68-b9fa-cc219d1ad3aa.png",
+      "name_verified": true
+    },
+    {
+      "id": "108_orfey",
+      "name": "Орфей",
+      "url": "https://www.tricolor.ru/channels/orfey/",
+      "logo": "https://www.tricolor.ru/upload/iblock/1b7/e02y1t4d082vny34ytm714a7078s1j5f/f9ec02f3-bb40-4166-a8de-5bed75ddfb1c.png",
+      "name_verified": true
+    },
+    {
+      "id": "200_radonezh",
+      "name": "Радонеж",
+      "url": "https://www.tricolor.ru/channels/radonezh/",
+      "logo": "https://www.tricolor.ru/upload/iblock/53b/lexaj8kp856mhf0q8zlpqrce83ln8lz7/035dfd7c-75cb-499d-8f07-93002416122e.png",
+      "name_verified": true
+    },
+    {
+      "id": "454_chavash-en",
+      "name": "Чаваш Ен",
+      "url": "https://www.tricolor.ru/channels/chavash-en/",
+      "logo": "https://www.tricolor.ru/upload/iblock/0e2/99p0q1ofw8rinu81fr9ecjc340vx42yv/4e4a249e-e829-41c0-909b-93ef7bc91a56.png",
+      "name_verified": true
+    },
+    {
+      "id": "549_studio-21",
+      "name": "Studio 21",
+      "url": "https://www.tricolor.ru/channels/studio-21/",
+      "logo": "https://www.tricolor.ru/upload/iblock/a23/zyok1ckp6cgg53yr7pje6ivr9wsh2ri0/d1cffa25-b8a0-49d4-8dfe-23b0e44ed843.png",
+      "name_verified": true
+    },
+    {
+      "id": "455_grad-petrov",
+      "name": "Град Петров",
+      "url": "https://www.tricolor.ru/channels/grad-petrov/",
+      "logo": "https://www.tricolor.ru/upload/iblock/aa8/jw92tndlxo1ld4r8beq3xrqt61afv1mo/7faf594e-7bd6-47d9-9b6f-e47a836ed1ea.png",
+      "name_verified": true
+    },
+    {
+      "id": "550_novoe-radio",
+      "name": "Новое Радио",
+      "url": "https://www.tricolor.ru/channels/novoe-radio/",
+      "logo": "https://www.tricolor.ru/upload/iblock/ab1/efxuzcq64v4wyoxfgpu15988tp2w0tfy/0cf1af0a-43dc-4626-8b04-95827ed961d6.png",
+      "name_verified": true
+    },
+    {
+      "id": "554_marusya-fm",
+      "name": "Маруся ФМ",
+      "url": "https://www.tricolor.ru/channels/marusya-fm/",
+      "logo": "https://www.tricolor.ru/upload/iblock/d42/e57dugn02t7coppupgef14ocb2ekdf48/8f7f435a-276d-4955-8808-08c4d586e7f1.png",
+      "name_verified": true
+    },
+    {
+      "id": "85_radio-monte-karlo",
+      "name": "Радио Монте-Карло",
+      "url": "https://www.tricolor.ru/channels/radio-monte-karlo/",
+      "logo": "https://www.tricolor.ru/upload/iblock/388/gnatxbttty51rfh4c7kt8epv0pmnnqzj/монт-иконта.png",
+      "name_verified": true
+    },
+    {
+      "id": "767_vostok-fm",
+      "name": "Восток FM",
+      "url": "https://www.tricolor.ru/channels/vostok-fm/",
+      "logo": "https://www.tricolor.ru/upload/iblock/032/mfj4o4ohzrb8gj34nuk0swi9vuodk7ox/527ee280-5424-4dcc-ab0b-7f2f44348253.png",
+      "name_verified": true
+    },
+    {
+      "id": "1140_russkiy-khit",
+      "name": "Русский Хит",
+      "url": "https://www.tricolor.ru/channels/russkiy-khit/",
+      "logo": "https://www.tricolor.ru/upload/iblock/bfb/ih95afypedhhwwfgs1zzy2x9lciefrj0/c4a5a38d-7a79-4e25-baac-8f26aa049337.png",
+      "name_verified": true
+    },
+    {
+      "id": "1855_radio-1",
+      "name": "Радио 1",
+      "url": "https://www.tricolor.ru/channels/radio-1/",
+      "logo": "https://www.tricolor.ru/upload/iblock/d7e/fpbyxxmp952khx07wxp2ohlbj20ngh6u/370da63a-9391-4e21-9985-8e49498dd690.png",
+      "name_verified": true
+    },
+    {
+      "id": "1883_piter-fm",
+      "name": "Питер FM",
+      "url": "https://www.tricolor.ru/channels/piter-fm/",
+      "logo": "https://www.tricolor.ru/upload/iblock/98f/2z5qv60tfugf0bohfnr3j648xa2qiq77/aa4947ac-c577-4ce1-95f9-396b9a18dc9a.png",
+      "name_verified": true
+    },
+    {
+      "id": "1884_populyarnaya-klassika",
+      "name": "Популярная классика",
+      "url": "https://www.tricolor.ru/channels/populyarnaya-klassika/",
+      "logo": "https://www.tricolor.ru/upload/iblock/17d/mknc4uooelobwauehrgu5d9kvsxlt1lh/37a58a58-2341-4567-a43c-a1993fba52a1.png",
+      "name_verified": true
+    },
+    {
+      "id": "2857_sputnik",
+      "name": "SPUTNIK",
+      "url": "https://www.tricolor.ru/channels/sputnik/",
+      "logo": "https://www.tricolor.ru/upload/iblock/bb7/csjetnhj70kpmkzth2g56vujp9drwvcp/10fb65e8-c6e9-40a9-9bbe-237599203f03.png",
+      "name_verified": true
+    },
+    {
+      "id": "844_babes-tv-hd",
+      "name": "Babes TV HD",
+      "url": "https://www.tricolor.ru/channels/babes-tv-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/b06/d8ruapm4xpu4mxbsam3ulhwgwlzd3l6n/a032e608-e977-4aa0-8cf7-0c8a601fdc31.png",
+      "name_verified": true
+    },
+    {
+      "id": "1079_exxxotica-hd",
+      "name": "EXXXOTICA HD",
+      "url": "https://www.tricolor.ru/channels/exxxotica-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/f43/pum2lnyrrvy4xmmqymoyneu22hwmnjpr/8d630de9-fac8-4c0b-8fd5-2c071eb801f1.png",
+      "name_verified": true
+    },
+    {
+      "id": "1081_soblazn-hd",
+      "name": "Соблазн HD",
+      "url": "https://www.tricolor.ru/channels/soblazn-hd/",
+      "logo": "https://www.tricolor.ru/upload/iblock/a0f/4k5225wi1zuub9f0xg5u3ck903z8it0v/иконка-соблазн.png",
+      "name_verified": true
+    },
+    {
+      "id": "1656_eromania-4k",
+      "name": "Eromania 4K",
+      "url": "https://www.tricolor.ru/channels/eromania-4k/",
+      "logo": "https://www.tricolor.ru/upload/iblock/91e/jp667132vdome1buluzhss5p5cxx3yqh/cc92f8da-42a8-4404-9d17-4e2abbc22c43.png",
+      "name_verified": true
+    },
+    {
+      "id": "215_playboy-tv",
+      "name": "Playboy TV",
+      "url": "https://www.tricolor.ru/channels/playboy-tv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/4bb/0chtpq1b8pcjdrehtj7v68yoc0a0aqjn/d2e65517-0274-4b66-8d94-93e40b80c830.png",
+      "name_verified": true
+    },
+    {
+      "id": "26_brazzers-tv",
+      "name": "Brazzers TV",
+      "url": "https://www.tricolor.ru/channels/brazzers-tv/",
+      "logo": "https://www.tricolor.ru/upload/iblock/31e/wpxnjsub0d25xqohwcwfk7l8l0wlsd25/c2955ff5-5707-416d-8adc-ee8cd0d6c7d0.png",
+      "name_verified": true
+    },
+    {
+      "id": "154_shalun",
+      "name": "ШАЛУН",
+      "url": "https://www.tricolor.ru/channels/shalun/",
+      "logo": "https://www.tricolor.ru/upload/iblock/cfc/l24f4bmtr87araop6cblw5ps6glzsjn2/ee65bee8-f799-44ac-bed4-4e7091cecf32.png",
+      "name_verified": true
+    }
+  ]
 }

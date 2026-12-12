@@ -369,7 +369,7 @@ def validate_catalogue_channel(channel):
 
 def regional_defaults():
     from core.channel_regions import validate
-    data=json.loads(Path(__file__).with_name('channels.json').read_text(encoding='utf-8'))
+    data=json.loads(Path(__file__).with_name('regions.json').read_text(encoding='utf-8'))
     result={}
     for row in data['channels']:
         cid=row['id']

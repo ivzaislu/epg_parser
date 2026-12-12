@@ -221,14 +221,16 @@ for name in ('yandex','tricolor'):
     adapter=Mock()
     adapter.collection_candidates.return_value=[ch]
     adapter.channels.return_value=[ch]
-    assert client.get('/api/catalogues/'+name).json()['count']==0
+    initial=client.get('/api/catalogues/'+name).json()
+    assert initial['origin']=='bundled',initial['origin']
+    assert initial['count']==(670 if name=='yandex' else 299),initial['count']
     with patch.object(module,'Source',return_value=adapter):
         result=client.post('/api/catalogues/'+name+'/refresh')
         assert result.status_code==200,result.text
-        assert result.json()['count']==1,result.text
+        assert result.json()['count']==(670 if name=='yandex' else 300),result.text
         adapter.schedule.assert_not_called()
         adapter.close.assert_called_once()
-    assert client.get('/api/catalogues/'+name+'/download').json()['channels'][0]['id']==ch.id
+    assert ch.id in {row['id'] for row in client.get('/api/catalogues/'+name+'/download').json()['channels']}
 with main.store.db() as db:
     assert db.execute('SELECT COUNT(*) FROM programmes').fetchone()[0]==0
 """

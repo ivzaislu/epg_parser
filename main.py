@@ -15,7 +15,7 @@ from core.quality import Quality
 from core.progress import Progress, collection_scope
 from core.diagnostics import new_result, mark as mark_day, finish as finish_diagnostic
 from core.channel_regions import Regions, CITIES, effective, channel_link
-from core.catalogues import Catalogues, bundled_channels, MAX_BYTES as MAX_CATALOGUE_BYTES
+from core.catalogues import Catalogues, bundled_channels, bundled_snapshot, validate_rows, MAX_BYTES as MAX_CATALOGUE_BYTES
 from sources.yandex import VERIFIED_REGIONS
 from core.models import Channel
 from core.http_source import wait_request
@@ -23,7 +23,7 @@ from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
 from core.picon_processing import profile as validate_picon_profile
 from core.test_cleanup import remove_demo_data
-from dataclasses import replace
+from dataclasses import replace, asdict
 from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
 from core.registry import discover_modules, merged_config, fields_for, apply_form, due_sources, migrate_common, migrate_legacy_flags
 
@@ -156,7 +156,7 @@ def module_candidates(name,cfg,source,refresh=False):
     module,meta=REGISTRY[name]
     if meta.get('catalogue_mode')=='independent':
         cached=catalogues.get(name,cfg)
-        seed=None if cached['channels'] or refresh else bundled_channels(module,cfg)
+        seed=None if cached['channels'] else bundled_channels(module,cfg)
         rows=catalogues.candidates(name,cfg,source,module.validate_catalogue_channel,refresh,seed)
         log.info('%s: catalogue %s, %d candidates',name,
                  'stored' if cached['channels'] and not refresh else 'bundled' if seed is not None else 'discovered',len(rows))
@@ -232,7 +232,7 @@ def collect(names,target=None):
                 else:
                     channels=source.channels()
                     if REGISTRY[name][1].get('catalogue_mode')=='grouped' and channels:
-                        catalogues.save(name,cfg,list({ch.id:ch for ch in channels}.values()),'grouped')
+                        catalogues.save(name,cfg,list({ch.id:ch for ch in channels}.values()),'grouped',merge=True,seed=bundled_channels(REGISTRY[name][0],cfg))
                 channels=list({ch.id:ch for ch in channels}.values())
                 with store.db() as db:
                     known_names={cid:(label,bool(verified)) for cid,label,verified in db.execute('SELECT id,name,name_verified FROM channels WHERE source=?',(name,))}
@@ -887,6 +887,11 @@ def catalogue_module(name):
 def get_catalogue(name: str, summary: bool=False):
     module,meta,cfg=catalogue_module(name)
     result=catalogues.get(name,cfg)
+    if not result['channels']:
+        seed=bundled_snapshot(module,cfg)
+        if seed is not None:
+            rows=validate_rows(seed['channels'],getattr(module,'validate_catalogue_channel',None))
+            result.update(channels=[asdict(ch) for ch in rows],origin='bundled',updated_at=seed.get('updated_at'))
     result['mode']=meta['catalogue_mode']
     result['count']=len(result['channels'])
     if summary: del result['channels']
@@ -932,7 +937,7 @@ def refresh_catalogue(name: str):
         source=module.Source(cfg)
         if hasattr(source,'cancelled'): source.cancelled=halted
         if meta['catalogue_mode']=='grouped':
-            rows=catalogues.save(name,cfg,source.channels(),'grouped')
+            rows=catalogues.save(name,cfg,source.channels(),'grouped',merge=True,seed=bundled_channels(module,cfg))
         else:
             rows=module_candidates(name,cfg,source,refresh=True)
         return {'count':len(rows)}
@@ -1048,7 +1053,7 @@ def source_panel(name,meta,cfg):
         editor=('<div class="catalogue-editor" hidden><label>Открыть файл JSON <input type="file" class="catalogue-file" accept=".json,application/json"></label><label>Каталог JSON <textarea class="catalogue-json" rows="12" spellcheck="false"></textarea></label>'
                 '<div class="actions"><button type="button" data-catalogue-action="save">Сохранить каталог</button>'
                 '<button type="button" class="secondary" data-catalogue-action="close">Закрыть</button></div></div>') if independent else ''
-        info='Каталог сохраняется отдельно. Обновление расписания использует его без повторного поиска. Импорт заменяет список кандидатов, но не удаляет программы или пиконы.' if independent else 'Каталог отражает последний групповой ответ источника. Его можно обновить отдельно по текущим телевизионным суткам, без записи расписания.'
+        info='Готовый каталог поставляется с модулем. Обновление добавляет новые и актуализирует известные каналы, не удаляя отсутствующие в новом ответе. Импорт явно заменяет список кандидатов, но не удаляет программы или пиконы.' if independent else 'Готовый каталог дополняется групповыми ответами. Отдельное обновление получает список за текущие телевизионные сутки без записи расписания. Сбор программы использует только актуальный групповой ответ.'
         catalogue_panel=f'<details class="fold-nested" id="fold-source-catalogue-{esc(name)}" data-catalogue="{esc(name)}"><summary>Каталог каналов</summary><p class="catalogue-status muted">Откройте для просмотра состояния</p><p class="muted">{info}</p><div class="actions">{controls}<a class="btn" href="/api/catalogues/{esc(name)}/download">Экспорт JSON</a></div>{editor}</details>'
     return f'''<section class="source-card" data-source="{esc(name)}"><h2>{esc(meta['title'])}</h2>{notice}
     <div class="live-source" aria-live="polite"></div>
