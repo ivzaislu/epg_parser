@@ -61,6 +61,14 @@ def broadcast_bounds(day):
     start=datetime.combine(day,datetime.min.time(),ZONE)+timedelta(hours=5)
     return start.astimezone(timezone.utc),(start+timedelta(days=1)).astimezone(timezone.utc)
 
+def payload_bounds(payload):
+    if not isinstance(payload,dict): raise ValueError('Invalid JSON root')
+    return (integer(payload.get('dayStartTime'),'dayStartTime'),
+            integer(payload.get('dayEndTime'),'dayEndTime'))
+
+def expected_bounds(day):
+    return tuple(int(dt.timestamp()) for dt in broadcast_bounds(day))
+
 def channel_key(mds_id,slug):
     # mds_id is not unique in the observed live catalogue. Always include the
     # channel code, even when today's page contains no collision.
@@ -82,11 +90,10 @@ def merge_channel(found,cid,entry):
         log.info('Tricolor identical duplicate %s ignored',cid)
 
 def parse_page(payload,day):
-    if not isinstance(payload,dict): raise ValueError('Invalid JSON root')
-    start,end=broadcast_bounds(day)
-    if (integer(payload.get('dayStartTime'),'dayStartTime')!=int(start.timestamp())
-            or integer(payload.get('dayEndTime'),'dayEndTime')!=int(end.timestamp())):
-        raise ValueError('Unexpected broadcast-day bounds; refusing date shift')
+    actual=payload_bounds(payload)
+    expected=expected_bounds(day)
+    if actual!=expected:
+        raise ValueError(f'Unexpected broadcast-day bounds; refusing date shift: expected={expected}, received={actual}')
     total=integer(payload.get('total'),'total',PAGE_SIZE*MAX_PAGES)
     more=payload.get('isShowMore'); empty=payload.get('notResult')
     if type(more) is not bool or type(empty) is not bool: raise ValueError('Invalid pagination flags')
@@ -141,6 +148,8 @@ class Source:
         self.client=client or httpx.Client(timeout=30,follow_redirects=False,trust_env=False,headers={'User-Agent':AGENT,'Accept-Encoding':'identity'})
         self.robots=None
         self.cache={}
+        # Prefer the previously observed end-date convention, learn only from validated pages.
+        self.date_offset=1
         self.cancelled=lambda:False
         self.candidate_count=0
         self.last_channel_name=''
@@ -176,13 +185,34 @@ class Source:
             self.robots=RobotFileParser()
             self.robots.parse(text.splitlines())
             self.delay=max(self.delay,self.robots.crawl_delay(AGENT) or 0)
-        # Captured explicit date denotes the end of the Moscow broadcast day.
-        params={'pageNum':number,'pageSize':PAGE_SIZE,'day':(day+timedelta(days=1)).isoformat()}
-        url=str(httpx.URL(ENDPOINT,params=params))
-        if not self.robots.can_fetch(AGENT,url): raise StopSource('robots.txt disallows Tricolor programme API')
-        raw=self._read(ENDPOINT,params)
-        try: return parse_page(json.loads(raw),day)
-        except (ValueError,TypeError,OverflowError,OSError) as exc: raise StopSource(f'Unrecognized Tricolor JSON: {exc}') from exc
+        def request_page(offset):
+            params={'pageNum':number,'pageSize':PAGE_SIZE,'day':(day+timedelta(days=offset)).isoformat()}
+            url=str(httpx.URL(ENDPOINT,params=params))
+            if not self.robots.can_fetch(AGENT,url):
+                raise StopSource('robots.txt disallows Tricolor programme API')
+            return json.loads(self._read(ENDPOINT,params))
+        try:
+            offset=self.date_offset
+            payload=request_page(offset)
+            actual=payload_bounds(payload)
+            if actual==expected_bounds(day):
+                return parse_page(payload,day)
+            # On the first page only, an exact adjacent broadcast day can
+            # indicate the other documented/observed date convention.
+            # Discard this page; never relabel its programme timestamps.
+            adjacent=day+timedelta(days=1 if offset==1 else -1)
+            if number==1 and actual==expected_bounds(adjacent):
+                parse_page(payload,adjacent)  # malformed data is not a date negotiation
+                other=1-offset
+                log.info('Tricolor date convention: day=%s offset=%d returned adjacent day=%s; checking offset=%d',day,offset,adjacent,other)
+                result=parse_page(request_page(other),day)
+                self.date_offset=other
+                log.info('Tricolor date convention confirmed: day=%s offset=%d',day,other)
+                return result
+            # Any other mismatch, including later pagination pages, is fatal.
+            return parse_page(payload,day)
+        except (ValueError,TypeError,OverflowError,OSError) as exc:
+            raise StopSource(f'Unrecognized Tricolor JSON: {exc}') from exc
     def _day(self,day):
         if day in self.cache: return self.cache[day]
         found={}; total=None; raw_count=0; page_keys=set()

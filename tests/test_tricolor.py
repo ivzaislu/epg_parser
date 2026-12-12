@@ -98,6 +98,60 @@ class TricolorTests(unittest.TestCase):
             self.assertEqual(len(s._day(DAY)),2)
             self.assertEqual(len(requests),3)
 
+    def test_start_date_convention_detected_without_shifting_events(self):
+        requests=[]
+        def handler(req):
+            if req.url.path=='/robots.txt':
+                return httpx.Response(200,text='User-agent: *\nDisallow:\n')
+            requested=date.fromisoformat(req.url.params['day'])
+            page=req.url.params['pageNum']
+            requests.append((requested,page))
+            return httpx.Response(200,json=fixture(requested,ids=('1',) if page=='1' else ('2',),more=page=='1'))
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client,patch('sources.tricolor.time.sleep'):
+            s=Source({'authorized':True,'timezone':'Europe/Moscow'},client)
+            rows=s._day(DAY)
+            self.assertEqual(s.date_offset,0)
+            self.assertEqual(requests,[(DAY+timedelta(days=1),'1'),(DAY,'1'),(DAY,'2')])
+            self.assertEqual(s.schedule(rows['1_test-1'][0],DAY)[0].start,datetime(2026,12,11,1,30,tzinfo=timezone.utc))
+            s._day(DAY-timedelta(days=1))
+            self.assertEqual(requests[-2:],[(DAY-timedelta(days=1),'1'),(DAY-timedelta(days=1),'2')])
+
+    def test_adjacent_day_retry_is_bounded_and_later_pages_are_strict(self):
+        for later_page in (False,True):
+            requests=[]
+            def handler(req):
+                if req.url.path=='/robots.txt':
+                    return httpx.Response(200,text='User-agent: *\nDisallow:\n')
+                requests.append((req.url.params['day'],req.url.params['pageNum']))
+                if later_page and req.url.params['pageNum']=='1':
+                    return httpx.Response(200,json=fixture(DAY,ids=('1',),more=True))
+                return httpx.Response(200,json=fixture(DAY+timedelta(days=1)))
+            with httpx.Client(transport=httpx.MockTransport(handler)) as client,patch('sources.tricolor.time.sleep'):
+                s=Source({'authorized':True,'timezone':'Europe/Moscow'},client)
+                with self.assertRaisesRegex(StopSource,'Unexpected broadcast-day bounds'):
+                    s._day(DAY)
+                self.assertEqual(len(requests),2)
+                self.assertNotIn(DAY,s.cache)
+                self.assertEqual(s.date_offset,1)
+
+    def test_date_convention_can_change_between_days(self):
+        requests=[]
+        def handler(req):
+            if req.url.path=='/robots.txt':
+                return httpx.Response(200,text='User-agent: *\nDisallow:\n')
+            requested=date.fromisoformat(req.url.params['day'])
+            requests.append(requested)
+            # First collection uses start dates; the next uses end dates.
+            actual=requested if len(requests)<=2 else requested-timedelta(days=1)
+            return httpx.Response(200,json=fixture(actual))
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client,patch('sources.tricolor.time.sleep'):
+            s=Source({'authorized':True,'timezone':'Europe/Moscow'},client)
+            s._day(DAY)
+            self.assertEqual(s.date_offset,0)
+            s._day(DAY+timedelta(days=2))
+            self.assertEqual(s.date_offset,1)
+            self.assertEqual(requests,[DAY+timedelta(days=1),DAY,DAY+timedelta(days=2),DAY+timedelta(days=3)])
+
     def test_denial_and_malformed_response_stop(self):
         with self.assertRaises(StopSource): Source({'authorized':False})
         for result in ('robots','403','429','302','html','wrong_day','duplicate'):
@@ -108,7 +162,7 @@ class TricolorTests(unittest.TestCase):
                     return httpx.Response(200,text='User-agent: *\nDisallow: /local/' if result=='robots' else 'User-agent: *\nDisallow:\n')
                 if result in ('403','429','302'): return httpx.Response(int(result))
                 if result=='html': return httpx.Response(200,text='<html>challenge</html>')
-                if result=='wrong_day': return httpx.Response(200,json=fixture(DAY+timedelta(days=1)))
+                if result=='wrong_day': return httpx.Response(200,json=fixture(DAY+timedelta(days=2)))
                 return httpx.Response(200,json=fixture(ids=('1',),more=True))
             with httpx.Client(transport=httpx.MockTransport(handler)) as client,patch('sources.tricolor.time.sleep'):
                 s=Source({'authorized':True,'timezone':'Europe/Moscow'},client)
