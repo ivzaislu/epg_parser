@@ -15,6 +15,7 @@ from core.quality import Quality
 from core.progress import Progress, collection_scope
 from core.diagnostics import new_result, mark as mark_day, finish as finish_diagnostic
 from core.channel_regions import Regions, CITIES, effective, channel_link
+from sources.yandex_regions import VERIFIED_REGIONS
 from core.models import Channel
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
@@ -171,6 +172,11 @@ def collect(names,target=None):
                 disk_guard(c)
                 state['current']={'source':name,'channel':None,'date':None}
                 source=REGISTRY[name][0].Source(cfg)
+                if name=='yandex' and not targets:
+                    installed=regions.apply_verified_defaults(cfg,VERIFIED_REGIONS)
+                    if installed:
+                        assignments=regions.all()
+                        message(f'{name}: проверенные региональные привязки: {", ".join(installed)}',stat)
                 grouped=getattr(source,'grouped',False) is True
                 if grouped or hasattr(source,'cancelled'): source.cancelled=halted
                 if name in ('yandex','tricolor') and cfg.get('authorized') is True and cfg.get('picons_authorized') is True and cfg.get('auto_picons') is True:

@@ -1,4 +1,4 @@
-"""Explicit regional assignments, never automatic regional probing."""
+"""Explicit regional assignments and known alternatives; no regional probing."""
 import json,re
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
@@ -69,6 +69,10 @@ CITIES=[
     {'name':'Челябинск','region':'56','timezone':'Asia/Yekaterinburg'},
     {'name':'Черкесск','region':'1104','timezone':'Europe/Moscow'},
     {'name':'Ярославль','region':'16','timezone':'Europe/Moscow'},
+    {'name':'Киров','region':'46','timezone':'Europe/Kirov'},
+    {'name':'Чита','region':'68','timezone':'Asia/Chita'},
+    {'name':'Магадан','region':'79','timezone':'Asia/Magadan'},
+    {'name':'Нижневартовск','region':'1091','timezone':'Asia/Yekaterinburg'},
 ]
 PATH=re.compile(r'^/(?:(\d{1,8})/)?channel/([a-zA-Z0-9_-]+)-(\d+)/?$')
 
@@ -107,6 +111,38 @@ class Regions:
     def all(self):
         with self.store.db() as db:
             return {cid:json.loads(raw) for cid,raw in db.execute('SELECT channel,payload FROM channel_regions')}
+    def apply_verified_defaults(self,cfg,verified):
+        """Install an alternative only after an observed refusal, never replace a manual assignment."""
+        if str(cfg.get('region'))!='213' or cfg.get('authorized') is not True:
+            return []
+        installed=[]
+        with self.store.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            rows=db.execute("""SELECT d.channel,d.payload FROM channel_diagnostics d
+                WHERE d.source='yandex' AND d.scope=?
+                AND NOT EXISTS (SELECT 1 FROM channel_regions r WHERE r.channel=d.channel)
+                AND NOT EXISTS (SELECT 1 FROM channels c WHERE c.id='yandex.'||d.channel)
+                AND NOT EXISTS (SELECT 1 FROM programmes p WHERE p.channel='yandex.'||d.channel)
+                """,(collection_scope(cfg),)).fetchall()
+            for cid,raw in rows:
+                if cid not in verified:
+                    continue
+                row=json.loads(raw)
+                if row.get('status')!='region_unavailable':
+                    continue
+                data=validate(verified[cid],cid)
+                if row.get('url'):
+                    try:
+                        _,observed=channel_link(row['url'],cid)
+                    except ValueError:
+                        continue
+                    if observed!=data['url']:
+                        continue
+                else:
+                    continue
+                db.execute('INSERT INTO channel_regions VALUES (?,?)',(cid,json.dumps(data)))
+                installed.append(cid)
+        return installed
     def set(self,cid,data):
         value=validate(data,cid)
         with self.store.db() as db:
