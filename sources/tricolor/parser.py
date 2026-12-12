@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
-from urllib.robotparser import RobotFileParser
+from core.http_source import HTTPSource
 from zoneinfo import ZoneInfo
 import httpx
 from core.images import image_url
@@ -126,59 +126,30 @@ def parse_programmes(raw,day):
         if a.start>=b.start or a.stop>b.start: raise ValueError('Duplicate, unordered or overlapping programmes')
     return events
 
-class Source:
+class Source(HTTPSource):
     grouped=True
     def __init__(self,config,client=None):
         if config.get('authorized') is not True: raise StopSource('Permission to reuse Tricolor EPG has not been confirmed')
         if config.get('timezone')!='Europe/Moscow':
             raise ValueError('Only the observed Moscow broadcast-day convention is supported')
-        self.delay=max(2,float(config.get('delay',3)))
-        self.last=0.0
-        self.client=client or httpx.Client(timeout=30,follow_redirects=False,trust_env=False,headers={'User-Agent':AGENT,'Accept-Encoding':'identity'})
-        self.robots=None
+        self.init_http(HOST,AGENT,max(2,float(config.get('delay',3))),client,identity_only=True,trust_env=False)
         self.cache={}
         # Prefer the previously observed end-date convention, learn only from validated pages.
         self.date_offset=1
-        self.cancelled=lambda:False
         self.candidate_count=0
         self.last_channel_name=''
         self.last_channel_logo=''
-    def close(self):
-        self.client.close()
     def _read(self,url,params=None):
-        if self.cancelled(): raise StopSource('Collection stopped')
-        time.sleep(max(0,self.delay-(time.monotonic()-self.last)))
-        if self.cancelled(): raise StopSource('Collection stopped')
-        self.last=time.monotonic()
-        try:
-            with self.client.stream('GET',url,params=params) as r:
-                if r.status_code!=200: raise StopSource(f'HTTP {r.status_code}: stopping Tricolor (no bypass)')
-                if r.headers.get('content-encoding','identity').lower() not in ('','identity'):
-                    raise StopSource('Unexpected compressed response')
-                if url==ENDPOINT and 'json' not in r.headers.get('content-type','').lower():
-                    raise StopSource('Expected JSON; stopping Tricolor')
-                data=bytearray()
-                for chunk in r.iter_bytes():
-                    if self.cancelled(): raise StopSource('Collection stopped')
-                    data.extend(chunk)
-                    if len(data)>MAX_BYTES: raise StopSource('Response size limit')
-                return bytes(data)
-        except httpx.HTTPError as exc: raise StopSource('Tricolor network error') from exc
+        return self.response(url,params,limit=MAX_BYTES,expected_type='json' if url==ENDPOINT else None).content
+    def _robots_text(self,url):
+        try: return self._read(url).decode('utf-8-sig')
+        except UnicodeError as exc: raise StopSource('Cannot verify robots.txt') from exc
     def _page(self,day,number):
-        if self.robots is None:
-            data=self._read(HOST+'/robots.txt')
-            try: text=data.decode('utf-8-sig')
-            except UnicodeError as exc: raise StopSource('Cannot verify robots.txt') from exc
-            if not re.search(r'(?im)^\s*user-agent\s*:',text):
-                raise StopSource('Cannot verify robots.txt')
-            self.robots=RobotFileParser()
-            self.robots.parse(text.splitlines())
-            self.delay=max(self.delay,self.robots.crawl_delay(AGENT) or 0)
+        self.ensure_robots(self._robots_text)
         def request_page(offset):
             params={'pageNum':number,'pageSize':PAGE_SIZE,'day':(day+timedelta(days=offset)).isoformat()}
             url=str(httpx.URL(ENDPOINT,params=params))
-            if not self.robots.can_fetch(AGENT,url):
-                raise StopSource('robots.txt disallows Tricolor programme API')
+            self.require_allowed(url,self._robots_text)
             return json.loads(self._read(ENDPOINT,params))
         try:
             offset=self.date_offset

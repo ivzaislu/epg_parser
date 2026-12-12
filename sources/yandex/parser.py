@@ -9,7 +9,7 @@ from pathlib import Path
 import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin, urlsplit
-from urllib.robotparser import RobotFileParser
+from core.http_source import HTTPSource
 from zoneinfo import ZoneInfo
 import httpx
 from bs4 import BeautifulSoup
@@ -292,40 +292,27 @@ def regional_defaults():
 
 VERIFIED_REGIONS=regional_defaults()
 
-class Source:
+class Source(HTTPSource):
     def __init__(self, config):
         if not config.get('authorized'):
             raise StopSource('Permission to reuse data has not been confirmed')
         self.region = str(config['region'])
         if not self.region.isdecimal(): raise ValueError('Invalid region')
         self.zone = ZoneInfo(config['timezone'])
-        self.delay = max(2, float(config.get('delay',2)))
         self.all_channels = config.get('all_channels') is True
         self.test_channel_limit = config.get('test_channel_limit', 1)
         if type(self.test_channel_limit) is not int or not 1 <= self.test_channel_limit <= 50:
             raise ValueError('test_channel_limit must be an integer from 1 to 50')
         self.candidate_count = 0
-        self.cancelled = lambda: False
-        self.last = 0.0
-        self.client = httpx.Client(timeout=30, headers={'User-Agent': AGENT}, follow_redirects=False)
-        self.robots = None
-        self.request_count = 0
-        self.wait_seconds = self.http_seconds = self.html_parse_seconds = 0.0
+        self.init_http(HOST,AGENT,max(2,float(config.get('delay',2))))
+        self.html_parse_seconds=0.0
     def close(self):
-        self.client.close()
+        super().close()
         log.info('Yandex timings: requests=%d throttle=%.2fs http=%.2fs html_parse=%.2fs',
                  self.request_count, self.wait_seconds, self.http_seconds, self.html_parse_seconds)
-    def _request(self, url):
-        if self.cancelled(): raise StopSource('Collection stopped')
-        before_wait = time.monotonic()
-        time.sleep(max(0, self.delay-(before_wait-self.last)))
-        if self.cancelled(): raise StopSource('Collection stopped')
-        self.last = time.monotonic()
-        self.wait_seconds += self.last-before_wait
-        self.request_count += 1
-        try: r = self.client.get(url)
-        except httpx.HTTPError as exc: raise StopSource(f'Network error: {exc}') from exc
-        finally: self.http_seconds += time.monotonic()-self.last
+    def _request(self,url):
+        return self.response(url,limit=MAX_XML_BYTES)
+    def check_status(self,url,r):
         # Only the observed channel-to-regional-home 302 is a local skip.
         # Never request the redirect target, even when it is on our host.
         requested = urlsplit(url)
@@ -339,14 +326,12 @@ class Source:
                 raise ChannelUnavailable('HTTP 302 to regional home; channel unavailable for this run (redirect not followed)')
         if r.status_code in (401,403,429) or 300 <= r.status_code < 400 or r.status_code >= 500:
             raise StopSource(f'HTTP {r.status_code}: stopping source (no bypass)')
-        return r
+    def _robots_text(self,url):
+        r=self._request(url)
+        if r.status_code!=200: raise StopSource('Unable to verify robots.txt')
+        return r.text
     def _get(self,url):
-        if self.robots is None:
-            r=self._request(HOST+'/robots.txt')
-            if r.status_code != 200: raise StopSource('Unable to verify robots.txt')
-            self.robots=RobotFileParser(); self.robots.parse(r.text.splitlines())
-            self.delay=max(self.delay, self.robots.crawl_delay(AGENT) or 0)
-        if not self.robots.can_fetch(AGENT,url): raise StopSource('robots.txt disallows URL')
+        self.require_allowed(url,self._robots_text)
         r=self._request(url); r.raise_for_status()
         # XML is parsed by ElementTree in parse_sitemap, not by HTML parser.
         text = r.text

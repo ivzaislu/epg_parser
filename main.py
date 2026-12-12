@@ -18,6 +18,7 @@ from core.channel_regions import Regions, CITIES, effective, channel_link
 from core.catalogues import Catalogues, bundled_channels, MAX_BYTES as MAX_CATALOGUE_BYTES
 from sources.yandex import VERIFIED_REGIONS
 from core.models import Channel
+from core.http_source import wait_request
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
 from core.picon_processing import profile as validate_picon_profile
@@ -78,10 +79,7 @@ def message(s, source=None):
 PICON_RETRY_HOURS=168
 
 def picon_wait(source):
-    if halted(): raise StopSource('Picon job stopped')
-    time.sleep(max(0,source.delay-(time.monotonic()-source.last)))
-    if halted(): raise StopSource('Picon job stopped')
-    source.last=time.monotonic()
+    wait_request(source,halted)
 
 class InlinePicons:
     """One bounded attempt per missing channel, on an existing EPG page."""

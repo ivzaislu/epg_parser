@@ -1,6 +1,10 @@
 """Read bounded HTTP bodies without unbounded decompression."""
 import re
 import zlib
+from core.models import StopSource
+
+def check_cancelled(cancelled):
+    if cancelled and cancelled(): raise StopSource('Collection stopped')
 
 _CHUNK_HEADER=re.compile(rb'[0-9a-fA-F]{1,16}')
 _TRAILER=re.compile(rb'[A-Za-z0-9-]{1,128}:[\x20-\x7e]*')
@@ -21,11 +25,12 @@ def _plain_robots(data):
         if key.strip().lower()=='user-agent' and value.strip(): agents=True
     return agents
 
-def _aws_chunks(response,limit,allow_plain_robots=False):
+def _aws_chunks(response,limit,allow_plain_robots=False,cancelled=None):
     # Bound wire overhead as well as payload. Only unsigned framing is
     # supported; never try to validate or synthesize AWS signing credentials.
     wire=bytearray()
     for chunk in response.iter_raw(chunk_size=16384):
+        check_cancelled(cancelled)
         if len(chunk)>limit+65536-len(wire): raise ValueError('AWS chunked response too large')
         wire.extend(chunk)
     decoded_length=response.headers.get('x-amz-decoded-content-length')
@@ -72,15 +77,16 @@ def _aws_chunks(response,limit,allow_plain_robots=False):
     # This is public HTTPS content, not an authenticated S3 API client.
     return bytes(out)
 
-def read_body(response,limit,*,allow_plain_robots=False):
+def read_body(response,limit,*,allow_plain_robots=False,cancelled=None):
     encoding=response.headers.get('content-encoding','identity').strip().lower() or 'identity'
     if encoding=='aws-chunked':
-        return _aws_chunks(response,limit,allow_plain_robots)
+        return _aws_chunks(response,limit,allow_plain_robots,cancelled)
     if encoding not in ('identity','gzip','deflate'):
         raise ValueError(f'Unsupported Content-Encoding: {encoding[:80]}')
     out=bytearray()
     if encoding=='identity':
         for chunk in response.iter_bytes(chunk_size=65536):
+            check_cancelled(cancelled)
             if len(chunk)>limit-len(out): raise ValueError('Response too large')
             out.extend(chunk)
         return bytes(out)
@@ -91,6 +97,7 @@ def read_body(response,limit,*,allow_plain_robots=False):
     wire=0
     try:
         for chunk in response.iter_raw(chunk_size=16384):
+            check_cancelled(cancelled)
             wire+=len(chunk)
             if wire>limit+65536: raise ValueError('Compressed response too large')
             if decoder.eof and chunk: raise ValueError('Trailing compressed data')

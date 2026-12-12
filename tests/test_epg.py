@@ -200,7 +200,9 @@ class Tests(unittest.TestCase):
         self.addCleanup(source.close)
         url='https://tv.yandex.ru/213/channel/12-kanal-24?date=2026-12-10'
         source.delay=0
-        source.client.get=Mock()
+        response=Mock()
+        source.client.close()
+        source.client=httpx.Client(transport=httpx.MockTransport(response))
         cases=[
             (302,'/213?date=2026-12-10',ChannelUnavailable),
             (302,'https://tv.yandex.ru/213?date=2026-12-10',ChannelUnavailable),
@@ -217,11 +219,12 @@ class Tests(unittest.TestCase):
         ]
         for status,location,expected in cases:
             with self.subTest(status=status,location=location):
-                source.client.get.reset_mock()
-                source.client.get.return_value=httpx.Response(status,headers={'location':location},request=httpx.Request('GET',url))
+                response.reset_mock()
+                response.return_value=httpx.Response(status,headers={'location':location})
                 with self.assertRaises(expected):
                     source._request(url)
-                source.client.get.assert_called_once_with(url)
+                response.assert_called_once()
+                self.assertEqual(str(response.call_args.args[0].url),url)
         with self.assertRaises(StopSource):
             source._request('https://tv.yandex.ru/213')
     def test_explicit_empty_schedule_is_local(self):
