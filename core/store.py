@@ -45,7 +45,7 @@ class Store:
             raise ValueError('Non-increasing or duplicate programme starts')
         with self.db() as c:
             c.execute('BEGIN IMMEDIATE')
-            if source in ('yandex','tricolor','dzen'):
+            if source in ('yandex','tricolor'):
                 # One active regional schedule per stable channel ID. Switch only
                 # after a nonempty validated new schedule is ready to commit.
                 if cache_scope is not None and c.execute('SELECT 1 FROM schedule_updates WHERE channel=? AND (cache_scope<>? OR (cache_scope IS NULL AND ?))',(cid,cache_scope,int(replace_scope))).fetchone():

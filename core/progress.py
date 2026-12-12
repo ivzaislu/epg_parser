@@ -52,7 +52,7 @@ class Progress:
             if a.get('excluded'): continue
             local=effective_scope(cfg,a); key=(collection_scope(local),ch.id)
             row=diagnostics.get(key)
-            until=retry_after(row,local) if name in ('yandex','dzen') else None
+            until=retry_after(row,local) if name=='yandex' else None
             if until and until>now: continue
             # A just-completed targeted refresh is a real attempt too.
             stamp=max(attempts.get(key,''),row.get('attempted_at','') if row else '')
@@ -116,7 +116,7 @@ class Progress:
                         'status':'unknown','expected':0,'days':{},'attempted_at':None,
                         'url':a.get('url') or old.get('url',''),'region':str(local.get('region','')),
                         'timezone':local['timezone'],'previous_status':old.get('status')}
-            until=retry_after(row,local) if name in ('yandex','dzen') else None
+            until=retry_after(row,local) if name=='yandex' else None
             result.update(assignment=a,retry_after=until.isoformat() if until else None,
                           retry_ready=not a.get('excluded') and (until is None or until<=now))
             output.append(result)

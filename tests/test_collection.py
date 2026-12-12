@@ -403,7 +403,14 @@ assert len(calls)==1,calls
     def test_independent_export_constructor_and_persistence(self):
         with tempfile.TemporaryDirectory() as tmp:
             script = """
-import main,json,gzip,io
+import json,gzip,io,os
+from pathlib import Path
+config=Path(os.environ['EPG_DATA'])/'config.json'
+config.write_text(json.dumps({'sources':{'dzen':{'enabled':True,'authorized':True,'browser_mode':True}},'export_selection':{'dzen':{'mode':'all','channels':{}}}}))
+import main
+assert 'dzen' not in main.REGISTRY
+assert 'dzen' not in main.settings()['sources']
+assert 'dzen' not in json.loads(config.read_text())['export_selection']
 from datetime import datetime,timezone
 from PIL import Image
 from core.models import Channel,Programme
@@ -411,7 +418,7 @@ from fastapi.testclient import TestClient
 from xml.etree import ElementTree as ET
 now=datetime.now(timezone.utc)
 cfg=main.settings()
-for source in ('yandex','tricolor','dzen'):
+for source in ('yandex','tricolor'):
     cfg['sources'][source].update(enabled=True,authorized=True)
 main.save(cfg)
 for source,ids in [('yandex',('1','2')),('tricolor',('1_test',)),('dzen',('165',))]:
@@ -426,26 +433,35 @@ def ids():
     assert {r.get('channel') for r in zipped.findall('programme')}==ch
     assert client.get('/api/export').json()['channels']==len(ch)
     return ch
-all_ids={'yandex.1','yandex.2','tricolor.1_test','dzen.165'}
+all_ids={'yandex.1','yandex.2','tricolor.1_test'}
 assert ids()==all_ids
 sel={'yandex':{'mode':'none','channels':{'yandex.2':True}},'tricolor':{'mode':'all','channels':{'tricolor.1_test':False}}}
 r=client.put('/api/export/selection',json={'selection':sel})
 assert r.status_code==200,r.text
-assert ids()=={'yandex.2','dzen.165'}
-assert len(client.get('/api/channels').json())==4
-assert main.enabled()>={'yandex','tricolor','dzen'}
+assert ids()=={'yandex.2'}
+assert len(client.get('/api/channels').json())==3
+assert main.enabled()>={'yandex','tricolor'}
 assert json.loads(main.CONFIG.read_text())['export_selection']==sel
 # New channels inherit the source default, including none.
 main.store.put('yandex',Channel('3','New'),now.date(),[Programme(now,'Test')])
 main.store.put('tricolor',Channel('2_test','New'),now.date(),[Programme(now,'Test')])
-assert ids()=={'yandex.2','dzen.165','tricolor.2_test'}
+assert ids()=={'yandex.2','tricolor.2_test'}
 # Explicitly export saved data from a disabled collector.
-cfg=main.settings();cfg['sources']['dzen']['enabled']=False;main.save(cfg)
-assert 'dzen.165' not in ids()
-sel['dzen']={'mode':'all','channels':{}}
+cfg=main.settings();cfg['sources']['tricolor']['enabled']=False;main.save(cfg)
+sel.pop('tricolor')
 assert client.put('/api/export/selection',json={'selection':sel}).status_code==200
-assert 'dzen.165' in ids()
-assert 'dzen.165' not in {r['id'] for r in client.get('/api/channels').json()}
+assert ids()=={'yandex.2'}
+sel['tricolor']={'mode':'all','channels':{}}
+assert client.put('/api/export/selection',json={'selection':sel}).status_code==200
+assert ids()=={'yandex.2','tricolor.1_test','tricolor.2_test'}
+assert 'tricolor.1_test' not in {r['id'] for r in client.get('/api/channels').json()}
+# Retired source data remain stored but never appear in active interfaces or exports.
+assert 'dzen.165' not in ids()
+assert client.get('/api/programmes',params={'channel':'dzen.165'}).json()==[]
+assert client.get('/picons/dzen.165.png').status_code==404
+assert client.post('/api/picons/update',json={'source':'dzen'}).status_code==400
+assert client.put('/api/export/selection',json={'selection':{'dzen':{'mode':'all'}}}).status_code==400
+cfg=main.settings();cfg['sources']['tricolor']['enabled']=True;main.save(cfg)
 # Reject invalid source, cross-source IDs and nonboolean values; no partial save.
 for bad in ({'unknown':{'mode':'all'}},{'yandex':{'mode':'none','channels':{'dzen.165':True}}},{'yandex':{'mode':'none','channels':{'yandex.1':1}}}):
     assert client.put('/api/export/selection',json={'selection':bad}).status_code==400

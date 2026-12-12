@@ -1,7 +1,6 @@
 FROM python:3.12-slim
 ARG EPG_VERSION=development
 ARG VCS_REF=unknown
-ARG EPG_BROWSER=0
 LABEL org.opencontainers.image.title="Modular EPG" \
       org.opencontainers.image.source="https://github.com/ivzaislu/epg_parser" \
       org.opencontainers.image.version="$EPG_VERSION" \
@@ -10,13 +9,6 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-# Optional matching Playwright/Chromium build; standard images remain small.
-ENV PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers
-RUN if [ "$EPG_BROWSER" = "1" ]; then \
-      pip install --no-cache-dir 'playwright==1.64.1' && \
-      python -m playwright install --with-deps chromium && \
-      chmod -R a+rX /opt/pw-browsers && rm -rf /var/lib/apt/lists/*; \
-    fi
 COPY core core
 COPY sources sources
 COPY webui webui
