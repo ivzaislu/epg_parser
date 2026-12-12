@@ -960,18 +960,18 @@ def source_panel(name,meta,cfg):
     disabled='disabled' if not cfg.get('enabled') or state['running'] else ''
     return f'''<section class="source-card" data-source="{esc(name)}"><h2>{esc(meta['title'])}</h2>{notice}
     <div class="live-source" aria-live="polite"></div>
-    <details class="source-details"><summary>Статистика и качество последнего снимка</summary>
+    <details class="source-details" id="fold-source-stats-{esc(name)}"><summary>Статистика и качество последнего снимка</summary>
     <p>Кандидатов обнаружено: {stat.get('candidate_count',stat.get('channels',0))} · Каналов выбрано для сбора: {stat.get('channels',0)} · Сохранено: {stat.get('success',0)} · Из кэша: {stat.get('reused',0)} · Пропущено дней: {stat.get('skipped',0)} · Ошибок: {stat.get('errors',0)} · Последний запуск: {esc(stat.get('last_run') or '—')}</p>
     <p>Каналов с данными в этом запуске (включая кэш): {stat.get('channels_with_data','—')} · Полностью собраны: {stat.get('completed_channels','—')} · Пропущены по региональному редиректу: {stat.get('skipped_channels',0)}</p>
     <p>Дней без опубликованной программы: {stat.get('missing_schedule_days','—')} · Недоступных отдельных дней: {stat.get('unavailable_schedule_days','—')}</p>
     <p>Покрытие выбранных каналов: {esc(percent)} · Каналы на сегодня: {q['channels_today']} · Все дни: {q['channels_all_days']} · Пропуски дней: {esc(q['missing_channel_days'] if q['missing_channel_days'] is not None else '—')}</p>
     <p>Разрывы &gt; 5 мин: {q['gaps_over_5min']} · Пересечения: {q['overlaps']} · Неизвестный stop: {q['unknown_stops']} · Устаревших дней: {q['stale_channel_days']} · Неизвестная свежесть: {q['unknown_freshness_channel_days']}</p>
     <p>Последний полный успешный сбор: {esc(q['last_success'] or '—')}</p>
-    <details><summary>История обновлений</summary><table><tr><th>Завершение</th><th>Сохранено / план</th><th>Из кэша</th><th>Пропущено</th><th>Ошибки</th></tr>{history_rows}</table></details>
+    <details id="fold-source-history-{esc(name)}"><summary>История обновлений</summary><table><tr><th>Завершение</th><th>Сохранено / план</th><th>Из кэша</th><th>Пропущено</th><th>Ошибки</th></tr>{history_rows}</table></details>
     </details>
-    <details class="source-config"><summary>Настройки модуля</summary><p class="muted">Общие параметры меняются в разделе «Настройки». Горизонт и интервал можно наследовать независимо. Индивидуальное значение применяется только при отключённом наследовании соответствующего параметра.</p><form action="/settings/{esc(name)}" class="source-settings" method="post">{''.join(inputs)}<button>Сохранить настройки</button></form></details>
+    <details class="source-config" id="fold-source-config-{esc(name)}"><summary>Настройки модуля</summary><p class="muted">Общие параметры меняются в разделе «Настройки». Горизонт и интервал можно наследовать независимо. Индивидуальное значение применяется только при отключённом наследовании соответствующего параметра.</p><form action="/settings/{esc(name)}" class="source-settings" method="post">{''.join(inputs)}<button>Сохранить настройки</button></form></details>
     <form action="/update/{esc(name)}" method="post"><button {disabled}>Обновить источник</button></form>
-    <details><summary>Журнал источника</summary><pre>{messages}</pre></details></section>'''
+    <details id="fold-source-log-{esc(name)}"><summary>Журнал источника</summary><pre>{messages}</pre></details></section>'''
 @app.get('/api/system')
 def system_info():
     usage=shutil.disk_usage(DATA)

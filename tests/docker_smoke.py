@@ -135,5 +135,10 @@ assert b'id="queue-tab-yandex" role="tab" aria-selected="true"' in get('/')
 assert b'id="queue-tab-tricolor" role="tab" aria-selected="false"' in get('/')
 assert b'id="diagnostic-source"' not in get('/')
 assert b'queueSource' in get('/static/app.js')
+for fold in ('queue-current','queue-diagnostics','channels','picons','picon-processing','export','guide','logs','settings-common'):
+    assert ('id="fold-'+fold+'"').encode() in get('/')
+for pager in ('channels-pager','picons-pager','export-pager'):
+    assert ('id="'+pager+'"').encode() in get('/')
+assert b'function pageWindow' in get('/static/app.js')
 assert b'.queue-table' in get('/static/app.css')
 assert len(json.loads(get('/api/channel-diagnostics/demo'))['channels'])==2
