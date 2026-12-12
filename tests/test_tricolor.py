@@ -1,4 +1,8 @@
-import json,unittest
+import json,unittest,tempfile
+from pathlib import Path
+from xml.etree import ElementTree as ET
+from core.store import Store
+from core.models import Channel, Programme
 from datetime import date,datetime,timedelta,timezone
 from unittest.mock import patch
 import httpx
@@ -20,6 +24,46 @@ def fixture(day=DAY, ids=('1','2'), total=2,more=False):
             } for cid in ids]}
 
 class TricolorTests(unittest.TestCase):
+    def test_html_entities_in_json_and_xml(self):
+        payload=fixture()
+        row=payload['channels'][0]
+        row['name']='Зал &quot;35&quot;'
+        row['programs'][0]['name']='Эфир телеканала &quot;Кинозал 35&quot;'
+        row['programs'][0]['description']='A &amp; B &lt; C; &#171;фильм&#187;; AT&T &unknown;'
+        ch,raw=parse_page(payload,DAY)[0]['1_test-1']
+        events=parse_programmes(raw,DAY)
+        self.assertEqual(ch.name,'Зал "35"')
+        self.assertEqual(events[0].title,'Эфир телеканала "Кинозал 35"')
+        self.assertEqual(events[0].description,'A & B < C; «фильм»; AT&T &unknown;')
+        with tempfile.TemporaryDirectory() as tmp:
+            store=Store(Path(tmp)/'epg.sqlite')
+            store.put('tricolor',ch,DAY,events)
+            xml=store.xml({'tricolor'},now=datetime(2026,12,12,tzinfo=timezone.utc))
+            root=ET.fromstring(xml)
+            self.assertEqual(root.findtext('programme/title'),events[0].title)
+            self.assertEqual(root.findtext('programme/desc'),events[0].description)
+            self.assertNotIn(b'&amp;quot;',xml)
+
+    def test_existing_database_entity_migration_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'epg.sqlite'
+            store=Store(path)
+            a,b=broadcast_bounds(DAY)
+            ch=Channel('1','Зал &quot;35&quot;')
+            event=Programme(a,'Эфир &quot;35&quot;',b,description='A &amp; B; &amp;quot;')
+            store.put('tricolor',ch,DAY,[event])
+            store.put('yandex',ch,DAY,[event])
+            with store.db() as db:
+                db.execute("DELETE FROM data_migrations WHERE name='tricolor_html_entities_v1'")
+                updates=db.execute('SELECT * FROM schedule_updates ORDER BY channel,day').fetchall()
+            store=Store(path)
+            store=Store(path)
+            with store.db() as db:
+                self.assertEqual(db.execute("SELECT title,description FROM programmes WHERE channel='tricolor.1'").fetchone(),('Эфир "35"','A & B; &quot;'))
+                self.assertEqual(db.execute("SELECT title,description FROM programmes WHERE channel='yandex.1'").fetchone(),(event.title,event.description))
+                self.assertEqual(db.execute("SELECT name FROM channels WHERE id='tricolor.1'").fetchone()[0],'Зал "35"')
+                self.assertEqual(db.execute('SELECT * FROM schedule_updates ORDER BY channel,day').fetchall(),updates)
+
     def test_broadcast_day_and_exact_utc(self):
         payload=fixture()
         rows,n,more,count=parse_page(payload,DAY)

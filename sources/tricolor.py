@@ -15,6 +15,7 @@ from urllib.robotparser import RobotFileParser
 from zoneinfo import ZoneInfo
 import httpx
 from core.images import image_url
+from core.text_entities import decode_entities
 from core.models import Channel, Programme, StopSource, ScheduleUnavailable, ScheduleNotPublished
 
 HOST='https://www.tricolor.ru'
@@ -49,10 +50,10 @@ def integer(value,label,maximum=4102444800):
     if not 0<=n<=maximum: raise ValueError('Invalid '+label)
     return n
 
-def text_field(value,label,max_length=10000,required=False):
+def text_field(value,label,max_length=10000,required=False,*,entities=False):
     if not isinstance(value,str) or len(value)>max_length:
         raise ValueError('Invalid '+label)
-    value=value.strip()
+    value=(decode_entities(value) if entities else value).strip()
     if required and not value: raise ValueError('Empty '+label)
     return value
 
@@ -97,7 +98,7 @@ def parse_page(payload,day):
     for row in raw:
         if not isinstance(row,dict): raise ValueError('Invalid channel row')
         mds_id=str(integer(row.get('mds_id'),'channel ID'))
-        name=text_field(row.get('name'),'channel name',300,True)
+        name=text_field(row.get('name'),'channel name',300,True,entities=True)
         path=text_field(row.get('link'),'channel link',1024)
         p=urlsplit(urljoin(HOST,path))
         if p.scheme!='https' or p.netloc!='www.tricolor.ru' or p.query or p.fragment or not re.fullmatch(r'/channels/[a-zA-Z0-9_-]+/?',p.path):
@@ -118,8 +119,8 @@ def parse_programmes(raw,day):
     events=[]
     for row in raw:
         if not isinstance(row,dict): raise ValueError('Invalid programme')
-        title=text_field(row.get('name'),'programme title',1000,True)
-        desc=text_field(row.get('description',''),'description',20000)
+        title=text_field(row.get('name'),'programme title',1000,True,entities=True)
+        desc=text_field(row.get('description',''),'description',20000,entities=True)
         a=datetime.fromtimestamp(integer(row.get('timeStart'),'timeStart'),timezone.utc)
         b=datetime.fromtimestamp(integer(row.get('timeEnd'),'timeEnd'),timezone.utc)
         if b<=a or b<=start or a>=end or a<start-timedelta(days=1) or b>end+timedelta(days=1):

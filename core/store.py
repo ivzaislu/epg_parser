@@ -1,5 +1,6 @@
 import sqlite3
 from core.images import image_url
+from core.text_entities import decode_entities
 from datetime import timezone, datetime, timedelta
 from xml.etree import ElementTree as ET
 
@@ -34,6 +35,23 @@ class Store:
                 c.execute("ALTER TABLE channels ADD COLUMN logo TEXT NOT NULL DEFAULT ''")
             if 'name_verified' not in channel_columns:
                 c.execute("ALTER TABLE channels ADD COLUMN name_verified INTEGER NOT NULL DEFAULT 0")
+            self._migrate_tricolor_entities(c)
+    @staticmethod
+    def _migrate_tricolor_entities(c):
+        c.execute('CREATE TABLE IF NOT EXISTS data_migrations(name TEXT PRIMARY KEY)')
+        key='tricolor_html_entities_v1'
+        if c.execute('SELECT 1 FROM data_migrations WHERE name=?',(key,)).fetchone():
+            return
+        def decoded(value):
+            return decode_entities(value) if isinstance(value,str) else value
+        def required(value):
+            result=decoded(value)
+            return result if isinstance(result,str) and result.strip() else value
+        c.create_function('decode_epg_entities',1,decoded)
+        c.create_function('decode_epg_required',1,required)
+        c.execute("UPDATE programmes SET title=decode_epg_required(title), description=decode_epg_entities(description) WHERE channel IN (SELECT id FROM channels WHERE source='tricolor') AND (instr(title,'&')>0 OR instr(description,'&')>0)")
+        c.execute("UPDATE channels SET name=decode_epg_required(name) WHERE source='tricolor' AND instr(name,'&')>0")
+        c.execute('INSERT INTO data_migrations(name) VALUES (?)',(key,))
     def db(self):
         return sqlite3.connect(self.path,timeout=30)
     def put(self,source,channel,day,events,cache_scope=None,replace_scope=False):
