@@ -1,6 +1,6 @@
 services:
   epg:
-    image: ghcr.io/ivzaislu/epg_parser:${EPG_VERSION:-0.0.1.43}
+    image: ghcr.io/ivzaislu/epg_parser:${EPG_VERSION:-0.0.1.44}
     ports:
       - "127.0.0.1:8000:8000"
     environment:

@@ -117,4 +117,10 @@ assert b'name="picons_authorized"' in get('/')
 assert json.loads(get('/api/picons'))['download_ready'] is False
 
 assert b'id="diagnostic-output"' in get('/')
+assert b'id="queue-tabs" role="tablist"' in get('/')
+assert b'id="queue-tab-yandex" role="tab" aria-selected="true"' in get('/')
+assert b'id="queue-tab-tricolor" role="tab" aria-selected="false"' in get('/')
+assert b'id="diagnostic-source"' not in get('/')
+assert b'queueSource' in get('/static/app.js')
+assert b'.queue-table' in get('/static/app.css')
 assert len(json.loads(get('/api/channel-diagnostics/demo'))['channels'])==2
