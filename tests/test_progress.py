@@ -1,0 +1,68 @@
+import tempfile
+import unittest
+from pathlib import Path
+from datetime import date, datetime, timedelta, timezone
+from core.models import Channel, Programme
+from core.store import Store
+from core.quality import Quality
+from core.progress import Progress, collection_scope
+
+class ProgressTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store=Store(Path(tmp.name)/'test.sqlite')
+        self.p=Progress(self.store)
+        self.cfg={'region':'213','timezone':'Europe/Moscow','interval_hours':6}
+        self.channels=[Channel(str(i),str(i)) for i in range(1,7)]
+        self.now=datetime.now(timezone.utc)
+        self.day=self.now.date()
+
+    def test_persistent_rotation_and_reordered_catalogue(self):
+        a,b=self.p.select('yandex',self.cfg,self.channels,2)
+        self.assertEqual([a.id,b.id],['1','2'])
+        for ch in (a,b):
+            self.p.finish_channel('yandex',self.cfg,ch,self.now)
+        p=Progress(Store(self.store.path))
+        self.assertEqual([ch.id for ch in p.select('yandex',self.cfg,list(reversed(self.channels)),2)],['3','4'])
+        for ch in self.channels[2:]:
+            p.finish_channel('yandex',self.cfg,ch,self.now+timedelta(seconds=1))
+        self.assertEqual([ch.id for ch in p.select('yandex',self.cfg,self.channels,2)],['1','2'])
+        self.assertEqual([ch.id for ch in p.select('yandex',dict(self.cfg,region='2'),self.channels,2)],['1','2'])
+
+    def test_legacy_saves_prioritized_after_new_channels(self):
+        self.store.put('yandex',self.channels[0],self.day,[Programme(self.now,'old')])
+        Quality(self.store).catalogue('yandex',self.cfg,self.channels)
+        self.assertEqual([ch.id for ch in self.p.select('yandex',self.cfg,self.channels,2)],['2','3'])
+        self.assertEqual(self.p.fresh_days('yandex',self.cfg,self.channels[0]),set())
+        self.assertEqual(self.p.select('yandex',dict(self.cfg,region='2'),self.channels,1)[0].id,'1')
+
+    def test_freshness_scoped_and_expires(self):
+        ch=self.channels[0]
+        self.store.put('yandex',ch,self.day,[Programme(self.now,'new')],cache_scope=collection_scope(self.cfg))
+        now=datetime.now(timezone.utc)
+        self.assertEqual(self.p.fresh_days('yandex',self.cfg,ch,now),{self.day.isoformat()})
+        self.assertEqual(self.p.fresh_days('yandex',dict(self.cfg,region='2'),ch,now),set())
+        self.assertEqual(self.p.fresh_days('yandex',self.cfg,ch,now+timedelta(hours=7)),set())
+        with self.store.db() as c:
+            c.execute('DELETE FROM programmes')
+        self.assertEqual(self.p.fresh_days('yandex',self.cfg,ch,now),set())
+
+    def test_scoped_negative_cache_and_reassignment(self):
+        from core.progress import retry_after
+        ch=self.channels[0]
+        self.p.save_diagnostic('yandex',self.cfg,ch,{'status':'region_unavailable','days':{}})
+        now=datetime.now(timezone.utc)
+        self.assertNotIn(ch,self.p.select('yandex',self.cfg,self.channels,None,now=now))
+        self.assertIn(ch,self.p.select('yandex',self.cfg,self.channels,None,now=now+timedelta(days=8)))
+        assignments={ch.id:{'region':'47','timezone':'Europe/Moscow'}}
+        self.assertIn(ch,self.p.select('yandex',self.cfg,self.channels,None,assignments=assignments,now=now))
+        row=self.p.current_diagnostics('yandex',self.cfg,assignments,now)[0]
+        self.assertEqual(row['status'],'unknown')
+        self.assertEqual(row['previous_status'],'region_unavailable')
+        self.assertTrue(row['retry_ready'])
+        self.p.save_diagnostic('yandex',dict(self.cfg,region='47'),ch,{'status':'not_published','days':{}})
+        self.assertNotIn(ch,self.p.select('yandex',self.cfg,self.channels,None,assignments=assignments))
+        self.assertIn(ch,self.p.select('yandex',self.cfg,self.channels,None,assignments=assignments,now=now+timedelta(hours=25)))
+        self.assertFalse(self.p.current_diagnostics('yandex',self.cfg,assignments)[0]['retry_ready'])
+        self.assertEqual(retry_after({'status':'complete','attempted_at':now.isoformat()},self.cfg),None)

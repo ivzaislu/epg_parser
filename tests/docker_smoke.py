@@ -1,0 +1,139 @@
+from pathlib import Path
+import gzip
+import json
+import time
+from urllib.request import urlopen
+from xml.etree import ElementTree as ET
+
+BASE = "http://127.0.0.1:8000"
+def get(path):
+    with urlopen(BASE + path, timeout=5) as response:
+        return response.read()
+
+for attempt in range(60):
+    try:
+        state = json.loads(get("/api/status"))
+        if state["last_run"] and not state["running"]:
+            break
+    except OSError:
+        pass
+    time.sleep(2)
+else:
+    raise SystemExit("Container did not finish its demo collection")
+assert state["errors"] == 0, state
+assert state["version"] == Path("VERSION").read_text().strip()
+assert b"Modular EPG" in get("/")
+root = ET.fromstring(get("/epg.xml"))
+assert len(root.findall("channel")) == 2
+assert root.findall("programme")
+assert root.find("programme/sub-title") is not None
+assert root.find("programme/desc") is not None
+assert root.find("programme/episode-num") is not None
+assert root.find("programme/rating/value") is not None
+programmes=json.loads(get("/api/programmes?channel=demo.1"))
+assert programmes and programmes[0]["subtitle"] and programmes[0]["category"] and programmes[0]["rating"]
+assert "image" in programmes[0]
+channels=json.loads(get("/api/channels"))
+assert channels and "logo" in channels[0]
+assert b'name="images"' in get("/")
+assert ET.fromstring(gzip.decompress(get("/epg.xml.gz"))).tag == "tv"
+sources=json.loads(get("/api/sources"))
+demo=next(s for s in sources if s["id"]=="demo")
+assert demo["status"]["success"] > 0
+assert demo["config"]["interval_hours"] == 48
+assert demo["config"]["inherit_interval"] is True
+assert demo["config"]["inherit_days_forward"] is True
+assert b'action="/settings-common"' in get("/")
+assert b'id="source-module-list"' in get("/")
+assert {'yandex','tricolor','demo'} <= {s['id'] for s in sources}
+home=get("/")
+assert b'data-module="yandex" aria-pressed="true"' in home
+assert b'data-module="tricolor"' in home
+assert b'<option value="yandex" selected>' in home
+assert b'<option value="tricolor">' in home
+assert b'id="source-picker">' in home
+assert ('/static/app.js?v='+state['version']).encode() in home
+assert ('/static/app.css?v='+state['version']).encode() in home
+assert b'/settings/demo' in get("/") and b'/update/demo' in get("/")
+quality=json.loads(get("/api/quality"))["demo"]
+assert quality["catalogue_known"] and quality["coverage_percent"] == 100
+assert quality["last_success"]
+history=json.loads(get("/api/history/demo"))
+assert history and history[0]["success"] == history[0]["expected"]
+assert "История обновлений".encode() in get("/")
+for page in ('overview','sources','channels','picons','guide','queue','logs','export','settings','system'):
+    assert ('id="'+page+'"').encode() in get("/")
+assert b"timeline" in get("/static/app.css")
+assert b"/api/dashboard" in get("/static/app.js")
+dashboard=json.loads(get("/api/dashboard"))
+assert dashboard["channels"]==2 and dashboard["programmes"]>0
+assert dashboard["system"]["disk_total"]>0
+assert json.loads(get("/api/system"))["min_free_mb"]==500
+from datetime import datetime
+day=programmes[0]["start"][:10]
+guide=json.loads(get("/api/guide?day="+day+"&ids=demo.1"))
+assert guide and all(p["channel"]=="demo.1" for p in guide)
+from urllib.request import Request
+from urllib.error import HTTPError
+import base64
+# Tiny valid PNG fixture from stdlib (no host Pillow dependency).
+import struct,zlib
+def chunk(kind,data):
+    return struct.pack('!I',len(data))+kind+data+struct.pack('!I',zlib.crc32(kind+data)&0xffffffff)
+png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!2I5B',1,1,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(b'\x00\xff\x00\x00\xff'))+chunk(b'IEND',b'')
+with urlopen(Request(BASE+'/api/picons/demo.1',data=png,method='PUT',headers={'X-EPG-Upload':'1','Content-Type':'image/png'}),timeout=5) as r:
+    assert json.load(r)['picon']=='/picons/demo.1.png'
+assert get('/picons/demo.1.png').startswith(b'\x89PNG')
+assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(400,240)
+assert json.loads(get('/api/picon-profile'))['width']==400
+assert get('/api/picons/demo.1/original').startswith(b'\x89PNG')
+with urlopen(Request(BASE+'/api/picons/demo.1/preview',data=b'{"width":100,"height":60}',headers={'Content-Type':'application/json'},method='POST'),timeout=5) as r:
+    assert struct.unpack('!2I',r.read()[16:24])==(100,60)
+with urlopen(Request(BASE+'/api/picon-profile',data=b'{"width":100,"height":60}',headers={'Content-Type':'application/json'},method='PUT'),timeout=5) as r:
+    assert json.load(r)['width']==100
+with urlopen(Request(BASE+'/api/picons/process',data=b'{"mode":"selected","ids":["demo.1"]}',headers={'Content-Type':'application/json'},method='POST'),timeout=5) as r:
+    assert json.load(r)['selected']==1
+for _ in range(50):
+    if not json.loads(get('/api/picons'))['job']['running']: break
+    time.sleep(.2)
+else: raise AssertionError('Local processing did not finish')
+assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(100,60)
+assert json.loads(get('/api/picons'))['local']==1
+before=get('/picons/demo.1.png')
+with urlopen(Request(BASE+'/api/picon-background',data=b'{"style":{"preset":"graphite","radius":16}}',headers={'Content-Type':'application/json'},method='PUT'),timeout=5) as r:
+    assert json.load(r)['preset']=='graphite'
+with urlopen(Request(BASE+'/api/picons/process',data=b'{"mode":"background_selected","ids":["demo.1"]}',headers={'Content-Type':'application/json'},method='POST'),timeout=5) as r:
+    assert json.load(r)['selected']==1
+for _ in range(50):
+    if not json.loads(get('/api/picons'))['job']['running']: break
+    time.sleep(.2)
+else: raise AssertionError('Background processing did not finish')
+assert get('/picons/demo.1.png')!=before
+assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(100,60)
+icon=ET.fromstring(get('/epg.xml')).find("channel[@id='demo.1']/icon").get('src')
+assert icon.startswith(BASE+'/picons/demo.1.png?v=')
+assert ET.fromstring(gzip.decompress(get('/epg.xml.gz'))).find("channel[@id='demo.1']/icon").get('src')==icon
+assert get(icon[len(BASE):])==get('/picons/demo.1.png')
+assert json.loads(get('/api/export'))['local_icons']==1
+with urlopen(Request(BASE+'/api/export',data=b'{"base_url":"https://epg.example.test/base"}',headers={'Content-Type':'application/json'},method='PUT'),timeout=5) as r:
+    assert json.load(r)['xml_url']=='https://epg.example.test/base/epg.xml'
+assert ET.fromstring(get('/epg.xml')).find("channel[@id='demo.1']/icon").get('src').startswith('https://epg.example.test/base/picons/demo.1.png?v=')
+with urlopen(Request(BASE+'/api/export',data=b'{"base_url":""}',headers={'Content-Type':'application/json'},method='PUT'),timeout=5) as r:
+    assert json.load(r)['xml_url']==BASE+'/epg.xml'
+with urlopen(Request(BASE+'/api/picons/demo.1',method='DELETE',headers={'X-EPG-Upload':'1'}),timeout=5) as r:
+    assert json.load(r)['removed']
+assert json.loads(get('/api/picons'))['local']==0
+print("Docker smoke test passed")
+
+assert b'id="picon-authorized"' not in get('/')
+assert b'name="picons_authorized"' in get('/')
+assert json.loads(get('/api/picons'))['download_ready'] is False
+
+assert b'id="diagnostic-output"' in get('/')
+assert b'id="queue-tabs" role="tablist"' in get('/')
+assert b'id="queue-tab-yandex" role="tab" aria-selected="true"' in get('/')
+assert b'id="queue-tab-tricolor" role="tab" aria-selected="false"' in get('/')
+assert b'id="diagnostic-source"' not in get('/')
+assert b'queueSource' in get('/static/app.js')
+assert b'.queue-table' in get('/static/app.css')
+assert len(json.loads(get('/api/channel-diagnostics/demo'))['channels'])==2
