@@ -6,6 +6,7 @@ from core.models import Channel, Programme
 from core.store import Store
 from core.quality import Quality
 from core.progress import Progress, collection_scope
+from core.diagnostics import new_result, mark, finish, partial_reason
 
 class ProgressTests(unittest.TestCase):
     def setUp(self):
@@ -17,6 +18,29 @@ class ProgressTests(unittest.TestCase):
         self.channels=[Channel(str(i),str(i)) for i in range(1,7)]
         self.now=datetime.now(timezone.utc)
         self.day=self.now.date()
+
+    def test_partial_publication_and_collection_errors(self):
+        for kind,reason in [('not_published','not_published'),('error','collection_error'),
+                            ('region_unavailable','region_unavailable'),('unavailable','unavailable')]:
+            result=new_result(2)
+            mark(result,self.day,'saved')
+            mark(result,self.day+timedelta(days=1),kind)
+            finish(result)
+            self.assertEqual(result['status'],'partial')
+            self.assertEqual(result['partial_reason'],reason)
+            # Old rows without the new property are enriched when read.
+            del result['partial_reason']
+            self.p.save_diagnostic('yandex',self.cfg,self.channels[0],result)
+            row=self.p.current_diagnostics('yandex',self.cfg,{})[0]
+            self.assertEqual(row['partial_reason'],reason)
+        incomplete=new_result(3)
+        mark(incomplete,self.day,'saved')
+        mark(incomplete,self.day+timedelta(days=1),'not_published')
+        finish(incomplete)
+        self.assertEqual(partial_reason(incomplete),'unknown')
+        complete=new_result(1)
+        mark(complete,self.day,'saved')
+        self.assertIsNone(finish(complete)['partial_reason'])
 
     def test_persistent_rotation_and_reordered_catalogue(self):
         a,b=self.p.select('yandex',self.cfg,self.channels,2)

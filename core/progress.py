@@ -1,5 +1,6 @@
 """Persistent fair channel selection and scoped schedule freshness."""
 import json
+from core.diagnostics import partial_reason
 from datetime import datetime, timedelta, timezone
 
 def collection_scope(cfg):
@@ -117,7 +118,7 @@ class Progress:
                         'url':a.get('url') or old.get('url',''),'region':str(local.get('region','')),
                         'timezone':local['timezone'],'previous_status':old.get('status')}
             until=retry_after(row,local) if name=='yandex' else None
-            result.update(assignment=a,retry_after=until.isoformat() if until else None,
+            result.update(partial_reason=partial_reason(result),assignment=a,retry_after=until.isoformat() if until else None,
                           retry_ready=not a.get('excluded') and (until is None or until<=now))
             output.append(result)
         return output

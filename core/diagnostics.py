@@ -5,6 +5,24 @@ def new_result(expected):
 def mark(result,day,kind,reason=''):
     result['days'][day.isoformat()]={'kind':kind,'reason':str(reason)[:500]}
 
+def partial_reason(result):
+    """Distinguish source publication limits from collection errors, using observed days."""
+    if result.get('status')!='partial':
+        return None
+    kinds=[d.get('kind') for d in result.get('days',{}).values()]
+    missing=[k for k in kinds if k not in ('saved','cached')]
+    if 'error' in missing:
+        return 'collection_error'
+    if 'region_unavailable' in missing:
+        return 'region_unavailable'
+    if 'unavailable' in missing:
+        return 'unavailable'
+    if (missing and all(k=='not_published' for k in missing)
+            and len(kinds)==result.get('expected')
+            and any(k in ('saved','cached') for k in kinds)):
+        return 'not_published'
+    return 'unknown'
+
 def finish(result,interrupted=False):
     kinds=[x['kind'] for x in result['days'].values()]
     result['saved']=kinds.count('saved')
@@ -21,4 +39,5 @@ def finish(result,interrupted=False):
     elif 'unavailable' in kinds: status='unavailable'
     else: status='unknown'
     result['status']=status
+    result['partial_reason']=partial_reason(result)
     return result

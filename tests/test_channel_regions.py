@@ -21,8 +21,8 @@ class RegionTests(unittest.TestCase):
         self.assertEqual(by_code['22']['timezone'],'Europe/Kaliningrad')
 
     def test_verified_defaults_require_refusal_and_preserve_existing(self):
-        self.assertEqual(len(VERIFIED_REGIONS),14)
-        self.assertNotIn('1390',VERIFIED_REGIONS)
+        self.assertEqual(len(VERIFIED_REGIONS),15)
+        self.assertEqual(VERIFIED_REGIONS['1390']['region'],'42')
         for cid,data in VERIFIED_REGIONS.items():
             self.assertEqual(validate(data,cid)['url'],data['url'])
             self.assertIn(data['region'],{c['region'] for c in CITIES})

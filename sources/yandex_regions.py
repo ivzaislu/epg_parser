@@ -1,4 +1,4 @@
-"""Known Yandex regional assignments verified by a complete Johann collection.
+"""Known Yandex regional assignments verified by successful schedule retrieval on Johann.
 These are alternatives after a recorded Moscow regional refusal, not probes.
 Do not infer assignments for similar names or other channel IDs.
 """
@@ -16,5 +16,7 @@ VERIFIED_REGIONS = {
     '1393': {'region':'12','timezone':'Europe/Moscow','url':'https://tv.yandex.ru/channel/region-67-1393'},
     '1391': {'region':'76','timezone':'Asia/Vladivostok','url':'https://tv.yandex.ru/channel/habarovsk-1391'},
     '1375': {'region':'50','timezone':'Asia/Yekaterinburg','url':'https://tv.yandex.ru/channel/rifey-tv-1375'},
+    # Region confirmed: 3 days saved, 5 explicitly not published (2026-12-12).
+    '1390': {'region':'42','timezone':'Europe/Moscow','url':'https://tv.yandex.ru/channel/mordoviya-24-1390'},
     '1371': {'region':'1091','timezone':'Asia/Yekaterinburg','url':'https://tv.yandex.ru/channel/samotlor-1371'},
 }
