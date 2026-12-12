@@ -1,0 +1,9 @@
+# Explicit opt-in; no privileged mode or sandbox-disabling options.
+services:
+  epg:
+    build:
+      args:
+        EPG_BROWSER: "1"
+    init: true
+    shm_size: "256m"
+    mem_limit: "1536m"

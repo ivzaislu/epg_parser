@@ -1,6 +1,6 @@
 """Experimental public HTML adapter based on the uploaded browser capture.
 Only the observed first catalogue page and individual channel links are used.
-No execution of page scripts, authentication data, private APIs or redirects.
+HTTP mode never follows redirects. Optional browser mode uses ordinary guest navigation only.
 """
 import json,logging,re,time
 from datetime import datetime,timedelta,timezone,date
@@ -26,10 +26,11 @@ SOURCE_META={
     'description':'Структурированные данные публичных страниц. Пока только первая страница каталога; полный каталог не подтверждён.',
     'requires_authorization':True,
     'defaults':{'enabled':False,'authorized':False,'timezone':'Europe/Moscow','region':'moscow','delay':3,
-                'test_channel_limit':5,'picons_authorized':False,'auto_picons':False},
+                'test_channel_limit':5,'browser_mode':False,'picons_authorized':False,'auto_picons':False},
     'fields':{
         'authorized':{'label':'Есть разрешение на автоматизированное получение и хранение EPG','type':'bool'},
-        'region':{'label':'Город (код в ссылке, например moscow)','type':'text'},
+        'region':{'label':'Город (подтверждена только Москва: moscow)','type':'text'},
+        'browser_mode':{'label':'Chromium (экспериментальный гостевой режим; отдельный образ)','type':'bool'},
         'delay':{'label':'Пауза между запросами, сек.','type':'int','min':2,'max':60},
         'test_channel_limit':{'label':'Каналов за один запуск (первая страница)','type':'int','min':1,'max':24},
         'picons_authorized':{'label':'Есть права на загрузку и локальное хранение пиконов','type':'bool'},
@@ -160,6 +161,13 @@ class Source:
         self.region=cfg['region']
         if not isinstance(self.region,str) or not SLUG.fullmatch(self.region): raise ValueError('Invalid city slug')
         self.zone=ZoneInfo(cfg['timezone'])
+        self.browser_mode=cfg.get('browser_mode') is True
+        if self.browser_mode and (self.region!='moscow' or cfg['timezone']!='Europe/Moscow'):
+            raise StopSource('Browser mode supports only Moscow / Europe/Moscow')
+        self.browser=None
+        self.cancelled=lambda:False
+        self.reference_day=None
+        self.available_days=None
         self.delay=max(2,float(cfg.get('delay',3)))
         self.last=0.0
         self.test_channel_limit=cfg.get('test_channel_limit',5)
@@ -169,7 +177,10 @@ class Source:
         self.robots=None
         self.candidate_count=0
         self.last_channel_name='';self.last_channel_logo=''
-    def close(self): self.client.close()
+    def close(self):
+        try:
+            if self.browser is not None: self.browser.close()
+        finally: self.client.close()
     def _read(self,url,robots=False):
         time.sleep(max(0,self.delay-(time.monotonic()-self.last)))
         self.last=time.monotonic()
@@ -195,10 +206,27 @@ class Source:
             self.robots=RobotFileParser();self.robots.parse(raw.splitlines())
             self.delay=max(self.delay,self.robots.crawl_delay(AGENT) or 0)
         if not self.robots.can_fetch(AGENT,url): raise StopSource('robots.txt disallows Dzen page')
-        return self._read(url)
+        if not self.browser_mode: return self._read(url)
+        if self.cancelled(): raise StopSource('Dzen collection cancelled')
+        if self.browser is None:
+            from sources.dzen_browser import Browser
+            self.browser=Browser()
+            self.delay=max(self.delay,self.robots.crawl_delay(self.browser.agent) or 0)
+        if not self.robots.can_fetch(self.browser.agent,url): raise StopSource('robots.txt disallows browser access')
+        time.sleep(max(0,self.delay-(time.monotonic()-self.last)))
+        try: return self.browser.get(url,cancelled=self.cancelled)
+        finally: self.last=time.monotonic()
     def collection_candidates(self):
-        day=datetime.now(self.zone).date()
-        try: g=extract_guide(self._get(f'{HOST}/tv/{self.region}'),self.region,day); channels,pages=parse_catalogue(g,self.region)
+        try:
+            g=extract_guide(self._get(f'{HOST}/tv/{self.region}'),self.region)
+            now=datetime.now(self.zone)
+            day=date.fromisoformat(g['date'])
+            valid={now.date()}
+            if now.hour<6: valid.add(now.date()-timedelta(days=1))
+            if day not in valid: raise ValueError('Unexpected current broadcast date')
+            self.reference_day=day
+            self.available_days=(date.fromisoformat(g['data_available']['from']),date.fromisoformat(g['data_available']['to']))
+            channels,pages=parse_catalogue(g,self.region)
         except (ValueError,TypeError,KeyError) as exc: raise StopSource(f'Unrecognized Dzen catalogue: {exc}') from exc
         self.candidate_count=len(channels)
         log.info('Dzen catalogue: %d observed channels, page_count=%d; first page only',len(channels),pages)
@@ -209,7 +237,9 @@ class Source:
         p=urlsplit(channel.url)
         if p.scheme!='https' or p.netloc!='dzen.ru' or p.query or p.fragment or not re.fullmatch(r'/tv/'+re.escape(self.region)+r'/channel/[a-z0-9][a-z0-9-]{0,159}',p.path):
             raise ValueError('Invalid channel URL')
-        today=datetime.now(self.zone).date()
+        if self.available_days and not self.available_days[0]<=day<=self.available_days[1]:
+            raise ScheduleNotPublished('Outside advertised Dzen date range')
+        today=self.reference_day or datetime.now(self.zone).date()
         delta=(day-today).days
         # These link forms occur in the captured date navigation.
         suffix={-1:'/yesterday',0:'',1:'/tomorrow'}.get(delta,'/'+day.isoformat())
@@ -217,6 +247,7 @@ class Source:
         try:
             g=extract_guide(html,self.region,day)
             actual,events=parse_schedule(g,channel,day,self.zone,self.region)
-        except (TypeError,KeyError) as exc: raise StopSource('Unrecognized Dzen schema') from exc
+        except ScheduleNotPublished: raise
+        except (TypeError,KeyError,ValueError) as exc: raise StopSource('Unrecognized Dzen schedule or date; stopping source') from exc
         self.last_channel_name=actual.name;self.last_channel_logo=actual.logo
         return events

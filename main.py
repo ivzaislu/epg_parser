@@ -168,7 +168,7 @@ def collect(names,target=None):
                 state['current']={'source':name,'channel':None,'date':None}
                 source=REGISTRY[name][0].Source(cfg)
                 grouped=getattr(source,'grouped',False) is True
-                if grouped: source.cancelled=halted
+                if grouped or hasattr(source,'cancelled'): source.cancelled=halted
                 if name in ('yandex','tricolor','dzen') and cfg.get('authorized') is True and cfg.get('picons_authorized') is True and cfg.get('auto_picons') is True:
                     stat.update(picons_saved=0,picons_existing=0,picons_missing=0,picons_errors=0,picons_deferred=0,picons_blocked=False)
                     inline=InlinePicons(source,cfg,c,stat,name=name)
