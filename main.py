@@ -1036,4 +1036,6 @@ async def configure_system(request: Request):
 def home(channel: str='', images: bool=False):
     c=settings()
     panels=''.join(source_panel(name,meta,c['sources'][name]) for name,(_,meta) in REGISTRY.items())
-    return render_home(VERSION,panels,int(c.get('min_free_mb',500)),c)
+    modules=[(name,meta['title'],c['sources'][name]) for name,(_,meta) in REGISTRY.items()]
+    return HTMLResponse(render_home(VERSION,panels,int(c.get('min_free_mb',500)),c,modules),
+                        headers={'Cache-Control':'no-cache'})

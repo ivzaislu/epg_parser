@@ -21,4 +21,9 @@ assert not ET.fromstring(get('/epg.xml')).findall('channel')
 assert not ET.fromstring(gzip.decompress(get('/epg.xml.gz'))).findall('programme')
 assert 'demo' not in json.loads(get('/api/status'))['sources']
 assert b'data-source="demo"' not in get('/')
+assert {'yandex','tricolor'} <= {s['id'] for s in sources}
+home=get('/')
+assert b'data-module="yandex" aria-pressed="true"' in home
+assert b'data-module="tricolor"' in home
+assert b'data-module="demo"' not in home
 print('Production restart smoke test passed')

@@ -45,6 +45,15 @@ assert demo["config"]["inherit_interval"] is True
 assert demo["config"]["inherit_days_forward"] is True
 assert b'action="/settings-common"' in get("/")
 assert b'id="source-module-list"' in get("/")
+assert {'yandex','tricolor','demo'} <= {s['id'] for s in sources}
+home=get("/")
+assert b'data-module="yandex" aria-pressed="true"' in home
+assert b'data-module="tricolor"' in home
+assert b'<option value="yandex" selected>' in home
+assert b'<option value="tricolor">' in home
+assert b'id="source-picker">' in home
+assert ('/static/app.js?v='+state['version']).encode() in home
+assert ('/static/app.css?v='+state['version']).encode() in home
 assert b'/settings/demo' in get("/") and b'/update/demo' in get("/")
 quality=json.loads(get("/api/quality"))["demo"]
 assert quality["catalogue_known"] and quality["coverage_percent"] == 100
