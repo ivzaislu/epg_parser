@@ -1,4 +1,4 @@
-# Modular EPG 0.0.1.56
+# Modular EPG 0.0.1.57
 
 Прототип EPG-сервера: Docker Compose, FastAPI, SQLite, модульные источники, XMLTV и gzip.
 
@@ -144,7 +144,7 @@ HTTP 404/410 только для CDN /robots.txt трактуются как о�
 
 После первой успешной публикации:
 
-    docker pull ghcr.io/ivzaislu/epg_parser:0.0.1.56
+    docker pull ghcr.io/ivzaislu/epg_parser:0.0.1.57
     docker compose -f compose.ghcr.yaml up -d
 
 Для обновления на выбранный опубликованный тег установите EPG_VERSION в окружении или .env, затем:

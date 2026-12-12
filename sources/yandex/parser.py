@@ -193,7 +193,85 @@ def read_metadata(row):
 
 
 STATE_ASSIGNMENT=re.compile(r'(?:^|[;\n])\s*window\.__INITIAL_STATE__\s*=\s*')
-PROGRAM_LINK=re.compile(r'^/([0-9]{1,8})/program/[^/?#]+-([0-9]{1,16})
+PROGRAM_LINK=re.compile(r'/([0-9]{1,8})/program/[^/?#]+-([0-9]{1,16})')
+EVENT_QUERY=re.compile(r'eventId=([0-9]{1,16})')
+
+def state_events(soup,channel_id):
+    """Read only the JSON assignment observed in public HTML; never execute JS.
+    Do not log, persist or use the user/session part of the state.
+    """
+    if not channel_id: return {}
+    matches=[]
+    for script in soup.find_all('script'):
+        text=script.string
+        if not text or len(text)>MAX_XML_BYTES: continue
+        match=STATE_ASSIGNMENT.search(text)
+        if match: matches.append((text,match.end()))
+    if len(matches)!=1: return {}
+    text,offset=matches[0]
+    try:
+        state,end=json.JSONDecoder().raw_decode(text,offset)
+        if text[end:].lstrip() and not text[end:].lstrip().startswith(';'): return {}
+        channel=state['channel']
+        if str(channel['channel']['familyId'])!=str(channel_id): return {}
+        events=channel['schedule']['events']
+        if not isinstance(events,list) or len(events)>10000: return {}
+    except (ValueError,TypeError,KeyError,RecursionError):
+        return {}
+    result={}
+    for event in events:
+        if not isinstance(event,dict) or type(event.get('id')) is not int: continue
+        key=str(event['id'])
+        if key in result:
+            result[key]=None
+        else:
+            result[key]=event
+    return result
+
+def state_text(value,limit=20000):
+    if not isinstance(value,str) or len(value)>limit: return ''
+    return ''.join(c for c in value if c in '\t\n\r' or 0x20<=ord(c)<=0xd7ff
+                   or 0xe000<=ord(c)<=0xfffd or 0x10000<=ord(c)<=0x10ffff).strip()
+
+def state_datetime(value):
+    if not isinstance(value,str) or len(value)>64: return None
+    try:
+        dt=datetime.fromisoformat(value)
+        return dt if dt.utcoffset() is not None else None
+    except (ValueError,OverflowError): return None
+
+def event_metadata(row,start,channel_id,region,events):
+    links=row.select('a.channel-schedule__link[href]')
+    if len(links)!=1: return {},None
+    try: link=urlsplit(links[0]['href'])
+    except ValueError: return {},None
+    path=PROGRAM_LINK.fullmatch(link.path)
+    query=EVENT_QUERY.fullmatch(link.query)
+    if (link.scheme or link.netloc or link.fragment or not path or not query
+            or path[1]!=str(region)): return {},None
+    event=events.get(query[1])
+    if not isinstance(event,dict) or str(event.get('channelFamilyId'))!=str(channel_id):
+        return {},None
+    program=event.get('program')
+    if not isinstance(program,dict) or str(program.get('id'))!=path[2]: return {},None
+    actual=state_datetime(event.get('start'))
+    if actual is None or actual!=start: return {},None
+    episode=event.get('episode')
+    episode=episode if isinstance(episode,dict) else {}
+    general=state_text(program.get('description'))
+    specific=state_text(episode.get('description'))
+    description=general or specific
+    if specific and general and ' '.join(specific.split())!=' '.join(general.split()):
+        combined=general+'\n\n'+specific
+        description=combined if len(combined)<=20000 else specific
+    kind=program.get('type')
+    category=state_text(kind.get('name'),300) if isinstance(kind,dict) else ''
+    finish=state_datetime(event.get('finish'))
+    if finish is None or not timedelta(0)<finish-start<=timedelta(days=1): finish=None
+    return {'description':description,'category':category},finish
+
+
+class ScheduleNotRecognized(ValueError):
     """No identifiable schedule; stop rather than repeatedly request such pages."""
 
 
