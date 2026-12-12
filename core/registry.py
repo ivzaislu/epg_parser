@@ -38,12 +38,29 @@ def migrate_common(raw):
     return True
 
 
+def migrate_legacy_flags(raw):
+    """Remove obsolete switches without silently enabling a previously blocked job."""
+    changed=False
+    for cfg in raw.get('sources',{}).values():
+        if 'authorized' in cfg:
+            if cfg['authorized'] is not True:
+                cfg['enabled']=False
+            del cfg['authorized']
+            changed=True
+        if 'picons_authorized' in cfg:
+            if cfg['picons_authorized'] is not True:
+                cfg['auto_picons']=False
+            del cfg['picons_authorized']
+            changed=True
+    return changed
+
 def merged_config(raw, registry):
     result = dict(raw)
     result.setdefault('days_forward', 7)
     result.setdefault('interval_hours', 48)
     result.setdefault('archive_days', 7)
-    saved = raw.get('sources', {})
+    saved = {name:dict(cfg) for name,cfg in raw.get('sources',{}).items()}
+    migrate_legacy_flags({'sources':saved})
     result['sources'] = dict(saved)
     for name, (_, meta) in registry.items():
         cfg = {'enabled': False, 'timezone': 'UTC',
@@ -56,13 +73,7 @@ def merged_config(raw, registry):
             cfg[flag]=previous.get(flag,previous.get(field,result[field])==result[field]) is True
             if cfg[flag]:
                 cfg[field]=result[field]
-        # In 0.0.1.23 auto_picons explicitly included image-rights confirmation.
-        # Do not infer consent from general EPG authorization or a local file.
-        if name=='yandex' and 'picons_authorized' not in previous and previous.get('auto_picons') is True:
-            cfg['picons_authorized']=True
         cfg['module'] = f'sources.{name}'
-        if meta.get('requires_authorization') and cfg.get('authorized') is not True:
-            cfg['enabled'] = False
         result['sources'][name] = cfg
     return result
 
@@ -102,8 +113,6 @@ def apply_form(cfg, meta, form):
         else:
             raise ValueError(f'Unsupported field: {key}')
         result[key] = value
-    if meta.get('requires_authorization') and result['enabled'] and result.get('authorized') is not True:
-        raise ValueError('Authorization confirmation required')
     return result
 
 def due_sources(config, registry, stats, now):

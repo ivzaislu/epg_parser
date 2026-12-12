@@ -41,7 +41,7 @@ class RegionTests(unittest.TestCase):
             regions.set('1481',{'region':'47','timezone':'Europe/Moscow'})
             now=datetime.now(timezone.utc)
             store.put('yandex',Channel('1464','Existing'),now.date(),[Programme(now,'Old')])
-            self.assertEqual(regions.apply_verified_defaults(dict(cfg,authorized=False),VERIFIED_REGIONS),[])
+            self.assertEqual(regions.apply_verified_defaults(dict(cfg,region='2'),VERIFIED_REGIONS),[])
             self.assertEqual(regions.apply_verified_defaults(cfg,VERIFIED_REGIONS),['24'])
             self.assertEqual(regions.apply_verified_defaults(cfg,VERIFIED_REGIONS),[])
             assigned=regions.all()

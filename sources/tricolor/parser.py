@@ -1,7 +1,7 @@
 """Experimental adapter based on the observed getProgram JSON schema.
 
 No browser cookies, private credentials, redirects or anti-bot circumvention.
-Network use requires explicit permission and robots.txt approval.
+Network access respects robots.txt and stops on denial.
 """
 import json
 import logging
@@ -129,7 +129,6 @@ def parse_programmes(raw,day):
 class Source(HTTPSource):
     grouped=True
     def __init__(self,config,client=None):
-        if config.get('authorized') is not True: raise StopSource('Permission to reuse Tricolor EPG has not been confirmed')
         if config.get('timezone')!='Europe/Moscow':
             raise ValueError('Only the observed Moscow broadcast-day convention is supported')
         self.init_http(HOST,AGENT,max(2,float(config.get('delay',3))),client,identity_only=True,trust_env=False)

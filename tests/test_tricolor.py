@@ -153,7 +153,7 @@ class TricolorTests(unittest.TestCase):
             self.assertEqual(requests,[DAY+timedelta(days=1),DAY,DAY+timedelta(days=2),DAY+timedelta(days=3)])
 
     def test_denial_and_malformed_response_stop(self):
-        with self.assertRaises(StopSource): Source({'authorized':False})
+        with self.assertRaises(ValueError): Source({'timezone':'UTC'})
         for result in ('robots','403','429','302','html','wrong_day','duplicate'):
             requests=[]
             def handler(req):

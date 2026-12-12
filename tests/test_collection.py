@@ -169,16 +169,16 @@ assert main.state['sources']['yandex']['success']==18
             result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
-    def test_manual_picon_permission_from_source_only(self):
+    def test_manual_picons_require_enabled_source_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             script = """
 import main
 from fastapi.testclient import TestClient
 from unittest.mock import patch
-cfg={'enabled':True,'authorized':True,'picons_authorized':False,'auto_picons':False,'timezone':'UTC','region':'213'}
+cfg={'enabled':False,'auto_picons':False,'timezone':'UTC','region':'213'}
 main.settings=lambda: {'sources':{'yandex':cfg}}
 client=TestClient(main.app)
-r=client.post('/api/picons/update',json={'authorized':True})
+r=client.post('/api/picons/update',json={'limit':5})
 assert r.status_code==409,r.text
 # Isolate only worker launch, without replacing threading.Thread globally
 # (the test client itself needs real threads).
@@ -188,18 +188,49 @@ from unittest.mock import Mock
 worker=Mock()
 main.threading=types.SimpleNamespace(Thread=Mock(return_value=worker))
 try:
-    cfg['picons_authorized']=True
+    cfg['enabled']=True
     r=client.post('/api/picons/update',json={'limit':5})
     assert r.status_code==200,r.text
     worker.start.assert_called_once()
     main.lock.release()
     main.picon_state['running']=False
-    cfg['picons_authorized']=False
     r=client.post('/api/picons/update',json={'names_only':True})
     assert r.status_code==200,r.text
     main.lock.release()
 finally:
     main.threading=real_threading
+"""
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_refresh_catalogues_without_schedule_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = """
+import main
+from fastapi.testclient import TestClient
+from unittest.mock import Mock,patch
+from core.models import Channel
+cfg=main.settings()
+for name in ('yandex','tricolor'):
+    cfg['sources'][name]['enabled']=True
+main.settings=lambda:cfg
+client=TestClient(main.app)
+for name in ('yandex','tricolor'):
+    module,meta=main.REGISTRY[name]
+    ch=Channel('29','Test','https://tv.yandex.ru/channel/test-29') if name=='yandex' else Channel('1_test','Test','https://www.tricolor.ru/channels/test/')
+    adapter=Mock()
+    adapter.collection_candidates.return_value=[ch]
+    adapter.channels.return_value=[ch]
+    assert client.get('/api/catalogues/'+name).json()['count']==0
+    with patch.object(module,'Source',return_value=adapter):
+        result=client.post('/api/catalogues/'+name+'/refresh')
+        assert result.status_code==200,result.text
+        assert result.json()['count']==1,result.text
+        adapter.schedule.assert_not_called()
+        adapter.close.assert_called_once()
+    assert client.get('/api/catalogues/'+name+'/download').json()['channels'][0]['id']==ch.id
+with main.store.db() as db:
+    assert db.execute('SELECT COUNT(*) FROM programmes').fetchone()[0]==0
 """
             result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)

@@ -118,7 +118,7 @@ class Regions:
             return {cid:json.loads(raw) for cid,raw in db.execute('SELECT channel,payload FROM channel_regions')}
     def apply_verified_defaults(self,cfg,verified):
         """Install an alternative only after an observed refusal, never replace a manual assignment."""
-        if str(cfg.get('region'))!='213' or cfg.get('authorized') is not True:
+        if str(cfg.get('region'))!='213':
             return []
         installed=[]
         with self.store.db() as db:

@@ -25,7 +25,7 @@ from core.picon_processing import profile as validate_picon_profile
 from core.test_cleanup import remove_demo_data
 from dataclasses import replace
 from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
-from core.registry import discover_modules, merged_config, fields_for, apply_form, due_sources, migrate_common
+from core.registry import discover_modules, merged_config, fields_for, apply_form, due_sources, migrate_common, migrate_legacy_flags
 
 logging.basicConfig(level=logging.INFO)
 log=logging.getLogger('epg')
@@ -46,6 +46,7 @@ if not TEST_MODE:
 # Retire obsolete settings without deleting previously collected data.
 raw_config=json.loads(CONFIG.read_text())
 changed=migrate_common(raw_config)
+changed=migrate_legacy_flags(raw_config) or changed
 for section in ('sources','export_selection'):
     entries=raw_config.get(section,{})
     for retired in (('dzen',) if TEST_MODE else ('demo','dzen')):
@@ -190,7 +191,7 @@ def collect(names,target=None):
                         message(f'{name}: проверенные региональные привязки: {", ".join(installed)}',stat)
                 grouped=getattr(source,'grouped',False) is True
                 if grouped or hasattr(source,'cancelled'): source.cancelled=halted
-                if name in ('yandex','tricolor') and cfg.get('authorized') is True and cfg.get('picons_authorized') is True and cfg.get('auto_picons') is True:
+                if name in ('yandex','tricolor') and cfg.get('auto_picons') is True:
                     stat.update(picons_saved=0,picons_existing=0,picons_missing=0,picons_errors=0,picons_deferred=0,picons_blocked=False)
                     inline=InlinePicons(source,cfg,c,stat,name=name)
                 rotating=callable(getattr(source,'collection_candidates',None))
@@ -532,8 +533,8 @@ def picon_list():
         sc=cfgs.get(name,{})
         if not sc: continue
         attempts.update({cid:a for cid,a in picons.attempts(collection_scope(sc)).items() if cid.startswith(name+'.')})
-        ready=bool(sc.get('enabled') and sc.get('authorized') is True)
-        readiness[name]={'source_ready':ready,'download_ready':ready and sc.get('picons_authorized') is True,'auto_picons':sc.get('auto_picons') is True and sc.get('picons_authorized') is True}
+        ready=bool(sc.get('enabled'))
+        readiness[name]={'source_ready':ready,'download_ready':ready,'auto_picons':sc.get('auto_picons') is True}
     rows=channels()
     meta=picons.metadata(); current_profile=picons.profile(); backgrounds=picons.backgrounds()
     for row in rows:
@@ -544,9 +545,9 @@ def picon_list():
             'verified_names':sum(r['name_verified'] for r in rows),'profile':current_profile,
             'standard':sum(r['standard'] for r in rows),'background':picons.background(),
             'custom_background':(picons.root/'custom-background.bin').is_file(),
-            'source_ready':bool(cfg.get('enabled') and cfg.get('authorized') is True),
-            'download_ready':bool(cfg.get('enabled') and cfg.get('authorized') is True and cfg.get('picons_authorized') is True),
-            'auto_picons':cfg.get('auto_picons') is True and cfg.get('picons_authorized') is True,
+            'source_ready':bool(cfg.get('enabled')),
+            'download_ready':bool(cfg.get('enabled')),
+            'auto_picons':cfg.get('auto_picons') is True,
             'download_sources':readiness,'job':picon_state.copy()}
 
 @app.put('/api/picons/{cid}')
@@ -846,10 +847,8 @@ async def update_picons(request: Request):
         if type(interval) is not int or not 1<=interval<=720 or type(limit) is not int or not 1<=limit<=50: raise ValueError('Invalid interval or limit')
     except (ValueError,TypeError,AttributeError) as exc: raise HTTPException(400,str(exc))
     cfg=settings()['sources'].get(source_name,{})
-    if not cfg.get('enabled') or cfg.get('authorized') is not True:
-        raise HTTPException(409,'Включите выбранный источник и подтвердите разрешение в настройках источника')
-    if not names_only and cfg.get('picons_authorized') is not True:
-        raise HTTPException(409,'Подтвердите права на пиконы в настройках выбранного источника и сохраните настройки')
+    if not cfg.get('enabled'):
+        raise HTTPException(409,'Включите выбранный источник в настройках')
     if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора EPG')
     cancel.clear()
     picon_state.update(running=True,selected=0,done=0,saved=0,missing=0,errors=0,recognized=0,names_updated=0,names_only=names_only,processing=False,message='Обнаружение каталога')
@@ -926,15 +925,16 @@ def refresh_catalogue(name: str):
     source=None
     try:
         module,meta,cfg=catalogue_module(name)
-        if meta['catalogue_mode']!='independent':
-            raise HTTPException(409,'Групповой источник обновляет каталог вместе с расписанием')
         if not cfg.get('enabled'): raise HTTPException(409,'Источник выключен')
         disk_guard(settings())
         cancel.clear()
         state.update(running=True,current={'source':name,'name':'Обновление каталога','channel':None,'date':None})
         source=module.Source(cfg)
         if hasattr(source,'cancelled'): source.cancelled=halted
-        rows=module_candidates(name,cfg,source,refresh=True)
+        if meta['catalogue_mode']=='grouped':
+            rows=catalogues.save(name,cfg,source.channels(),'grouped')
+        else:
+            rows=module_candidates(name,cfg,source,refresh=True)
         return {'count':len(rows)}
     except (StopSource,ValueError) as exc: raise HTTPException(502,str(exc))
     except (OSError,StorageFailure) as exc: raise HTTPException(507,str(exc))
@@ -1042,12 +1042,13 @@ def source_panel(name,meta,cfg):
     catalogue_panel=''
     if meta.get('catalogue_mode') in ('independent','grouped'):
         independent=meta['catalogue_mode']=='independent'
-        controls=(f'<button type="button" class="secondary" data-catalogue-action="refresh">Обновить каталог</button>'
-                  f'<button type="button" class="secondary" data-catalogue-action="edit">Импорт / редактирование JSON</button>') if independent else ''
+        controls=f'<button type="button" class="secondary" data-catalogue-action="refresh" {disabled}>Обновить каталог</button>'
+        if independent:
+            controls+='<button type="button" class="secondary" data-catalogue-action="edit">Импорт / редактирование JSON</button>'
         editor=('<div class="catalogue-editor" hidden><label>Открыть файл JSON <input type="file" class="catalogue-file" accept=".json,application/json"></label><label>Каталог JSON <textarea class="catalogue-json" rows="12" spellcheck="false"></textarea></label>'
                 '<div class="actions"><button type="button" data-catalogue-action="save">Сохранить каталог</button>'
                 '<button type="button" class="secondary" data-catalogue-action="close">Закрыть</button></div></div>') if independent else ''
-        info='Каталог сохраняется отдельно. Обновление расписания использует его без повторного поиска. Импорт заменяет список кандидатов, но не удаляет программы или пиконы.' if independent else 'Каталог отражает последний групповой ответ источника; обновляется вместе с расписанием.'
+        info='Каталог сохраняется отдельно. Обновление расписания использует его без повторного поиска. Импорт заменяет список кандидатов, но не удаляет программы или пиконы.' if independent else 'Каталог отражает последний групповой ответ источника. Его можно обновить отдельно по текущим телевизионным суткам, без записи расписания.'
         catalogue_panel=f'<details class="fold-nested" id="fold-source-catalogue-{esc(name)}" data-catalogue="{esc(name)}"><summary>Каталог каналов</summary><p class="catalogue-status muted">Откройте для просмотра состояния</p><p class="muted">{info}</p><div class="actions">{controls}<a class="btn" href="/api/catalogues/{esc(name)}/download">Экспорт JSON</a></div>{editor}</details>'
     return f'''<section class="source-card" data-source="{esc(name)}"><h2>{esc(meta['title'])}</h2>{notice}
     <div class="live-source" aria-live="polite"></div>

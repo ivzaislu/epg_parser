@@ -1,13 +1,11 @@
 {
   "title": "Яндекс — экспериментальный модуль",
-  "notice": "Глобальный sitemap и расписания шести каналов в Москве подтверждены серверным тестом; доступность полного каталога не проверена. По умолчанию тестируется один канал. Используйте только при наличии необходимых прав: https://yandex.ru/legal/tv_termsofuse/ru/",
+  "notice": "Глобальный sitemap и расписания отдельных каналов проверены. Доступность полного каталога не гарантируется. По умолчанию тестируется один канал.",
   "defaults": {
     "enabled": false,
     "timezone": "Europe/Moscow",
     "region": "213",
     "delay": 2,
-    "authorized": false,
-    "picons_authorized": false,
     "auto_picons": false,
     "all_channels": false,
     "test_channel_limit": 1
@@ -22,14 +20,6 @@
       "type": "int",
       "min": 2,
       "max": 120
-    },
-    "authorized": {
-      "label": "Подтверждаю наличие необходимых разрешений",
-      "type": "bool"
-    },
-    "picons_authorized": {
-      "label": "Есть права на загрузку и локальное хранение пиконов",
-      "type": "bool"
     },
     "auto_picons": {
       "label": "Автоматически скачивать отсутствующие пиконы при сборе EPG",
@@ -46,7 +36,6 @@
       "type": "bool"
     }
   },
-  "requires_authorization": true,
   "schema": 1,
   "id": "yandex",
   "catalogue_mode": "independent",

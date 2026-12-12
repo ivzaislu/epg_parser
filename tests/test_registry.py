@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime, timezone, timedelta
-from core.registry import discover_modules, merged_config, apply_form, due_sources, migrate_common
+from core.registry import discover_modules, merged_config, apply_form, due_sources, migrate_common, migrate_legacy_flags
 
 class RegistryTests(unittest.TestCase):
     def setUp(self):
@@ -23,13 +23,13 @@ class RegistryTests(unittest.TestCase):
         self.assertNotIn('dzen',self.registry)
         self.assertNotIn('dzen',self.config['sources'])
         self.assertFalse(self.config['sources']['tricolor']['enabled'])
-        self.assertFalse(self.config['sources']['tricolor']['authorized'])
+        self.assertNotIn('authorized',self.config['sources']['tricolor'])
         self.assertEqual(self.config['sources']['demo']['module'],'sources.demo')
         self.assertEqual(self.config['sources']['demo']['days_forward'],4)
         self.assertEqual(self.config['sources']['demo']['interval_hours'],9)
-        self.assertFalse(self.config['sources']['yandex']['enabled'])
+        self.assertTrue(self.config['sources']['yandex']['enabled'])
         self.assertFalse(self.config['sources']['yandex']['auto_picons'])
-        self.assertFalse(self.config['sources']['yandex']['picons_authorized'])
+        self.assertNotIn('picons_authorized',self.config['sources']['yandex'])
     def test_common_migration_and_inheritance(self):
         raw={'days_forward':7,'interval_hours':6,'sources':{
             'yandex':{'days_forward':3,'interval_hours':6,'region':'47'},
@@ -57,8 +57,6 @@ class RegistryTests(unittest.TestCase):
         cfg=self.config['sources']['yandex']
         meta=self.registry['yandex'][1]
         form={'enabled':['on'],'timezone':['Europe/Moscow'],'days_forward':['3'],'interval_hours':['12'],'region':['213'],'delay':['3'],'test_channel_limit':['5']}
-        with self.assertRaises(ValueError): apply_form(cfg,meta,form)
-        form['authorized']=['on']
         updated=apply_form(cfg,meta,form)
         self.assertTrue(updated['enabled'])
         self.assertEqual(updated['interval_hours'],12)
@@ -75,29 +73,19 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(due_sources(self.config,self.registry,stats,now),['demo'])
         self.assertCountEqual(due_sources(self.config,self.registry,{},now),['demo','yandex'])
 
-    def test_persistent_image_permission_migration(self):
-        for old,expected in [
-            ({'authorized':True},False),
-            ({'authorized':True,'auto_picons':True},True),
-            ({'authorized':True,'auto_picons':True,'picons_authorized':False},False),
-            ({'authorized':True,'auto_picons':False,'picons_authorized':True},True),
-        ]:
-            cfg=merged_config({'sources':{'yandex':old}},self.registry)['sources']['yandex']
-            self.assertIs(cfg['picons_authorized'],expected)
-
-    def test_saved_image_permission_independent_of_auto_mode(self):
-        cfg=self.config['sources']['yandex']
-        meta=self.registry['yandex'][1]
-        form={'enabled':['on'],'authorized':['on'],'picons_authorized':['on'],
-              'timezone':['Europe/Moscow'],'days_forward':['3'],'interval_hours':['12'],
-              'region':['213'],'delay':['3'],'test_channel_limit':['5']}
-        updated=apply_form(cfg,meta,form)
-        self.assertTrue(updated['picons_authorized'])
-        self.assertFalse(updated['auto_picons'])
-        saved=merged_config({'sources':{'yandex':updated}},self.registry)['sources']['yandex']
-        self.assertTrue(saved['picons_authorized'])
-        del form['picons_authorized']
-        self.assertFalse(apply_form(saved,meta,form)['picons_authorized'])
+    def test_legacy_flags_removed_without_enabling_blocked_jobs(self):
+        raw={'sources':{'yandex':{'enabled':True,'authorized':False,'auto_picons':True,'picons_authorized':False},
+                        'tricolor':{'enabled':True,'authorized':True,'auto_picons':True,'picons_authorized':True}}}
+        self.assertTrue(migrate_legacy_flags(raw))
+        self.assertFalse(migrate_legacy_flags(raw))
+        self.assertEqual(raw['sources']['yandex'],{'enabled':False,'auto_picons':False})
+        self.assertEqual(raw['sources']['tricolor'],{'enabled':True,'auto_picons':True})
+        cfg=merged_config(raw,self.registry)
+        for name in ('yandex','tricolor'):
+            self.assertNotIn('authorized',cfg['sources'][name])
+            self.assertNotIn('picons_authorized',cfg['sources'][name])
+            self.assertNotIn('authorized',self.registry[name][1]['fields'])
+            self.assertNotIn('picons_authorized',self.registry[name][1]['fields'])
 
     def test_demo_hidden_in_production(self):
         self.assertNotIn('demo',discover_modules())

@@ -7,12 +7,10 @@
       "module": "sources.yandex",
       "timezone": "Europe/Moscow",
       "region": "213",
-      "delay": 2,
-      "authorized": false
+      "delay": 2
     },
     "tricolor": {
       "enabled": false,
-      "authorized": false,
       "timezone": "Europe/Moscow",
       "delay": 3
     }

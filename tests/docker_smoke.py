@@ -129,7 +129,8 @@ assert json.loads(get('/api/picons'))['local']==0
 print("Docker smoke test passed")
 
 assert b'id="picon-authorized"' not in get('/')
-assert b'name="picons_authorized"' in get('/')
+assert b'name="picons_authorized"' not in get('/')
+assert b'name="authorized"' not in get('/')
 assert json.loads(get('/api/picons'))['download_ready'] is False
 
 assert b'id="diagnostic-output"' in get('/')

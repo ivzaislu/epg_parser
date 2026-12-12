@@ -382,8 +382,6 @@ VERIFIED_REGIONS=regional_defaults()
 
 class Source(HTTPSource):
     def __init__(self, config):
-        if not config.get('authorized'):
-            raise StopSource('Permission to reuse data has not been confirmed')
         self.region = str(config['region'])
         if not self.region.isdecimal(): raise ValueError('Invalid region')
         self.zone = ZoneInfo(config['timezone'])
