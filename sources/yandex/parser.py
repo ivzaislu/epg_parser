@@ -1,5 +1,6 @@
 """Experimental HTML adapter; no private API or anti-bot circumvention."""
 import re
+import json
 from dataclasses import replace
 import logging
 from collections import deque
@@ -16,11 +17,12 @@ from bs4.element import Tag
 from core.images import image_url
 from core.models import Channel, Programme, StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
 
-HOST = 'https://tv.yandex.ru'
-AGENT = 'ModularEPG/' + (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()
+SOURCE_META=json.loads(Path(__file__).with_name('source.json').read_text(encoding='utf-8'))
+HOST = SOURCE_META['host']
+AGENT = 'ModularEPG/' + (Path(__file__).resolve().parents[2] / 'VERSION').read_text().strip()
 CHANNEL = re.compile(r'^/\d+/channel/([^/]+)-(\d+)/?$')
 GLOBAL_CHANNEL = re.compile(r'^/channel/([^/]+)-(\d+)/?$')
-SITEMAP = HOST + '/sitemap.xml'
+SITEMAP = SOURCE_META['sitemap_url']
 MAX_SITEMAPS = 8
 MAX_XML_BYTES = 5 * 1024 * 1024
 log = logging.getLogger(__name__)
@@ -270,13 +272,25 @@ def parse_schedule(html, day, zone):
         raise ValueError(f'Schedule exceeds {max_hours}-hour broadcast window')
     return [replace(p, stop=events[i+1].start if i+1<len(events) else None) for i,p in enumerate(events)]
 
-SOURCE_META = {
-    'title': 'Яндекс — экспериментальный модуль',
-    'notice': 'Глобальный sitemap и расписания шести каналов в Москве подтверждены серверным тестом; доступность полного каталога не проверена. По умолчанию тестируется один канал. Используйте только при наличии необходимых прав: https://yandex.ru/legal/tv_termsofuse/ru/',
-    'defaults': {'enabled': False, 'timezone': 'Europe/Moscow', 'region': '213', 'delay': 2, 'authorized': False, 'picons_authorized': False, 'auto_picons': False, 'all_channels': False, 'test_channel_limit': 1},
-    'fields': {'region': {'label': 'Регион', 'type': 'region'}, 'delay': {'label': 'Пауза между запросами, сек.', 'type': 'int', 'min': 2, 'max': 120}, 'authorized': {'label': 'Подтверждаю наличие необходимых разрешений', 'type': 'bool'}, 'picons_authorized': {'label': 'Есть права на загрузку и локальное хранение пиконов', 'type': 'bool'}, 'auto_picons': {'label': 'Автоматически скачивать отсутствующие пиконы при сборе EPG', 'type': 'bool'}, 'test_channel_limit': {'label': 'Количество тестовых каналов (1–50)', 'type': 'int', 'min': 1, 'max': 50}, 'all_channels': {'label': 'Собирать весь обнаруженный каталог (вместо тестового лимита)', 'type': 'bool'}},
-    'requires_authorization': True,
-}
+
+def validate_catalogue_channel(channel):
+    """Only known Yandex origin, path and the exact channel ID."""
+    from core.channel_regions import channel_link
+    _,url=channel_link(channel.url,channel.id)
+    return replace(channel,url=url)
+
+def regional_defaults():
+    from core.channel_regions import validate
+    data=json.loads(Path(__file__).with_name('channels.json').read_text(encoding='utf-8'))
+    result={}
+    for row in data['channels']:
+        cid=row['id']
+        if cid in result: raise ValueError('Duplicate bundled channel ID')
+        value=validate(row,cid)
+        result[cid]={k:value[k] for k in ('region','timezone','url')}
+    return result
+
+VERIFIED_REGIONS=regional_defaults()
 
 class Source:
     def __init__(self, config):
@@ -291,6 +305,7 @@ class Source:
         if type(self.test_channel_limit) is not int or not 1 <= self.test_channel_limit <= 50:
             raise ValueError('test_channel_limit must be an integer from 1 to 50')
         self.candidate_count = 0
+        self.cancelled = lambda: False
         self.last = 0.0
         self.client = httpx.Client(timeout=30, headers={'User-Agent': AGENT}, follow_redirects=False)
         self.robots = None
@@ -301,8 +316,10 @@ class Source:
         log.info('Yandex timings: requests=%d throttle=%.2fs http=%.2fs html_parse=%.2fs',
                  self.request_count, self.wait_seconds, self.http_seconds, self.html_parse_seconds)
     def _request(self, url):
+        if self.cancelled(): raise StopSource('Collection stopped')
         before_wait = time.monotonic()
         time.sleep(max(0, self.delay-(before_wait-self.last)))
+        if self.cancelled(): raise StopSource('Collection stopped')
         self.last = time.monotonic()
         self.wait_seconds += self.last-before_wait
         self.request_count += 1
@@ -346,7 +363,7 @@ class Source:
             raise StopSource('Possible CAPTCHA; stopping')
         return _ParsedHTML(text,soup)
     def collection_candidates(self):
-        items=discover(self._get(f'{HOST}/{self.region}'), region=self.region)
+        items=discover(self._get(SOURCE_META['discovery_url'].format(region=self.region)), region=self.region)
         if not items:
             log.info('No HTML channel links; checking official sitemap')
             items=discover_sitemaps(self._get, SITEMAP, self.region)
@@ -387,7 +404,7 @@ class Source:
         else:
             raise ValueError('Channel URL does not match configured region or ID')
         try:
-            return self._get(f'{HOST}{path}?date={day.isoformat()}')
+            return self._get(SOURCE_META['schedule_url'].format(path=path,date=day.isoformat()))
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 404:
                 raise ScheduleUnavailable('HTTP 404: schedule unavailable') from exc

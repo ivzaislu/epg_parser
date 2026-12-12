@@ -18,27 +18,16 @@ from core.images import image_url
 from core.text_entities import decode_entities
 from core.models import Channel, Programme, StopSource, ScheduleUnavailable, ScheduleNotPublished
 
-HOST='https://www.tricolor.ru'
-ENDPOINT=HOST+'/local/api/program/getProgram/'
-AGENT='ModularEPG/'+(Path(__file__).resolve().parents[1]/'VERSION').read_text().strip()
-PAGE_SIZE=12  # Observed in the browser capture, not an assumed larger limit.
+SOURCE_META=json.loads(Path(__file__).with_name('source.json').read_text(encoding='utf-8'))
+HOST=SOURCE_META['host']
+ENDPOINT=SOURCE_META['schedule_url']
+AGENT='ModularEPG/'+(Path(__file__).resolve().parents[2]/'VERSION').read_text().strip()
+PAGE_SIZE=SOURCE_META['page_size']  # Observed in the browser capture, not an assumed larger limit.
 MAX_PAGES=50
 MAX_BYTES=5*1024*1024
 ZONE=ZoneInfo('Europe/Moscow')
 log=logging.getLogger(__name__)
 CONFLICT=object()
-SOURCE_META={
-    'title':'Триколор — экспериментальный модуль',
-    'description':'Групповая телепрограмма JSON. Разрешение на автоматизированное получение и хранение должно быть подтверждено.',
-    'requires_authorization':True,
-    'defaults':{'enabled':False,'authorized':False,'timezone':'Europe/Moscow','delay':3,'picons_authorized':False,'auto_picons':False},
-    'fields':{
-        'authorized':{'label':'Есть разрешение на автоматизированное получение и хранение EPG','type':'bool'},
-        'delay':{'label':'Пауза между запросами, сек.','type':'int','min':2,'max':60},
-        'picons_authorized':{'label':'Есть права на загрузку и локальное хранение пиконов','type':'bool'},
-        'auto_picons':{'label':'Автоматически загружать отсутствующие пиконы при сборе EPG','type':'bool'},
-    },
-}
 
 def integer(value,label,maximum=4102444800):
     if type(value) is int:

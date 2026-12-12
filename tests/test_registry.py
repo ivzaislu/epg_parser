@@ -6,6 +6,16 @@ class RegistryTests(unittest.TestCase):
     def setUp(self):
         self.registry=discover_modules(include_test=True)
         self.config=merged_config({'days_forward':4,'interval_hours':9,'sources':{'demo':{'module':'evil.module'},'yandex':{'enabled':True}}},self.registry)
+    def test_package_metadata(self):
+        from pathlib import Path
+        for name,mode in [('yandex','independent'),('tricolor','grouped')]:
+            module,meta=self.registry[name]
+            self.assertEqual(meta['id'],name)
+            self.assertEqual(meta['catalogue_mode'],mode)
+            self.assertTrue(Path(module.__file__).with_name('source.json').is_file())
+            self.assertTrue(Path(module.__file__).with_name('channels.json').is_file())
+            self.assertTrue(Path(module.__file__).with_name('parser.py').is_file())
+
     def test_discovery_and_legacy_migration(self):
         self.assertIn('demo',self.registry)
         self.assertIn('yandex',self.registry)

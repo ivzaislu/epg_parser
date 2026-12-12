@@ -13,6 +13,8 @@ def remove_demo_data(store,picons):
             db.execute(f"DELETE FROM {table} WHERE channel LIKE 'demo.%'")
         db.execute("DELETE FROM channels WHERE source='demo' AND id LIKE 'demo.%'")
         db.execute("DELETE FROM source_catalogues WHERE source='demo'")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='module_catalogues'").fetchone():
+            db.execute("DELETE FROM module_catalogues WHERE source='demo'")
         db.execute("DELETE FROM source_runs WHERE source='demo'")
         db.execute("DELETE FROM channel_attempts WHERE source='demo'")
         db.execute("DELETE FROM channel_diagnostics WHERE source='demo'")

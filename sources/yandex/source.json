@@ -1,0 +1,57 @@
+{
+  "title": "Яндекс — экспериментальный модуль",
+  "notice": "Глобальный sitemap и расписания шести каналов в Москве подтверждены серверным тестом; доступность полного каталога не проверена. По умолчанию тестируется один канал. Используйте только при наличии необходимых прав: https://yandex.ru/legal/tv_termsofuse/ru/",
+  "defaults": {
+    "enabled": false,
+    "timezone": "Europe/Moscow",
+    "region": "213",
+    "delay": 2,
+    "authorized": false,
+    "picons_authorized": false,
+    "auto_picons": false,
+    "all_channels": false,
+    "test_channel_limit": 1
+  },
+  "fields": {
+    "region": {
+      "label": "Регион",
+      "type": "region"
+    },
+    "delay": {
+      "label": "Пауза между запросами, сек.",
+      "type": "int",
+      "min": 2,
+      "max": 120
+    },
+    "authorized": {
+      "label": "Подтверждаю наличие необходимых разрешений",
+      "type": "bool"
+    },
+    "picons_authorized": {
+      "label": "Есть права на загрузку и локальное хранение пиконов",
+      "type": "bool"
+    },
+    "auto_picons": {
+      "label": "Автоматически скачивать отсутствующие пиконы при сборе EPG",
+      "type": "bool"
+    },
+    "test_channel_limit": {
+      "label": "Количество тестовых каналов (1–50)",
+      "type": "int",
+      "min": 1,
+      "max": 50
+    },
+    "all_channels": {
+      "label": "Собирать весь обнаруженный каталог (вместо тестового лимита)",
+      "type": "bool"
+    }
+  },
+  "requires_authorization": true,
+  "schema": 1,
+  "id": "yandex",
+  "catalogue_mode": "independent",
+  "host": "https://tv.yandex.ru",
+  "schedule_url": "https://tv.yandex.ru{path}?date={date}",
+  "discovery_url": "https://tv.yandex.ru/{region}",
+  "sitemap_url": "https://tv.yandex.ru/sitemap.xml"
+}

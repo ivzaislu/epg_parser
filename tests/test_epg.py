@@ -157,7 +157,7 @@ class Tests(unittest.TestCase):
         source._request=Mock(side_effect=[
             response('User-agent: *\nAllow: /','https://tv.yandex.ru/robots.txt'),
             response(html,url),response('<input name="rep">',url)])
-        with patch('sources.yandex.BeautifulSoup',wraps=BeautifulSoup) as parser:
+        with patch('sources.yandex.parser.BeautifulSoup',wraps=BeautifulSoup) as parser:
             events=source.schedule(ch,day)
             self.assertEqual(parser.call_count,1)
             self.assertEqual([e.title for e in events],['Test A','Test B'])

@@ -15,7 +15,8 @@ from core.quality import Quality
 from core.progress import Progress, collection_scope
 from core.diagnostics import new_result, mark as mark_day, finish as finish_diagnostic
 from core.channel_regions import Regions, CITIES, effective, channel_link
-from sources.yandex_regions import VERIFIED_REGIONS
+from core.catalogues import Catalogues, bundled_channels, MAX_BYTES as MAX_CATALOGUE_BYTES
+from sources.yandex import VERIFIED_REGIONS
 from core.models import Channel
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
@@ -37,6 +38,7 @@ REGISTRY=discover_modules(include_test=TEST_MODE)
 quality=Quality(store)
 progress=Progress(store)
 regions=Regions(store)
+catalogues=Catalogues(store)
 picons=Picons(store,DATA/'picons')
 if not TEST_MODE:
     remove_demo_data(store,picons)
@@ -151,6 +153,17 @@ class InlinePicons:
     def close(self):
         if self.cdn: self.cdn.close()
 
+def module_candidates(name,cfg,source,refresh=False):
+    module,meta=REGISTRY[name]
+    if meta.get('catalogue_mode')=='independent':
+        cached=catalogues.get(name,cfg)
+        seed=None if cached['channels'] or refresh else bundled_channels(module,cfg)
+        rows=catalogues.candidates(name,cfg,source,module.validate_catalogue_channel,refresh,seed)
+        log.info('%s: catalogue %s, %d candidates',name,
+                 'stored' if cached['channels'] and not refresh else 'bundled' if seed is not None else 'discovered',len(rows))
+        return rows
+    return source.collection_candidates()
+
 def collect(names,target=None):
     try:
         state.update(running=True,messages=[],success=0,errors=0,skipped=0,reused=0,current=None)
@@ -197,7 +210,7 @@ def collect(names,target=None):
                     if targets and targets<=resolved.keys():
                         candidates=list(resolved.values())
                     else:
-                        candidates=list({ch.id:ch for ch in source.collection_candidates()}.values())
+                        candidates=list({ch.id:ch for ch in module_candidates(name,cfg,source)}.values())
                         candidates.extend(resolved.values())
                     by_id={ch.id:ch for ch in candidates}
                     for cid,a in assignments.items():
@@ -219,6 +232,8 @@ def collect(names,target=None):
                     message(f"{name}: очередь: выбрано {len(channels)} из {len(candidates)}, ID: {','.join(stat['selected_ids'])}",stat)
                 else:
                     channels=source.channels()
+                    if REGISTRY[name][1].get('catalogue_mode')=='grouped' and channels:
+                        catalogues.save(name,cfg,list({ch.id:ch for ch in channels}.values()),'grouped')
                 channels=list({ch.id:ch for ch in channels}.values())
                 with store.db() as db:
                     known_names={cid:(label,bool(verified)) for cid,label,verified in db.execute('SELECT id,name,name_verified FROM channels WHERE source=?',(name,))}
@@ -746,7 +761,7 @@ def collect_picons(cfg,interval,limit,names_only=False):
         c=settings(); disk_guard(c)
         source=REGISTRY['yandex'][0].Source(cfg)
         # Reuse the official discovery route; do not construct slugs from names.
-        items={ch.id:ch for ch in source.collection_candidates()}
+        items={ch.id:ch for ch in module_candidates('yandex',cfg,source)}
         with store.db() as db:
             known={r[0]:(r[1],bool(r[2])) for r in db.execute("SELECT id,name,name_verified FROM channels WHERE source='yandex'")}
         scope=collection_scope(cfg)
@@ -864,6 +879,74 @@ def sources_status():
     c=settings()
     return [{'id':name,'title':meta['title'],'config':c['sources'][name],
              'status':state['sources'].get(name,{})} for name,(_,meta) in REGISTRY.items()]
+def catalogue_module(name):
+    if name not in REGISTRY: raise HTTPException(404,'Unknown source')
+    module,meta=REGISTRY[name]
+    if meta.get('catalogue_mode') not in ('independent','grouped'):
+        raise HTTPException(404,'Catalogue not supported')
+    return module,meta,settings()['sources'][name]
+
+@app.get('/api/catalogues/{name}')
+def get_catalogue(name: str, summary: bool=False):
+    module,meta,cfg=catalogue_module(name)
+    result=catalogues.get(name,cfg)
+    result['mode']=meta['catalogue_mode']
+    result['count']=len(result['channels'])
+    if summary: del result['channels']
+    return result
+
+@app.get('/api/catalogues/{name}/download')
+def download_catalogue(name: str):
+    data=get_catalogue(name)
+    return Response(json.dumps(data,ensure_ascii=False,indent=2),
+                    media_type='application/json',
+                    headers={'Content-Disposition':f'attachment; filename="{name}.channels.json"'})
+
+@app.put('/api/catalogues/{name}')
+async def import_catalogue(name: str,request: Request):
+    if request.headers.get('content-type','').split(';')[0]!='application/json':
+        raise HTTPException(415,'JSON required')
+    raw=bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw)>MAX_CATALOGUE_BYTES: raise HTTPException(413,'Request too large')
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    try:
+        module,meta,cfg=catalogue_module(name)
+        if meta['catalogue_mode']!='independent':
+            raise HTTPException(409,'Групповой источник получает каталог из ответа расписания')
+        disk_guard(settings())
+        rows=catalogues.import_snapshot(name,cfg,json.loads(raw),module.validate_catalogue_channel)
+        return {'count':len(rows)}
+    except (ValueError,TypeError,AttributeError) as exc: raise HTTPException(400,str(exc))
+    except (OSError,StorageFailure) as exc: raise HTTPException(507,str(exc))
+    finally: lock.release()
+
+@app.post('/api/catalogues/{name}/refresh')
+def refresh_catalogue(name: str):
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    source=None
+    try:
+        module,meta,cfg=catalogue_module(name)
+        if meta['catalogue_mode']!='independent':
+            raise HTTPException(409,'Групповой источник обновляет каталог вместе с расписанием')
+        if not cfg.get('enabled'): raise HTTPException(409,'Источник выключен')
+        disk_guard(settings())
+        cancel.clear()
+        state.update(running=True,current={'source':name,'name':'Обновление каталога','channel':None,'date':None})
+        source=module.Source(cfg)
+        if hasattr(source,'cancelled'): source.cancelled=halted
+        rows=module_candidates(name,cfg,source,refresh=True)
+        return {'count':len(rows)}
+    except (StopSource,ValueError) as exc: raise HTTPException(502,str(exc))
+    except (OSError,StorageFailure) as exc: raise HTTPException(507,str(exc))
+    finally:
+        try:
+            if source is not None: source.close()
+        finally:
+            state.update(running=False,current=None)
+            lock.release()
+
 @app.get('/api/quality')
 def quality_report():
     c=settings()
@@ -958,8 +1041,19 @@ def source_panel(name,meta,cfg):
     messages=esc(chr(10).join(stat.get('messages',[])))
     notice=f'<p class="notice">{esc(meta["notice"])}</p>' if meta.get('notice') else ''
     disabled='disabled' if not cfg.get('enabled') or state['running'] else ''
+    catalogue_panel=''
+    if meta.get('catalogue_mode') in ('independent','grouped'):
+        independent=meta['catalogue_mode']=='independent'
+        controls=(f'<button type="button" class="secondary" data-catalogue-action="refresh">Обновить каталог</button>'
+                  f'<button type="button" class="secondary" data-catalogue-action="edit">Импорт / редактирование JSON</button>') if independent else ''
+        editor=('<div class="catalogue-editor" hidden><label>Открыть файл JSON <input type="file" class="catalogue-file" accept=".json,application/json"></label><label>Каталог JSON <textarea class="catalogue-json" rows="12" spellcheck="false"></textarea></label>'
+                '<div class="actions"><button type="button" data-catalogue-action="save">Сохранить каталог</button>'
+                '<button type="button" class="secondary" data-catalogue-action="close">Закрыть</button></div></div>') if independent else ''
+        info='Каталог сохраняется отдельно. Обновление расписания использует его без повторного поиска. Импорт заменяет список кандидатов, но не удаляет программы или пиконы.' if independent else 'Каталог отражает последний групповой ответ источника; обновляется вместе с расписанием.'
+        catalogue_panel=f'<details class="fold-nested" id="fold-source-catalogue-{esc(name)}" data-catalogue="{esc(name)}"><summary>Каталог каналов</summary><p class="catalogue-status muted">Откройте для просмотра состояния</p><p class="muted">{info}</p><div class="actions">{controls}<a class="btn" href="/api/catalogues/{esc(name)}/download">Экспорт JSON</a></div>{editor}</details>'
     return f'''<section class="source-card" data-source="{esc(name)}"><h2>{esc(meta['title'])}</h2>{notice}
     <div class="live-source" aria-live="polite"></div>
+    {catalogue_panel}
     <details class="source-details" id="fold-source-stats-{esc(name)}"><summary>Статистика и качество последнего снимка</summary>
     <p>Кандидатов обнаружено: {stat.get('candidate_count',stat.get('channels',0))} · Каналов выбрано для сбора: {stat.get('channels',0)} · Сохранено: {stat.get('success',0)} · Из кэша: {stat.get('reused',0)} · Пропущено дней: {stat.get('skipped',0)} · Ошибок: {stat.get('errors',0)} · Последний запуск: {esc(stat.get('last_run') or '—')}</p>
     <p>Каналов с данными в этом запуске (включая кэш): {stat.get('channels_with_data','—')} · Полностью собраны: {stat.get('completed_channels','—')} · Пропущены по региональному редиректу: {stat.get('skipped_channels',0)}</p>

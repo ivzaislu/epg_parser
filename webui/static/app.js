@@ -206,3 +206,40 @@ for(const [id,value] of [['export-select-visible',true],['export-deselect-visibl
 $('export-selection-discard').onclick=()=>{if(exportSelectionData){exportDraft=JSON.parse(JSON.stringify(exportSelectionData.selection));exportDirty=false;renderExportSelection()}};
 $('export-selection-reload').onclick=()=>{if(!exportDirty||confirm('Отменить несохранённые изменения и обновить список?'))loadExportSelection(true).catch(e=>feedback(e.message))};
 $('export-selection-save').onclick=async()=>{if(exportSelectionBusy||!exportDirty)return;exportSelectionBusy=true;renderExportSelection();try{const d=await (await api('/api/export/selection',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({selection:exportDraft})})).json();exportSelectionData=d;exportDraft=JSON.parse(JSON.stringify(d.selection));exportDirty=false;options($('export-source-filter'),d.sources.map(s=>[s.id,s.title]),true);$('export-selection-message').textContent='Состав сохранён. XMLTV и XMLTV.GZ обновлены.';renderExport(await json('/api/export'));feedback('Состав EPG сохранён')}catch(e){feedback(e.message)}finally{exportSelectionBusy=false;renderExportSelection()}};
+
+async function catalogueSummary(panel){
+    try{
+        const data=await json('/api/catalogues/'+encodeURIComponent(panel.dataset.catalogue)+'?summary=true');
+        panel.querySelector('.catalogue-status').textContent=fmt(data.count)+' каналов · '+(data.updated_at?new Date(data.updated_at).toLocaleString():'каталог ещё не загружен')+' · '+(data.origin||'—')+' · регион '+(data.scope.region||'—')+' · '+data.scope.timezone;
+    }catch(e){panel.querySelector('.catalogue-status').textContent=e.message}
+}
+for(const panel of document.querySelectorAll('[data-catalogue]')){
+    panel.addEventListener('toggle',()=>{if(panel.open)catalogueSummary(panel)});
+    if(panel.open)catalogueSummary(panel);
+    const fileInput=panel.querySelector('.catalogue-file');
+    if(fileInput)fileInput.onchange=async()=>{try{const file=fileInput.files[0];if(!file)return;if(file.size>2*1024*1024)throw Error('Максимальный размер файла 2 МиБ');const data=JSON.parse(await file.text());panel.querySelector('.catalogue-json').value=JSON.stringify(data,null,2)}catch(e){feedback(e.message)}finally{fileInput.value=''}};
+    panel.addEventListener('click',async e=>{
+        const button=e.target.closest('button[data-catalogue-action]');if(!button)return;
+        const path='/api/catalogues/'+encodeURIComponent(panel.dataset.catalogue),action=button.dataset.catalogueAction,editor=panel.querySelector('.catalogue-editor'),area=panel.querySelector('.catalogue-json');
+        if(action==='close'){if(confirm('Закрыть редактор каталога? Несохранённые изменения будут потеряны.'))editor.hidden=true;return}
+        button.disabled=true;
+        try{
+            if(action==='edit'){
+                if(!editor.hidden)return;
+                const d=await json(path);area.value=JSON.stringify(d,null,2);editor.hidden=false;area.focus();
+            }else if(action==='refresh'){
+                if(editor&&!editor.hidden)throw Error('Сначала сохраните или закройте редактор каталога');
+                panel.querySelector('.catalogue-status').textContent='Обновление каталога…';
+                const d=await (await api(path+'/refresh',{method:'POST'})).json();
+                feedback('Каталог обновлён: '+fmt(d.count)+' каналов');
+            }else if(action==='save'){
+                const data=JSON.parse(area.value);
+                if(!confirm('Заменить каталог кандидатов? Расписания и пиконы останутся в базе.'))return;
+                const d=await (await api(path,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).json();
+                editor.hidden=true;feedback('Каталог сохранён: '+fmt(d.count)+' каналов');
+            }
+            await catalogueSummary(panel);await refresh();
+        }catch(e){feedback(e.message);await catalogueSummary(panel)}
+        finally{button.disabled=false}
+    });
+}

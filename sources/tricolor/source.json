@@ -1,0 +1,39 @@
+{
+  "title": "Триколор — экспериментальный модуль",
+  "description": "Групповая телепрограмма JSON. Разрешение на автоматизированное получение и хранение должно быть подтверждено.",
+  "requires_authorization": true,
+  "defaults": {
+    "enabled": false,
+    "authorized": false,
+    "timezone": "Europe/Moscow",
+    "delay": 3,
+    "picons_authorized": false,
+    "auto_picons": false
+  },
+  "fields": {
+    "authorized": {
+      "label": "Есть разрешение на автоматизированное получение и хранение EPG",
+      "type": "bool"
+    },
+    "delay": {
+      "label": "Пауза между запросами, сек.",
+      "type": "int",
+      "min": 2,
+      "max": 60
+    },
+    "picons_authorized": {
+      "label": "Есть права на загрузку и локальное хранение пиконов",
+      "type": "bool"
+    },
+    "auto_picons": {
+      "label": "Автоматически загружать отсутствующие пиконы при сборе EPG",
+      "type": "bool"
+    }
+  },
+  "schema": 1,
+  "id": "tricolor",
+  "catalogue_mode": "grouped",
+  "host": "https://www.tricolor.ru",
+  "schedule_url": "https://www.tricolor.ru/local/api/program/getProgram/",
+  "page_size": 12
+}

@@ -46,6 +46,9 @@ assert demo["config"]["inherit_days_forward"] is True
 assert b'action="/settings-common"' in get("/")
 assert b'id="source-module-list"' in get("/")
 assert {'yandex','tricolor','demo'} <= {s['id'] for s in sources}
+for name,mode in [('yandex','independent'),('tricolor','grouped')]:
+    catalogue=json.loads(get('/api/catalogues/'+name))
+    assert catalogue['mode']==mode and catalogue['source']==name and isinstance(catalogue['channels'],list),catalogue
 home=get("/")
 assert b'data-module="yandex" aria-pressed="true"' in home
 assert b'data-module="tricolor"' in home
