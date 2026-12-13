@@ -12,6 +12,7 @@ from webui import render_home
 from core.store import Store, archive_cutoff
 from core.channel_groups import ChannelGroups, Conflict as ChannelGroupConflict
 from core.channel_duplicates import scan as scan_channel_duplicates
+from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge
 from core.group_collection import GroupCollection
 from core.group_routing import GroupRouter, routing_enabled
 from core.export_selection import current_selection, validate_selection, included
@@ -523,6 +524,42 @@ def channel_duplicates(q: str=''):
         return scan_channel_duplicates(channel_groups,q)
     finally:
         duplicate_scan_lock.release()
+
+@app.get('/api/channel-groups/merge-plan')
+def channel_merge_plan():
+    if not duplicate_scan_lock.acquire(blocking=False): raise HTTPException(409,'Поиск уже выполняется')
+    try: return preview_auto_merge(channel_groups,settings())
+    finally: duplicate_scan_lock.release()
+
+@app.get('/api/channel-groups/merge-history')
+def channel_merge_history():
+    return {'items':channel_groups.merge_history()}
+
+@app.put('/api/channel-groups/exclusions')
+async def channel_merge_exclusions(request: Request):
+    data=await channel_group_body(request)
+    try: return {'exclusions':await run_in_threadpool(channel_groups.exclude,data)}
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+
+@app.post('/api/channel-groups/merge-batch')
+async def channel_merge_batch(request: Request):
+    data=await channel_group_body(request)
+    if not duplicate_scan_lock.acquire(blocking=False): raise HTTPException(409,'Поиск уже выполняется')
+    try:
+        result=await run_in_threadpool(apply_auto_merge,channel_groups,settings(),data)
+        return {'channels':[channel_group_view(g,enabled()) for g in result]}
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+    finally: duplicate_scan_lock.release()
+
+@app.post('/api/channel-groups/merge-history/{operation_id}/undo')
+async def channel_merge_undo(operation_id: int):
+    try:
+        result=await run_in_threadpool(channel_groups.undo_merge,operation_id)
+        return {'channels':[channel_group_view(g,enabled()) for g in result]}
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except KeyError: raise HTTPException(404,'Операция не найдена')
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
 
 @app.put('/api/channel-groups/{group_id}')
 async def edit_channel_group(group_id: str,request: Request):

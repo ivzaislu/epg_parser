@@ -105,7 +105,7 @@ def read_events(db,cid,start,end):
 
 def compare(left,right):
     result={'status':'insufficient','matched':0,'left_count':0,'right_count':0,
-            'percent':None,'overlap_hours':0,'examples':[]}
+            'percent':None,'overlap_hours':0,'distinct':0,'examples':[]}
     if not left or not right: return result
     begin=max(left[0][0],right[0][0])
     end=min(left[-1][0],right[-1][0])
@@ -135,6 +135,7 @@ def compare(left,right):
     percent=round(100*len(matched)/max(len(a),len(b)),1)
     result['percent']=percent
     distinct=len({r[1] for r in matched})
+    result['distinct']=distinct
     if percent>=85 and len(matched)>=MIN_EVENTS and distinct>=4:
         result['status']='strong'
     elif percent<60:
@@ -144,15 +145,21 @@ def compare(left,right):
     return result
 
 
-def scan(channel_groups,query='',now=None):
+def scan(channel_groups,query='',now=None,*,db=None):
+    if db is None:
+        with channel_groups.store.db() as conn:
+            conn.execute('BEGIN')
+            return scan(channel_groups,query,now,db=conn)
     now=(now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     start=(now-timedelta(days=2)).replace(hour=0,minute=0,second=0,microsecond=0)
     end=(now+timedelta(days=2)).replace(hour=0,minute=0,second=0,microsecond=0)
-    with channel_groups.store.db() as db:
-        db.execute('BEGIN')
-        pairs,meta=candidates(channel_groups._list(db),query)
-        ids={g['id'] for a,b,_ in pairs for g in (a,b)}
-        events={cid:read_events(db,cid,start,end) for cid in sorted(ids)}
+    pairs,meta=candidates(channel_groups._list(db),query)
+    excluded=set(channel_groups.exclusions(db))
+    before=len(pairs)
+    pairs=[(a,b,r) for a,b,r in pairs if tuple(sorted((a['id'],b['id']))) not in excluded]
+    meta['excluded_pairs']=before-len(pairs)
+    ids={g['id'] for a,b,_ in pairs for g in (a,b)}
+    events={cid:read_events(db,cid,start,end) for cid in sorted(ids)}
     def describe(g):
         member=g['members'][0]
         return {'id':g['id'],'revision':g['revision'],'name':g['name'],

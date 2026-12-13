@@ -6,6 +6,7 @@ are intentionally unchanged.
 """
 import unicodedata
 import json
+from datetime import datetime, timezone
 
 
 class Conflict(ValueError):
@@ -58,7 +59,12 @@ class ChannelGroups:
                 ON logical_aliases(normalized) WHERE kind='tvg_id';
             CREATE TABLE IF NOT EXISTS logical_member_profiles (
                 raw_id TEXT PRIMARY KEY, logical_id TEXT NOT NULL REFERENCES logical_channels(id) ON DELETE CASCADE,
-                custom_name TEXT NOT NULL, aliases TEXT NOT NULL, tvg_ids TEXT NOT NULL);''')
+                custom_name TEXT NOT NULL, aliases TEXT NOT NULL, tvg_ids TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS logical_merge_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, group_id TEXT NOT NULL, revision INTEGER NOT NULL,
+                mode TEXT NOT NULL, members TEXT NOT NULL, created_at TEXT NOT NULL, undone_at TEXT);
+            CREATE TABLE IF NOT EXISTS logical_merge_exclusions (
+                left_id TEXT NOT NULL, right_id TEXT NOT NULL, PRIMARY KEY(left_id,right_id));''')
             db.execute('BEGIN IMMEDIATE')
             if 'priority' not in {r[1] for r in db.execute('PRAGMA table_info(logical_members)')}:
                 db.execute('ALTER TABLE logical_members ADD COLUMN priority INTEGER NOT NULL DEFAULT 0')
@@ -172,6 +178,13 @@ class ChannelGroups:
 
     def merge(self,data):
         """Merge explicitly confirmed singletons, preserving an anchor ID."""
+        with self.store.db() as db:
+            db.execute('PRAGMA foreign_keys=ON')
+            db.execute('BEGIN IMMEDIATE')
+            return self._merge(db,data,'manual')
+
+    def _merge(self,db,data,mode):
+        """Caller owns the write transaction, including any batch validation."""
         if not isinstance(data,dict) or set(data)!={'groups','keep','priority'}:
             raise ValueError('Некорректные поля объединения')
         selected=data['groups']; keep=data['keep']
@@ -184,34 +197,33 @@ class ChannelGroups:
         requested={x['id']:x['revision'] for x in selected}
         if len(requested)!=len(selected) or keep not in requested:
             raise ValueError('Выберите сохраняемый ID из списка')
-        with self.store.db() as db:
-            db.execute('PRAGMA foreign_keys=ON')
-            db.execute('BEGIN IMMEDIATE')
-            raw=self._raw(db)
-            rows={g['id']:g for g in self._list(db,raw)}
-            if any(gid not in rows or rows[gid]['revision']!=rev for gid,rev in requested.items()):
-                raise Conflict('Состав или версии каналов изменились. Обновите список.')
-            groups=[rows[keep]]+[rows[gid] for gid in requested if gid!=keep]
-            if any(len(g['members'])!=1 or g['id']!=g['members'][0]['id'] or
-                   g['members'][0].get('missing') for g in groups):
-                raise ValueError('Выберите одиночные каналы; существующую группу сначала разъедините')
-            members=[g['members'][0] for g in groups]
-            if any(m['source']=='demo' for m in members) and not all(m['source']=='demo' for m in members):
-                raise ValueError('Демонстрационные и реальные каналы нельзя объединять')
-            order=self._priority(data['priority'],members)
-            aliases=self._union(groups,'aliases')
-            tvg_ids=self._union(groups,'tvg_ids')
-            revision=max(requested.values())+1
-            anchor=groups[0]
-            db.executemany('DELETE FROM logical_channels WHERE id=?',[(g['id'],) for g in groups])
-            db.execute('INSERT INTO logical_channels VALUES (?,?,?,?)',(keep,anchor['name'],order[0],revision))
-            db.executemany('INSERT INTO logical_members(raw_id,logical_id,priority) VALUES (?,?,?)',
-                           [(rid,keep,i) for i,rid in enumerate(order)])
-            db.executemany('INSERT INTO logical_member_profiles VALUES (?,?,?,?,?)',
-                           [(g['id'],keep,g['custom_name'],json.dumps(g['aliases'],ensure_ascii=False),
-                             json.dumps(g['tvg_ids'],ensure_ascii=False)) for g in groups])
-            self._write_aliases(db,keep,aliases,tvg_ids)
-            return next(g for g in self._list(db,raw) if g['id']==keep)
+        raw=self._raw(db)
+        rows={g['id']:g for g in self._list(db,raw)}
+        if any(gid not in rows or rows[gid]['revision']!=rev for gid,rev in requested.items()):
+            raise Conflict('Состав или версии каналов изменились. Обновите список.')
+        groups=[rows[keep]]+[rows[gid] for gid in requested if gid!=keep]
+        if any(len(g['members'])!=1 or g['id']!=g['members'][0]['id'] or
+               g['members'][0].get('missing') for g in groups):
+            raise ValueError('Выберите одиночные каналы; существующую группу сначала разъедините')
+        members=[g['members'][0] for g in groups]
+        if any(m['source']=='demo' for m in members) and not all(m['source']=='demo' for m in members):
+            raise ValueError('Демонстрационные и реальные каналы нельзя объединять')
+        order=self._priority(data['priority'],members)
+        aliases=self._union(groups,'aliases')
+        tvg_ids=self._union(groups,'tvg_ids')
+        revision=max(requested.values())+1
+        anchor=groups[0]
+        db.executemany('DELETE FROM logical_channels WHERE id=?',[(g['id'],) for g in groups])
+        db.execute('INSERT INTO logical_channels VALUES (?,?,?,?)',(keep,anchor['name'],order[0],revision))
+        db.executemany('INSERT INTO logical_members(raw_id,logical_id,priority) VALUES (?,?,?)',
+                       [(rid,keep,i) for i,rid in enumerate(order)])
+        db.executemany('INSERT INTO logical_member_profiles VALUES (?,?,?,?,?)',
+                       [(g['id'],keep,g['custom_name'],json.dumps(g['aliases'],ensure_ascii=False),
+                         json.dumps(g['tvg_ids'],ensure_ascii=False)) for g in groups])
+        self._write_aliases(db,keep,aliases,tvg_ids)
+        db.execute('INSERT INTO logical_merge_log(group_id,revision,mode,members,created_at) VALUES (?,?,?,?,?)',
+                   (keep,revision,mode,json.dumps(order),datetime.now(timezone.utc).isoformat()))
+        return next(g for g in self._list(db,raw) if g['id']==keep)
 
     def split(self,gid,data):
         """Restore separate IDs; existing aliases return to their original owners.
@@ -254,4 +266,49 @@ class ChannelGroups:
                 db.execute('INSERT INTO logical_channels VALUES (?,?,?,?)',(rid,name,rid,revision))
                 db.execute('INSERT INTO logical_members(raw_id,logical_id) VALUES (?,?)',(rid,rid))
                 self._write_aliases(db,rid,allocation[rid]['aliases'],allocation[rid]['tvg_ids'])
+            db.execute('UPDATE logical_merge_log SET undone_at=? WHERE group_id=? AND undone_at IS NULL',
+                       (datetime.now(timezone.utc).isoformat(),gid))
             return [g for g in self._list(db,raw) if g['id'] in ids]
+
+    def exclusions(self,db=None):
+        if db is None:
+            with self.store.db() as conn: return self.exclusions(conn)
+        return [tuple(row) for row in db.execute('SELECT left_id,right_id FROM logical_merge_exclusions ORDER BY left_id,right_id')]
+
+    def exclude(self,data):
+        if not isinstance(data,dict) or set(data)!={'ids','excluded'} or type(data['excluded']) is not bool:
+            raise ValueError('Некорректное исключение')
+        ids=data['ids']
+        if not isinstance(ids,list) or len(ids)!=2 or any(not isinstance(i,str) for i in ids) or ids[0]==ids[1]:
+            raise ValueError('Укажите два исходных ID')
+        a,b=sorted(ids)
+        with self.store.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if data['excluded']:
+                raw=self._raw(db)
+                if a not in raw or b not in raw: raise ValueError('Исходные каналы не найдены')
+                db.execute('INSERT OR IGNORE INTO logical_merge_exclusions VALUES (?,?)',(a,b))
+            else:
+                db.execute('DELETE FROM logical_merge_exclusions WHERE left_id=? AND right_id=?',(a,b))
+            return self.exclusions(db)
+
+    def merge_history(self):
+        with self.store.db() as db:
+            db.execute('BEGIN')
+            groups={g['id']:g for g in self._list(db)}
+            result=[]
+            for oid,gid,rev,mode,raw,created,undone in db.execute(
+                'SELECT id,group_id,revision,mode,members,created_at,undone_at FROM logical_merge_log ORDER BY id DESC LIMIT 200'):
+                g=groups.get(gid)
+                result.append({'id':oid,'group_id':gid,'revision':rev,'mode':mode,'members':json.loads(raw),
+                               'created_at':created,'undone_at':undone,
+                               'can_undo':not undone and g is not None and g['revision']==rev and len(g['members'])>1})
+            return result
+
+    def undo_merge(self,oid):
+        with self.store.db() as db:
+            row=db.execute('SELECT group_id,revision,undone_at FROM logical_merge_log WHERE id=?',(oid,)).fetchone()
+        if row is None: raise KeyError(oid)
+        if row[2]: raise Conflict('Объединение уже отменено')
+        # split checks the recorded revision under its own write transaction.
+        return self.split(row[0],{'revision':row[1]})

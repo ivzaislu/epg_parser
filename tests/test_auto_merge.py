@@ -1,0 +1,88 @@
+import tempfile
+import unittest
+from datetime import datetime,timedelta,timezone
+from pathlib import Path
+from core.store import Store
+from core.models import Channel,Programme
+from core.channel_groups import ChannelGroups,Conflict
+from core.progress import collection_scope
+from core.auto_merge import preview,apply
+
+
+class AutoMergeTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store=Store(Path(tmp.name)/'epg.sqlite')
+        self.groups=ChannelGroups(self.store)
+        self.now=datetime(2026,12,13,12,tzinfo=timezone.utc)
+        self.config={'sources':{s:{'enabled':True,'timezone':'UTC','interval_hours':48}
+                               for s in ('yandex','tricolor')}}
+        self.config['sources']['yandex']['region']='213'
+        self.put('yandex','1','Same')
+        self.put('tricolor','2','Same')
+
+    def put(self,source,cid,name,verified=True,age=1):
+        for delta in (-1,0):
+            day=self.now.date()+timedelta(days=delta)
+            start=datetime.combine(day,datetime.min.time(),timezone.utc)
+            programmes=[Programme(start+timedelta(hours=i),'Show '+str(i),
+                                  start+timedelta(hours=i+1)) for i in range(24)]
+            self.store.put(source,Channel(cid,name,name_verified=verified),day,programmes,
+                           cache_scope=collection_scope(self.config['sources'][source]))
+        with self.store.db() as db:
+            db.execute('UPDATE schedule_updates SET updated_at=? WHERE channel=?',
+                       ((self.now-timedelta(hours=age)).isoformat(),source+'.'+cid))
+
+    def plan(self):
+        return preview(self.groups,self.config,self.now)['plans']
+
+    def payload(self,mode='auto'):
+        return {'mode':mode,'plans':[{k:p[k] for k in ('ids','groups','keep','priority')} for p in self.plan()]}
+
+    def test_preview_apply_and_undo(self):
+        before=self.store.snapshot(now=self.now)
+        p=self.plan()
+        self.assertEqual(len(p),1)
+        self.assertTrue(p[0]['auto'])
+        self.assertEqual(p[0]['priority'][0],'tricolor.2')
+        result=apply(self.groups,self.config,self.payload(),self.now)
+        self.assertEqual(len(result),1)
+        self.assertEqual(len(self.groups.all()),1)
+        self.assertEqual(self.store.snapshot(now=self.now),before)
+        history=self.groups.merge_history()
+        self.assertTrue(history[0]['can_undo'])
+        self.assertEqual(history[0]['mode'],'auto')
+        self.groups.undo_merge(history[0]['id'])
+        self.assertEqual(len(self.groups.all()),2)
+        self.assertFalse(self.groups.merge_history()[0]['can_undo'])
+
+    def test_stale_evidence_and_exclusion(self):
+        data=self.payload()
+        self.groups.exclude({'ids':['yandex.1','tricolor.2'],'excluded':True})
+        self.assertEqual(self.plan(),[])
+        with self.assertRaises(Conflict): apply(self.groups,self.config,data,self.now)
+        self.groups.exclude({'ids':['yandex.1','tricolor.2'],'excluded':False})
+        self.put('tricolor','2','Same',age=49)
+        self.assertFalse(self.plan()[0]['auto'])
+        with self.assertRaises(Conflict): apply(self.groups,self.config,data,self.now)
+        self.assertEqual(len(self.groups.all()),2)
+
+    def test_ambiguity_and_atomic_failure(self):
+        data=self.payload()
+        self.put('yandex','3','Same')
+        self.assertEqual(self.plan(),[])
+        with self.assertRaises(Conflict): apply(self.groups,self.config,data,self.now)
+        self.assertEqual(len(self.groups.all()),3)
+
+    def test_custom_metadata_requires_manual_confirmation(self):
+        self.groups.update('yandex.1',{'name':'Same','aliases':['Alias'],'tvg_ids':[],'revision':0})
+        self.assertFalse(self.plan()[0]['auto'])
+        result=apply(self.groups,self.config,self.payload('batch'),self.now)
+        self.assertEqual(result[0]['id'],'yandex.1')
+        self.assertEqual(result[0]['aliases'],['Alias'])
+        g=result[0]
+        self.groups.update(g['id'],{'name':'Edited','aliases':g['aliases'],'tvg_ids':[],'revision':g['revision']})
+        h=self.groups.merge_history()[0]
+        self.assertFalse(h['can_undo'])
+        with self.assertRaises(Conflict): self.groups.undo_merge(h['id'])

@@ -18,6 +18,9 @@ def remove_demo_data(store,picons):
                 db.execute('DELETE FROM logical_aliases WHERE logical_id=?',(gid,))
                 db.execute('DELETE FROM logical_members WHERE logical_id=?',(gid,))
                 db.execute('DELETE FROM logical_channels WHERE id=?',(gid,))
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='logical_merge_log'").fetchone():
+            db.execute("DELETE FROM logical_merge_log WHERE group_id LIKE 'demo.%'")
+            db.execute("DELETE FROM logical_merge_exclusions WHERE left_id LIKE 'demo.%' OR right_id LIKE 'demo.%'")
         db.execute("DELETE FROM channels WHERE source='demo' AND id LIKE 'demo.%'")
         db.execute("DELETE FROM source_catalogues WHERE source='demo'")
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='module_catalogues'").fetchone():

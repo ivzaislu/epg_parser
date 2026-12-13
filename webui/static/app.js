@@ -337,7 +337,8 @@ function renderDuplicates(){
             }catch(e){$('channel-duplicates-status').textContent=e.message}
             finally{b.disabled=s.status==='different'}
         };
-        actions.append(b);tr.append(names,comparison,actions);body.append(tr)
+        const x=el('button','Не объединять','secondary');x.type='button';x.onclick=async()=>{if(!confirm('Исключить эту пару из предложений и автообъединения?'))return;try{await setMergeExclusion([item.left.id,item.right.id],true);await scanDuplicates()}catch(e){$('channel-duplicates-status').textContent=e.message}};
+        actions.append(b,x);tr.append(names,comparison,actions);body.append(tr)
     }
     if(!items.length){const tr=el('tr'),td=el('td','Нет совпадений по выбранному фильтру','muted');td.colSpan=3;tr.append(td);body.append(tr)}
 }
@@ -360,6 +361,63 @@ $('channel-duplicates-close').onclick=()=>$('channel-duplicates-dialog').close()
 $('channel-duplicates-scan').onclick=scanDuplicates;
 $('channel-duplicates-query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();scanDuplicates()}});
 $('channel-duplicates-filter').onchange=()=>{resetListPage('channel-duplicates');renderDuplicates()};
+let batchPlans=[],batchSelected=new Set(),batchBusy=false;
+async function setMergeExclusion(ids,excluded){
+    return (await api('/api/channel-groups/exclusions',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids,excluded})})).json()
+}
+function batchButtons(){
+    $('channel-batch-apply').disabled=batchBusy||!batchSelected.size;
+    $('channel-auto-apply').disabled=batchBusy||!batchPlans.some(p=>p.auto);
+    for(const id of ['channel-batch-refresh','channel-batch-select'])$(id).disabled=batchBusy
+}
+function renderBatch(){
+    const body=$('channel-batch-rows');body.replaceChildren();
+    for(const [i,p] of batchPlans.entries()){
+        const tr=el('tr'),pick=el('td'),check=document.createElement('input');check.type='checkbox';check.checked=batchSelected.has(i);check.disabled=batchBusy;
+        check.onchange=()=>{if(check.checked)batchSelected.add(i);else batchSelected.delete(i);batchButtons()};pick.append(check);
+        const info=el('td');info.append(el('b',p.name),el('small',p.ids.join(' / ')),el('small','Сохранить: '+p.keep));
+        const score=el('td');score.append(el('b',fmt(p.percent)+'% · '+fmt(p.matched)+' передач'),el('small',p.priority[0]),el('small',p.auto?'Строгое совпадение':'Ручное подтверждение'));
+        tr.append(pick,info,score);body.append(tr)
+    }
+    batchButtons()
+}
+async function loadBatch(){
+    if(batchBusy)return;
+    batchBusy=true;batchSelected.clear();batchPlans=[];renderBatch();
+    $('channel-batch-status').textContent='Проверка локальных данных…';
+    try{
+        const [plan,history]=await Promise.all([json('/api/channel-groups/merge-plan'),json('/api/channel-groups/merge-history')]);
+        batchPlans=plan.plans;
+        $('channel-batch-status').textContent=fmt(plan.plans.length)+' пар · '+fmt(plan.plans.filter(p=>p.auto).length)+' строгих'+(plan.truncated?' · Результат ограничен; повторите после обработки.':'');
+        const ex=$('channel-batch-exclusions');ex.replaceChildren();
+        for(const ids of plan.exclusions){const row=el('div',undefined,'channel-priority-row'),b=el('button','Вернуть в поиск','secondary');b.type='button';b.onclick=async()=>{if(batchBusy)return;try{await setMergeExclusion(ids,false);await loadBatch()}catch(e){$('channel-batch-status').textContent=e.message}};row.append(el('div',ids.join(' / ')),b);ex.append(row)}
+        if(!plan.exclusions.length)ex.append(el('small','Нет исключений'));
+        const log=$('channel-batch-history');log.replaceChildren();
+        for(const item of history.items){const row=el('div',undefined,'channel-priority-row'),info=el('div');info.append(el('b',item.group_id),el('small',item.members.join(' / ')),el('small',item.created_at.slice(0,16).replace('T',' ')+' UTC · '+({manual:'Вручную',batch:'Массовое',auto:'Авто'}[item.mode]||item.mode)+(item.undone_at?' · отменено':'')));const b=el('button','Отменить','secondary');b.type='button';b.disabled=!item.can_undo;b.onclick=async()=>{if(batchBusy||!confirm('Отменить это объединение?'))return;try{await api('/api/channel-groups/merge-history/'+item.id+'/undo',{method:'POST'});await loadChannelLibrary();await loadBatch()}catch(e){$('channel-batch-status').textContent=e.message}};row.append(info,b);log.append(row)}
+        if(!history.items.length)log.append(el('small','Нет операций'));
+    }catch(e){$('channel-batch-status').textContent=e.message}
+    finally{batchBusy=false;renderBatch()}
+}
+async function applyBatch(mode){
+    if(batchBusy)return;
+    const plans=batchPlans.filter((p,i)=>mode==='auto'?p.auto:batchSelected.has(i));
+    if(!plans.length||!confirm('Объединить '+plans.length+' пар? Проверьте версии каналов, регионы и часовые сдвиги.'))return;
+    batchBusy=true;renderBatch();
+    try{
+        const payload={mode,plans:plans.map(({ids,groups,keep,priority})=>({ids,groups,keep,priority}))};
+        const result=await (await api('/api/channel-groups/merge-batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+        feedback('Объединено пар: '+result.channels.length);await loadChannelLibrary();
+        batchBusy=false;await loadBatch();
+    }catch(e){$('channel-batch-status').textContent=e.message}
+    finally{batchBusy=false;renderBatch()}
+}
+$('channel-batch-open').onclick=()=>{$('channel-batch-dialog').showModal();loadBatch()};
+$('channel-batch-close').onclick=()=>{if(!batchBusy)$('channel-batch-dialog').close()};
+$('channel-batch-dialog').addEventListener('cancel',e=>{if(batchBusy)e.preventDefault()});
+$('channel-batch-refresh').onclick=loadBatch;
+$('channel-batch-select').onclick=()=>{batchSelected=new Set(batchPlans.map((p,i)=>p.auto?i:-1).filter(i=>i>=0));renderBatch()};
+$('channel-batch-apply').onclick=()=>applyBatch('batch');
+$('channel-auto-apply').onclick=()=>applyBatch('auto');
 $('channel-library-refresh').onclick=()=>loadChannels().catch(e=>feedback(e.message));
 function filterGuideChannels(){const select=$('guide-channel'),selected=select.value,q=$('guide-search').value.toLowerCase();const rows=channelData.filter(c=>c.id===selected||(c.name+' '+c.id).toLowerCase().includes(q));options(select,rows.map(c=>[c.id,c.name+' · '+c.source]),false)}
 $('guide-search').oninput=filterGuideChannels;

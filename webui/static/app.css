@@ -127,3 +127,9 @@ dialog.catalogue-editor::backdrop{background:rgba(0,0,0,.5)}
 .channel-duplicates-table td button{font-size:13px;white-space:normal}
 .channel-duplicates-table details{font-size:12px;margin:6px 0}
 .duplicate-warning{color:var(--warning)}
+
+#channel-batch-dialog .channel-duplicates-table{max-height:40vh}
+#channel-batch-dialog .channel-duplicates-table table{min-width:540px}
+#channel-batch-dialog .channel-duplicates-table td:first-child{width:44px}
+#channel-batch-history,#channel-batch-exclusions{max-height:30vh;overflow:auto}
+.channel-duplicates-table td button+button{margin-top:6px}
