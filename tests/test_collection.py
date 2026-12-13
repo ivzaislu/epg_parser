@@ -532,3 +532,59 @@ assert ids()=={'yandex.1','yandex.2','yandex.3','tricolor.1_test','tricolor.2_te
 """
             result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='0'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+
+    def test_group_collection_opt_in_and_explicit_refresh(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = """
+import main
+from datetime import datetime,timedelta
+from zoneinfo import ZoneInfo
+from unittest.mock import Mock
+from core.models import Channel,Programme
+from core.progress import collection_scope
+cfg={'enabled':True,'timezone':'Europe/Moscow','days_forward':1,'interval_hours':48,'region':'213'}
+tcfg={k:v for k,v in cfg.items() if k!='region'}
+calls=[]
+ch=Channel('2','Reserve','https://tv.yandex.ru/channel/test-2')
+p=Channel('1','Primary')
+zone=ZoneInfo(cfg['timezone'])
+today=datetime.now(zone).date()
+def events(day): return [Programme(datetime.combine(day,datetime.min.time(),zone),'Test')]
+for delta in (-1,0):
+    day=today+timedelta(days=delta)
+    main.store.put('tricolor',p,day,events(day),cache_scope=collection_scope(tcfg))
+main.store.put('yandex',ch,today,events(today),cache_scope=collection_scope(cfg))
+main.channel_groups.merge({'groups':[{'id':'tricolor.1','revision':0},{'id':'yandex.2','revision':0}],
+                           'keep':'tricolor.1','priority':['tricolor.1','yandex.2']})
+class Source:
+    all_channels=True; test_channel_limit=1
+    def __init__(self,cfg): self.region=cfg['region']; self.zone=zone
+    def collection_candidates(self): return [ch]
+    def schedule(self,channel,day):
+        calls.append((channel.id,day))
+        return events(day)
+    def close(self): pass
+main.REGISTRY={'yandex':(Mock(Source=Source),{'catalogue_mode':'independent'}),
+               'tricolor':(Mock(),{'catalogue_mode':'grouped'})}
+main.module_candidates=lambda *args: [ch]
+main.regions.apply_verified_defaults=lambda *args: []
+config={'sources':{'yandex':cfg,'tricolor':tcfg},
+        'export_selection':{'yandex':{'mode':'none'}},'group_collection':True}
+main.settings=lambda: config
+main.lock.acquire();main.collect(['yandex'])
+assert not calls,calls
+assert main.state['sources']['yandex']['delegated_ids']=={'2':'tricolor.1'},main.state
+assert not main.progress.diagnostics('yandex',cfg)
+main.lock.acquire();main.collect(['yandex'],'2',True)
+assert len(calls)==2,calls
+calls.clear()
+with main.store.db() as db:
+    db.execute("DELETE FROM schedule_updates WHERE channel='tricolor.1' AND day=?",(today.isoformat(),))
+    db.execute("DELETE FROM schedule_updates WHERE channel='yandex.2'")
+main.lock.acquire();main.collect(['yandex'])
+assert len(calls)==2,calls
+assert main.state['sources']['yandex']['delegated_channels']==0,main.state
+"""
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)

@@ -12,6 +12,7 @@ from webui import render_home
 from core.store import Store, archive_cutoff
 from core.channel_groups import ChannelGroups, Conflict as ChannelGroupConflict
 from core.channel_duplicates import scan as scan_channel_duplicates
+from core.group_collection import GroupCollection
 from core.export_selection import current_selection, validate_selection, included
 from core.export_cache import ExportCache
 from core.recovery import Recovery
@@ -185,6 +186,11 @@ def collect(names,target=None,manual=False):
         state.update(running=True,messages=[],success=0,errors=0,skipped=0,reused=0,current=None)
         c=settings()
         disk_guard(c)
+        # Explicit source/channel commands retain their existing semantics.
+        group_policy=None
+        if c.get('group_collection') is True and not target and not (manual and len(names)==1):
+            group_policy=GroupCollection(channel_groups.all(),c,REGISTRY,current_selection(c,REGISTRY))
+            names=group_policy.order_sources(names)
         for name in names:
             if halted(): break
             cfg=c['sources'].get(name,{})
@@ -242,8 +248,16 @@ def collect(names,target=None,manual=False):
                         stat['deferred_channels']=0
                     else:
                         eligible=progress.select(name,cfg,candidates,None,assignments=assignments)
-                        channels=eligible if limit is None else eligible[:limit]
                         stat['deferred_channels']=len(candidates)-len(eligible)
+                        # Grouped endpoints already fetch batches; do not pretend
+                        # that skipping a row avoids a grouped HTTP request.
+                        if group_policy and not grouped and REGISTRY[name][1].get('catalogue_mode')=='independent':
+                            delegated=group_policy.delegations(name,eligible,regions.all(),recovery.all(),progress.fresh_snapshot)
+                            stat['delegated_channels']=len(delegated)
+                            stat['delegated_ids']=delegated
+                            eligible=[ch for ch in eligible if ch.id not in delegated]
+                            if delegated: message(f'{name}: резервных каналов не запрошено: {len(delegated)}; актуальное расписание у приоритетных участников',stat)
+                        channels=eligible if limit is None else eligible[:limit]
                     if targets and not channels: raise ValueError('Канал не найден в каталоге или исключён; проверьте ссылку и настройки')
                     if not channels:
                         message(f'{name}: нет каналов, готовых к сбору; отложено {stat["deferred_channels"]}',stat)
@@ -1302,6 +1316,9 @@ async def configure_common(request: Request):
         if len(raw)>1024: raise ValueError()
         form=parse_qs(raw.decode())
         values={}
+        if 'group_collection_present' in form:
+            if form['group_collection_present']!=['1'] or form.get('group_collection',[]) not in ([],['on']): raise ValueError()
+            values['group_collection']='group_collection' in form
         for key,lo,hi in (('archive_days',7,30),('days_forward',1,14),('interval_hours',1,168)):
             if len(form[key])!=1: raise ValueError()
             value=int(form[key][0])
