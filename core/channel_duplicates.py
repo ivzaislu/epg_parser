@@ -41,7 +41,7 @@ def eligible(group):
             and not group['members'][0].get('missing'))
 
 
-def candidates(groups,query='',limit=MAX_PAIRS):
+def candidates(groups,query='',limit=MAX_PAIRS,*,excluded=(),owners=None):
     """Bounded name/alias index. Exact keys outrank quality-suffix matches."""
     groups={g['id']:g for g in groups if eligible(g)}
     buckets=defaultdict(set)
@@ -57,6 +57,8 @@ def candidates(groups,query='',limit=MAX_PAIRS):
     searchable={gid:normalized(' '.join([gid,g['name'],g['members'][0]['name'],*g['aliases']]))
                 for gid,g in groups.items()}
     pairs={}
+    excluded=set(excluded)
+    skipped=set()
     crowded=0
     shift_conflicts=set()
     # Deterministic limit on both pair work and returned results.
@@ -66,6 +68,9 @@ def candidates(groups,query='',limit=MAX_PAIRS):
             continue
         for a,b in combinations(sorted(ids),2):
             if q and q not in searchable[a] and q not in searchable[b]: continue
+            if (a,b) in excluded or (owners is not None and owners[a]==owners[b]):
+                skipped.add((a,b))
+                continue
             ga,gb=groups[a],groups[b]
             ma,mb=ga['members'][0],gb['members'][0]
             if (ma['source']=='demo')!=(mb['source']=='demo'): continue
@@ -76,10 +81,10 @@ def candidates(groups,query='',limit=MAX_PAIRS):
             reason='name' if exact[a]&exact[b] else 'quality'
             if (a,b) not in pairs or reason=='name':
                 pairs[a,b]=reason
-    ordered=sorted(pairs,key=lambda p:(pairs[p]!='name',p))
+    ordered=sorted(pairs,key=lambda p:(pairs[p]!='name',groups[p[0]]['members'][0]['source']==groups[p[1]]['members'][0]['source'],p))
     return [(groups[a],groups[b],pairs[a,b]) for a,b in ordered[:limit]],{
         'total_candidates':len(ordered),'truncated':len(ordered)>limit or crowded>0,
-        'crowded_keys':crowded,'shift_conflicts':len(shift_conflicts)}
+        'crowded_keys':crowded,'shift_conflicts':len(shift_conflicts),'excluded_pairs':len(skipped)}
 
 
 def read_events(db,cid,start,end,*,details=False,days=None):
@@ -178,12 +183,8 @@ def scan(channel_groups,query='',now=None,*,db=None,include_members=False):
                                'custom_name':'','aliases':g['aliases'] if m['id']==g['primary'] else [],
                                'tvg_ids':[],'members':[m]})
     lookup={g['id']:g for g in groups}
-    pairs,meta=candidates(groups,query)
     excluded=set(channel_groups.exclusions(db))
-    before=len(pairs)
-    pairs=[(a,b,r) for a,b,r in pairs if tuple(sorted((a['id'],b['id']))) not in excluded]
-    if include_members: pairs=[(a,b,r) for a,b,r in pairs if owners[a['id']]!=owners[b['id']]]
-    meta['excluded_pairs']=before-len(pairs)
+    pairs,meta=candidates(groups,query,excluded=excluded,owners=owners if include_members else None)
     # Index all eligible channels (within a fixed safety bound), not only
     # channels whose names already match. Reuse loaded events for scoring.
     ids=set(sorted(g['id'] for g in groups if g['members'][0]['source']!='demo')[:MAX_CHANNELS])

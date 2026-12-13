@@ -136,3 +136,26 @@ class AutoMergeTests(unittest.TestCase):
         self.assertEqual(result['merged'],0)
         self.assertEqual(result['review'],1)
         self.assertEqual(len(self.groups.all()),2)
+
+
+    def test_same_name_without_schedule_visible_for_review(self):
+        with self.store.db() as db:
+            db.execute("DELETE FROM programmes WHERE channel='yandex.1'")
+            db.execute("UPDATE channels SET name='Анекдот ТВ'")
+        result=preview(self.groups,self.config,self.now)
+        self.assertEqual(result['plans'],[])
+        self.assertEqual(result['candidate_count'],1)
+        row=result['review'][0]
+        self.assertEqual(row['reason'],'insufficient')
+        self.assertTrue(row['manual'])
+        self.assertEqual(row['groups'][0]['name'],'Анекдот ТВ')
+        self.config['auto_channel_merge']=True
+        self.assertEqual(run_periodic(self.groups,self.config,self.now)['review'],1)
+        self.assertEqual(len(self.groups.all()),2)
+
+    def test_ambiguous_pairs_are_visible(self):
+        self.put('yandex','3','Same')
+        result=preview(self.groups,self.config,self.now)
+        self.assertFalse(result['plans'])
+        self.assertEqual(len(result['review']),3)
+        self.assertTrue(all(r['reason']=='ambiguous' for r in result['review']))

@@ -125,7 +125,31 @@ def preview(channel_groups,config,now=None,*,db=None):
                           'format_matches':s['format_matches'],'reason':item['reason'],'fingerprint':item.get('fingerprint'),
                           'extension':extension,'auto':auto})
     plans.sort(key=lambda p:(not p['auto'],-p['percent'],p['keep']))
-    return {'plans':plans[:MAX_BATCH],'total':len(plans),'truncated':report['truncated'] or len(plans)>MAX_BATCH,
+    selected=plans[:MAX_BATCH]
+    planned={tuple(p['ids']) for p in selected}
+    eligible_ids={tuple(p['ids']) for p in plans}
+    ranks={'strong':0,'uncertain':1,'insufficient':2,'different':3}
+    review=[]
+    for ids,items in edges.items():
+        if ids in planned: continue
+        a,b=(groups[i] for i in ids)
+        item=min(items.values(),key=lambda i:(ranks[i['schedule']['status']],-(i['schedule']['percent'] or 0)))
+        s=item['schedule']
+        if report['truncated']: reason='scan_limit'
+        elif ids in eligible_ids: reason='batch_limit'
+        elif any(i in held for i in ids): reason='held'
+        elif any(degree[i]!=1 for i in ids): reason='ambiguous'
+        elif len(a['members'])>1 or len(b['members'])>1: reason='group_review'
+        elif s['status']!='strong': reason=s['status']
+        else: reason='alias_limit'
+        review.append({'ids':list(ids),'groups':[{'id':g['id'],'name':g['name'],'revision':g['revision']} for g in (a,b)],
+                       'raw_ids':list(pair_id(item)), 'reason':reason,'match_reason':item['reason'],
+                       'status':s['status'],'percent':s['percent'],'matched':s['matched'],'overlap_hours':s['overlap_hours'],
+                       'manual':all(len(g['members'])==1 and not g['members'][0].get('missing') for g in (a,b))
+                                and not any(i in held for i in ids) and s['status']!='different'})
+    review.sort(key=lambda r:(r['match_reason']!='name',ranks[r['status']],-(r['percent'] or 0),r['ids']))
+    return {'plans':selected,'total':len(plans),'truncated':report['truncated'] or len(plans)>MAX_BATCH,
+            'scan_truncated':report['truncated'],'review':review,'candidate_count':len(edges),
             'exclusions':[list(x) for x in channel_groups.exclusions(db)]}
 
 
@@ -193,7 +217,7 @@ def run_periodic(channel_groups,config,now=None,*,cancelled=lambda:False):
             if cancelled(): raise PeriodicCancelled()
             result={'status':'completed','merged':len(selected),
                     'extensions':sum(p['extension'] for p in selected),
-                    'review':sum(not p['auto'] for p in report['plans']),
+                    'review':sum(not p['auto'] for p in report['plans'])+len(report['review']),
                     'truncated':report['truncated']}
             db.execute('INSERT INTO logical_auto_run VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET finished_at=excluded.finished_at,payload=excluded.payload',
                        (now.isoformat(),json.dumps(result)))

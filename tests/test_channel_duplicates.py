@@ -81,3 +81,13 @@ class DuplicateTests(unittest.TestCase):
             self.assertEqual(groups.all(),group_before)
             self.assertEqual(store.snapshot(now=now),before)
             self.assertEqual(scan(groups,'unknown',now=now)['items'],[])
+
+
+    def test_excluded_and_internal_pairs_do_not_consume_limit(self):
+        rows=[group('y.1','Same'),group('y.2','Same'),group('t.1','Same'),group('t.2','Same')]
+        owners={'y.1':'one','y.2':'one','t.1':'two','t.2':'two'}
+        pairs,meta=candidates(rows,limit=1,owners=owners,
+                             excluded=[('t.1','y.1'),('t.1','y.2'),('t.2','y.1')])
+        self.assertEqual([(a['id'],b['id']) for a,b,_ in pairs],[('t.2','y.2')])
+        self.assertEqual(meta['total_candidates'],1)
+        self.assertFalse(meta['truncated'])

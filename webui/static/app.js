@@ -306,6 +306,7 @@ $('channel-merge-save').onclick=async()=>{
         for(const id of ids)channelSelection.delete(id);
         $('channel-merge-dialog').close();renderChannels();
         consumeDuplicateCandidates(ids,null,position,'Каналы объединены: '+group.name);
+        consumeBatchReview(ids);
         feedback('Каналы объединены');await loadChannelLibrary();
     }catch(e){if($('channel-merge-dialog').open)mergeError(e.message);else feedback(e.message)}
     finally{mergeBusy=false;for(const id of ['channel-merge-save','channel-merge-close','channel-merge-keep','channel-merge-primary'])$(id).disabled=false}
@@ -426,7 +427,7 @@ $('channel-duplicates-close').onclick=()=>$('channel-duplicates-dialog').close()
 $('channel-duplicates-scan').onclick=scanDuplicates;
 $('channel-duplicates-query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();scanDuplicates()}});
 $('channel-duplicates-filter').onchange=()=>{resetListPage('channel-duplicates');renderDuplicates()};
-let batchPlans=[],batchSelected=new Set(),batchBusy=false;
+let batchPlans=[],batchSelected=new Set(),batchBusy=false,batchReview=[];
 async function setMergeExclusion(ids,excluded){
     return (await api('/api/channel-groups/exclusions',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids,excluded})})).json()
 }
@@ -444,18 +445,55 @@ function renderBatch(){
         const score=el('td');score.append(el('b',fmt(p.percent)+'% · '+fmt(p.matched)+' передач'),el('small',p.priority[0]),el('small',p.auto?'Строгое совпадение':'Ручное подтверждение'));if(p.format_matches)score.append(el('small','Точное '+fmt(p.exact_percent)+'% · объяснено '+fmt(p.format_matches)+' различий оформления'));if(p.reason==='schedule')score.append(el('small','Найдено по содержанию · разные имена требуют подтверждения'));
         tr.append(pick,info,score);body.append(tr)
     }
-    batchButtons()
+    batchButtons();renderBatchReview()
 }
+const reviewReasons={scan_limit:'Поиск достиг лимита',batch_limit:'Следующий пакет',held:'Независимый режим',ambiguous:'Несколько кандидатов',group_review:'Нужна проверка участников группы',uncertain:'Частичное совпадение / различия метаданных',insufficient:'Недостаточно общего расписания',different:'Разные расписания',alias_limit:'Лимит алиасов'};
+function renderBatchReview(){
+    const body=$('channel-batch-review-rows');body.replaceChildren();
+    const q=$('channel-batch-review-query').value.trim().toLowerCase(),filter=$('channel-batch-review-filter').value;
+    const rows=batchReview.filter(r=>(!filter||(filter==='name'?r.match_reason==='name':r.status===filter))&&
+        r.groups.map(g=>g.name+' '+g.id).concat(r.raw_ids).join(' ').toLowerCase().includes(q));
+    $('channel-batch-review-count').textContent=fmt(rows.length)+' из '+fmt(batchReview.length)+' пар вне пакета';
+    for(const r of paginate('channel-batch-review',rows,$('channel-batch-review-pager'),renderBatchReview)){
+        const tr=el('tr'),names=el('td'),why=el('td'),actions=el('td');
+        for(const g of r.groups)names.append(el('b',g.name),el('small',g.id));
+        names.append(el('small',r.match_reason==='name'?'Совпадение имени / алиаса':r.match_reason==='quality'?'Вариант HD / SD':'По расписанию'));
+        why.append(el('b',reviewReasons[r.reason]||r.reason),el('small',duplicateLabels[r.status]+' · '+(r.percent===null?'—':fmt(r.percent)+'%')+' · '+fmt(r.overlap_hours)+' ч'));
+        if(r.manual){
+            const b=el('button','Проверить и объединить','secondary');b.type='button';b.disabled=batchBusy;
+            b.onclick=async()=>{if(batchBusy||mergeBusy)return;batchBusy=true;b.disabled=true;
+                try{await loadChannelLibrary();
+                    const pair=r.groups.map(g=>libraryData.find(x=>x.id===g.id&&x.revision===g.revision&&canSelectChannel(x)));
+                    if(pair.some(g=>!g))throw Error('Каналы изменились. Пересчитайте предложения.');
+                    if($('channel-batch-dialog').open)openChannelMerge(pair)
+                }catch(e){$('channel-batch-status').textContent=e.message}
+                finally{batchBusy=false;b.disabled=false}};
+            actions.append(b)
+        }
+        tr.append(names,why,actions);body.append(tr)
+    }
+}
+function consumeBatchReview(ids){
+    const removed=new Set(ids);
+    if(!batchPlans.length&&!batchReview.length)return;
+    const selected=batchPlans.filter((p,i)=>batchSelected.has(i)&&!p.ids.some(id=>removed.has(id)));
+    batchPlans=batchPlans.filter(p=>!p.ids.some(id=>removed.has(id)));
+    batchSelected=new Set(batchPlans.map((p,i)=>selected.includes(p)?i:-1).filter(i=>i>=0));
+    batchReview=batchReview.filter(r=>!r.ids.some(id=>removed.has(id))&&!r.raw_ids.some(id=>removed.has(id)));
+    if($('channel-batch-dialog').open){$('channel-batch-status').textContent=fmt(batchPlans.length)+' операций осталось · '+fmt(batchReview.length)+' вне пакета';renderBatch()}
+}
+$('channel-batch-review-query').oninput=()=>{resetListPage('channel-batch-review');renderBatchReview()};
+$('channel-batch-review-filter').onchange=()=>{resetListPage('channel-batch-review');renderBatchReview()};
 async function loadBatch(){
     if(batchBusy)return;
-    batchBusy=true;batchSelected.clear();batchPlans=[];renderBatch();
+    batchBusy=true;batchSelected.clear();batchPlans=[];batchReview=[];renderBatch();
     $('channel-batch-status').textContent='Проверка локальных данных…';
     try{
         const [plan,history]=await Promise.all([json('/api/channel-groups/merge-plan'),json('/api/channel-groups/merge-history')]);
-        batchPlans=plan.plans;
+        batchPlans=plan.plans;batchReview=plan.review||[];resetListPage('channel-batch-review');
         const last=plan.periodic_last;
         $('channel-batch-periodic').textContent='Автообъединение после сбора: '+(plan.periodic_enabled?'включено':'выключено')+(last?' · последняя проверка '+last.finished_at.slice(0,16).replace('T',' ')+' UTC · объединений '+fmt(last.merged)+' · расширений '+fmt(last.extensions):' · ещё не запускалось');
-        $('channel-batch-status').textContent=fmt(plan.plans.length)+' операций · '+fmt(plan.plans.filter(p=>p.extension).length)+' расширений групп · '+fmt(plan.plans.filter(p=>p.auto).length)+' строгих'+(plan.truncated?' · Результат ограничен; повторите после обработки.':'');
+        $('channel-batch-status').textContent=fmt(plan.plans.length)+' операций · '+fmt(plan.plans.filter(p=>p.extension).length)+' расширений групп · '+fmt(plan.plans.filter(p=>p.auto).length)+' строгих'+' · '+fmt(batchReview.length)+' вне пакета'+(plan.scan_truncated?' · Поиск неполный, автоматический пакет заблокирован.':plan.truncated?' · Лимит пакета, повторите после обработки.':'');
         const ex=$('channel-batch-exclusions');ex.replaceChildren();
         for(const ids of plan.exclusions){const row=el('div',undefined,'channel-priority-row'),b=el('button','Вернуть в поиск','secondary');b.type='button';b.onclick=async()=>{if(batchBusy)return;try{await setMergeExclusion(ids,false);await loadBatch()}catch(e){$('channel-batch-status').textContent=e.message}};row.append(el('div',ids.join(' / ')),b);ex.append(row)}
         if(!plan.exclusions.length)ex.append(el('small','Нет исключений'));
