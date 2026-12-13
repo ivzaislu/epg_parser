@@ -67,6 +67,13 @@ merged=group_post('/api/channel-groups/merge',{'groups':[{'id':'demo.1','revisio
                   'keep':'demo.1','priority':['demo.2','demo.1']})
 assert merged['id']=='demo.1' and merged['primary']=='demo.2' and len(merged['members'])==2
 assert len(json.loads(get('/api/channel-groups'))['channels'])==1
+assert b'id="channel-audit-dialog"' in get("/")
+audit=json.loads(get('/api/channel-groups/audit'))
+assert len(audit['groups'])==1
+audit=group_post('/api/channel-groups/audit',{})
+assert audit['checked_at'] and len(audit['groups'])==1
+assert audit['groups'][0]['id']=='demo.1'
+assert len(json.loads(get('/api/channel-groups'))['channels'])==1
 assert len(ET.fromstring(get('/epg.xml')).findall('channel'))==2
 restored=group_post('/api/channel-groups/demo.1/split',{'revision':merged['revision']})
 assert len(restored['channels'])==2

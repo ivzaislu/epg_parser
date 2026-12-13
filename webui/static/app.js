@@ -429,6 +429,52 @@ $('channel-batch-refresh').onclick=loadBatch;
 $('channel-batch-select').onclick=()=>{batchSelected=new Set(batchPlans.map((p,i)=>p.auto?i:-1).filter(i=>i>=0));renderBatch()};
 $('channel-batch-apply').onclick=()=>applyBatch('batch');
 $('channel-auto-apply').onclick=()=>applyBatch('auto');
+let auditData=null,auditBusy=false;
+const auditLabels={conflict:'Конфликт',review:'Требует проверки',scope:'Разные области',insufficient:'Недостаточно данных',disabled:'Источник выключен / исключён',unchecked:'Не проверено',verified:'Строгое совпадение'};
+const auditReasons={missing_member:'Исходный канал отсутствует',source_disabled_or_excluded:'Источник отключён или канал исключён',incompatible_scope:'Несовместимый часовой пояс или область сбора',no_common_fresh_days:'Нет общих свежих дней',not_enough_events:'Недостаточно передач в общем периоде',strict_match:'Согласованные передачи и длительность',time_shift:'Возможный устойчивый часовой сдвиг',different_content:'Существенно разные расписания',metadata_conflict:'Различия серий, подзаголовков или длительности',unmatched_events:'Есть передачи без соответствия',weak_evidence:'Не выполнены строгие критерии'};
+function renderGroupAudit(){
+    const body=$('channel-audit-rows');body.replaceChildren();
+    if(!auditData)return;
+    const filter=$('channel-audit-filter').value;
+    const rows=auditData.groups.filter(g=>!filter||g.status===filter);
+    for(const g of paginate('channel-audit',rows,$('channel-audit-pager'),renderGroupAudit)){
+        const tr=el('tr'),info=el('td'),status=el('td'),reason=el('td');
+        info.append(el('b',g.name),el('small',g.id),el('small','Основной: '+g.primary));
+        status.append(el('b',auditLabels[g.status],['conflict','review','scope'].includes(g.status)?'duplicate-warning':''));
+        if(!g.pairs.length)reason.append(el('small','Нужна новая проверка'));
+        for(const p of g.pairs){
+            const s=p.schedule,block=el('div',undefined,'channel-audit-pair');
+            block.append(el('b',p.reserve),el('small',auditLabels[p.status]));
+            if(s&&s.percent!==null)block.append(el('small',fmt(s.percent)+'% · '+fmt(s.matched)+' совпало · '+fmt(s.overlap_hours)+' ч'));
+            if(p.days.length)block.append(el('small','Свежие дни: '+p.days.join(', ')));
+            status.append(block);
+            const why=el('div',undefined,'channel-audit-pair');why.append(el('small',p.reserve),el('div',auditReasons[p.reason]||p.reason));
+            if(s?.shift)why.append(el('small','Сдвиг: '+s.shift.minutes+' мин'));
+            if(s?.differences?.length){const d=el('details');d.append(el('summary','Примеры различий (UTC)'));for(const x of s.differences.slice(0,6))d.append(el('div',(x.left_start?.slice(0,16).replace('T',' ')||'—')+' '+(x.left||'—')+' / '+(x.right_start?.slice(0,16).replace('T',' ')||'—')+' '+(x.right||'—')));why.append(d)}
+            reason.append(why)
+        }
+        tr.append(info,status,reason);body.append(tr)
+    }
+    if(!rows.length){const tr=el('tr'),td=el('td','Нет групп по выбранному фильтру','muted');td.colSpan=3;tr.append(td);body.append(tr)}
+}
+async function loadGroupAudit(force=false){
+    if(auditBusy)return;
+    auditBusy=true;$('channel-audit-run').disabled=true;
+    $('channel-audit-status').textContent=force?'Сравнение локальных исходных расписаний…':'Загрузка последнего отчёта…';
+    try{
+        auditData=force?await (await api('/api/channel-groups/audit',{method:'POST'})).json():await json('/api/channel-groups/audit');
+        const d=auditData,c=d.counts;
+        $('channel-audit-status').textContent=(d.checked_at?'Последняя проверка: '+d.checked_at.slice(0,16).replace('T',' ')+' UTC':'Проверка ещё не выполнялась')+
+            (d.checked_at&&d.outdated?' · отчёт старше 24 ч':'')+' · '+fmt(d.groups.length)+' групп · '+fmt(c.verified)+' совпадают · '+fmt(c.conflict)+' конфликтов · '+fmt(c.review+c.scope)+' на проверку · '+fmt(c.insufficient)+' недостаточно данных'+(d.truncated?' · достигнут предел проверки':'');
+        resetListPage('channel-audit');renderGroupAudit()
+    }catch(e){$('channel-audit-status').textContent=e.message}
+    finally{auditBusy=false;$('channel-audit-run').disabled=false}
+}
+$('channel-audit-open').onclick=()=>{$('channel-audit-dialog').showModal();loadGroupAudit()};
+$('channel-audit-close').onclick=()=>{if(!auditBusy)$('channel-audit-dialog').close()};
+$('channel-audit-dialog').addEventListener('cancel',e=>{if(auditBusy)e.preventDefault()});
+$('channel-audit-run').onclick=()=>loadGroupAudit(true);
+$('channel-audit-filter').onchange=()=>{resetListPage('channel-audit');renderGroupAudit()};
 $('channel-library-refresh').onclick=()=>loadChannels().catch(e=>feedback(e.message));
 function filterGuideChannels(){const select=$('guide-channel'),selected=select.value,q=$('guide-search').value.toLowerCase();const rows=channelData.filter(c=>c.id===selected||(c.name+' '+c.id).toLowerCase().includes(q));options(select,rows.map(c=>[c.id,c.name+' · '+c.source]),false)}
 $('guide-search').oninput=filterGuideChannels;

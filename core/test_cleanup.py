@@ -21,6 +21,9 @@ def remove_demo_data(store,picons):
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='logical_merge_log'").fetchone():
             db.execute("DELETE FROM logical_merge_log WHERE group_id LIKE 'demo.%'")
             db.execute("DELETE FROM logical_merge_exclusions WHERE left_id LIKE 'demo.%' OR right_id LIKE 'demo.%'")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='logical_group_audit'").fetchone():
+            # A report with synthetic data is not production evidence.
+            db.execute("DELETE FROM logical_group_audit WHERE instr(payload,'demo.')>0")
         db.execute("DELETE FROM channels WHERE source='demo' AND id LIKE 'demo.%'")
         db.execute("DELETE FROM source_catalogues WHERE source='demo'")
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='module_catalogues'").fetchone():

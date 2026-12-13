@@ -133,3 +133,9 @@ dialog.catalogue-editor::backdrop{background:rgba(0,0,0,.5)}
 #channel-batch-dialog .channel-duplicates-table td:first-child{width:44px}
 #channel-batch-history,#channel-batch-exclusions{max-height:30vh;overflow:auto}
 .channel-duplicates-table td button+button{margin-top:6px}
+
+/* Group audit stays in a bounded review dialog. */
+#channel-audit-dialog .channel-duplicates-table td:first-child{width:26%}
+#channel-audit-dialog .channel-duplicates-table td:last-child{width:38%}
+.channel-audit-pair{padding:7px 0;border-bottom:1px solid var(--border)}
+.channel-audit-pair:last-child{border-bottom:0}

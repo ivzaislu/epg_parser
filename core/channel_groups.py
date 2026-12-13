@@ -67,7 +67,9 @@ class ChannelGroups:
             CREATE TABLE IF NOT EXISTS logical_merge_exclusions (
                 left_id TEXT NOT NULL, right_id TEXT NOT NULL, PRIMARY KEY(left_id,right_id));
             CREATE TABLE IF NOT EXISTS logical_auto_run (
-                id INTEGER PRIMARY KEY CHECK(id=1), finished_at TEXT NOT NULL, payload TEXT NOT NULL);''')
+                id INTEGER PRIMARY KEY CHECK(id=1), finished_at TEXT NOT NULL, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS logical_group_audit (
+                id INTEGER PRIMARY KEY CHECK(id=1), checked_at TEXT NOT NULL, payload TEXT NOT NULL);''')
             db.execute('BEGIN IMMEDIATE')
             if 'priority' not in {r[1] for r in db.execute('PRAGMA table_info(logical_members)')}:
                 db.execute('ALTER TABLE logical_members ADD COLUMN priority INTEGER NOT NULL DEFAULT 0')

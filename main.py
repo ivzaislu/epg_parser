@@ -14,6 +14,7 @@ from core.channel_groups import ChannelGroups, Conflict as ChannelGroupConflict
 from core.channel_duplicates import scan as scan_channel_duplicates
 from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge, run_periodic, periodic_status
 from core.group_collection import GroupCollection
+from core.group_audit import run as run_group_audit, report as group_audit_report
 from core.group_routing import GroupRouter, routing_enabled
 from core.export_selection import current_selection, validate_selection, included
 from core.export_cache import ExportCache
@@ -426,6 +427,7 @@ def collect(names,target=None,manual=False):
         if not halted(): store.prune(settings().get('archive_days',7))
         if auto_merge_ready and not halted() and not paused.is_set():
             after_collection_auto_merge()
+            after_collection_group_audit()
     except (sqlite3.DatabaseError,OSError,StorageFailure) as exc:
         paused.set(); state['errors']+=1; message(f'Сбор приостановлен: {exc}')
     except Exception as exc:
@@ -449,6 +451,24 @@ def after_collection_auto_merge():
     except Exception as exc:
         log.exception('Автообъединение: %s',exc)
         message(f'Автообъединение не выполнено: {exc}')
+    finally:
+        duplicate_scan_lock.release()
+
+def after_collection_group_audit():
+    if halted() or paused.is_set(): return
+    if not duplicate_scan_lock.acquire(blocking=False): return
+    try:
+        cfg=settings()
+        disk_guard(cfg)
+        result=run_group_audit(channel_groups,cfg,cancelled=lambda:halted() or paused.is_set() or settings()!=cfg)
+        if result['status']=='completed':
+            c=result['counts']
+            message(f"Контроль объединений: совпадают {c['verified']}, конфликтов {c['conflict']}, требуют проверки {c['review']+c['scope']}, недостаточно данных {c['insufficient']}")
+    except (sqlite3.DatabaseError,OSError,StorageFailure):
+        raise
+    except Exception as exc:
+        log.exception('Контроль объединений: %s',exc)
+        message(f'Контроль объединений не выполнен: {exc}')
     finally:
         duplicate_scan_lock.release()
 
@@ -538,6 +558,26 @@ def get_channel_groups():
     return {'channels':[channel_group_view(g,allowed) for g in channel_groups.all()]}
 
 duplicate_scan_lock=threading.Lock()
+
+@app.get('/api/channel-groups/audit')
+def get_group_audit():
+    return group_audit_report(channel_groups,settings())
+
+@app.post('/api/channel-groups/audit')
+def check_group_audit():
+    if not lock.acquire(blocking=False):
+        raise HTTPException(409,'Дождитесь завершения сбора или другой операции')
+    try:
+        if not duplicate_scan_lock.acquire(blocking=False):
+            raise HTTPException(409,'Поиск или контроль уже выполняется')
+        try:
+            cfg=settings()
+            disk_guard(cfg)
+            run_group_audit(channel_groups,cfg,force=True,cancelled=lambda:stop.is_set() or settings()!=cfg)
+            return group_audit_report(channel_groups,settings())
+        except StorageFailure as exc: raise HTTPException(503,str(exc))
+        finally: duplicate_scan_lock.release()
+    finally: lock.release()
 
 @app.get('/api/channel-groups/duplicates')
 def channel_duplicates(q: str=''):

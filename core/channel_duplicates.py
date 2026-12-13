@@ -82,15 +82,20 @@ def candidates(groups,query='',limit=MAX_PAIRS):
         'crowded_keys':crowded,'shift_conflicts':len(shift_conflicts)}
 
 
-def read_events(db,cid,start,end,*,details=False):
+def read_events(db,cid,start,end,*,details=False,days=None):
     # Primary key begins with channel/day. Extend local broadcast-day bounds
     # for UTC offsets and choose the latest day for duplicate starts.
     first=(start.date()-timedelta(days=1)).isoformat()
     last=(end.date()+timedelta(days=1)).isoformat()
+    params=[cid,first,last,start.isoformat(),end.isoformat()]
+    day_clause=''
+    if days is not None:
+        if not days: return []
+        day_clause=' AND day IN ('+','.join('?' for _ in days)+')'
+        params.extend(sorted(days))
     rows=db.execute('''SELECT start,title,day,stop,episode,subtitle FROM programmes
-        WHERE channel=? AND day BETWEEN ? AND ? AND start>=? AND start<?
-        ORDER BY start,day DESC LIMIT ?''',
-        (cid,first,last,start.isoformat(),end.isoformat(),MAX_EVENTS*2+1)).fetchall()
+        WHERE channel=? AND day BETWEEN ? AND ? AND start>=? AND start<?'''+day_clause+
+        ' ORDER BY start,day DESC LIMIT ?',(*params,MAX_EVENTS*2+1)).fetchall()
     if len(rows)>MAX_EVENTS*2: return []
     events={}
     for stamp,title,_,stop,episode,subtitle in rows:
