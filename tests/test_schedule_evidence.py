@@ -158,3 +158,51 @@ class ScheduleEvidenceTests(unittest.TestCase):
         # One replaced programme on both sides must still block automation.
         b.insert(200,(a[200][0],'regional news','Regional news',a[200][3],'',''))
         self.assertFalse(safe_for_auto(evidence(a,b),contextual=True))
+
+
+    def test_report_punctuation_variants(self):
+        from core.schedule_evidence import title_relation
+        for a,b in [
+            ('Пётр Вельяминов. Тени исчезают…','Пётр Вельяминов. Тени исчезают'),
+            ('Финник. Серия 3','Финник (. 3-я серия'),
+            ('Такси 5','Такси-5'),
+            ('Фиксики: Большой секрет','Фиксики. Большой секрет'),
+            ('Доспехи Бога 2: Операция Кондор','Доспехи Бога-2: Операция Кондор'),
+            ('Олли: Веселый грузовичок. Серия 39','Олли - весёлый грузовичок. 39-я серия'),
+            ('У матросов нет вопросов!','У матросов нет вопросов'),
+            ('Мальчик с пальчик','Мальчик-с-пальчик'),
+        ]:
+            self.assertEqual(title_relation(a,b),'exact',(a,b))
+        self.assertEqual(title_relation('Следствие вели... Серия 299','Следствие вели... 299-я серия - "Приговорённые"'),'episode_detail')
+        self.assertEqual(title_relation('Ура Бобру!','Ура Бобру! Бутафорский костёр'),'detail')
+        self.assertEqual(title_relation('Что будет, если...','Что будет, если... Киборги'),'detail')
+        self.assertEqual(title_relation('Сделано в Японии. Нереалити шоу','Нереалити шоу: сделано в Японии'),'reordered')
+        self.assertEqual(title_relation('Барби. Приключения в доме мечты. Сезон 1, Серия 18','Приключения Барби в доме мечты. Сезон 1. 18-я серия'),'reordered')
+        self.assertNotEqual(title_key('Такси 4'),title_key('Такси-5'))
+        self.assertNotEqual(title_key('Температура -2'),title_key('Температура 2'))
+
+    def test_season_suffix_and_episode_ranges(self):
+        from core.schedule_evidence import title_relation
+        self.assertEqual(title_relation('Двое из ларца. Сезон 2, Серия 9','Двое из ларца-2. 9-я серия - "Миллионер: Часть 1-я"'),'detail')
+        self.assertEqual(title_relation('Прииск. Сезон 2, Серия 5','Прииск-3. 5-я серия'),'episode')
+        self.assertEqual(title_relation('Гранд отель. Сезон 3, Серия 1','Гранд отель. Сезон 3. 11-я - 14-я серии'),'episode')
+        self.assertEqual(title_relation('В поисках утраченного искусства. Сезон 1, Серия 1','В поисках утраченного искусства. Сезон 1. 1-я - 3-я серии'),'detail')
+
+    def test_sparse_schedule_gap_not_replacement(self):
+        from core.schedule_evidence import auto_evidence
+        a=[(i*7200,normalized(f'Film {i}'),f'Film {i}',i*7200+3000,'','') for i in range(35)]
+        b=[r for i,r in enumerate(a) if i!=10]
+        s=evidence(a,b)
+        self.assertTrue(s['missing_intervals_only'])
+        self.assertEqual(auto_evidence(s,contextual=True),'gap')
+        self.assertFalse(safe_for_auto(s))
+        b.insert(10,(a[10][0],'other','Other',a[10][3],'',''))
+        self.assertFalse(evidence(a,b)['missing_intervals_only'])
+        self.assertFalse(safe_for_auto(evidence(a,b),contextual=True))
+        # Even a matched neighbouring title covering the absent programme
+        # is conflicting coverage, not an actual gap.
+        b=[r for i,r in enumerate(a) if i!=10]
+        r=b[9]
+        b[9]=(*r[:3],a[10][3],*r[4:])
+        self.assertFalse(evidence(a,b)['missing_intervals_only'])
+        self.assertFalse(safe_for_auto(evidence(a,b),contextual=True))

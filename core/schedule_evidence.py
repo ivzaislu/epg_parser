@@ -28,13 +28,43 @@ def surface_key(value):
     if len(value)>1 and value[0]==value[-1] and value[0] in ('"',"'"):
         value=value[1:-1].strip()
     # Quotation marks around words within a title are presentation too.
-    return ' '.join(value.replace('"','').split())
+    value=value.replace('"','')
+    # Ellipses and expressive sentence endings are delimiters, not part of
+    # episode numbers. Preserve the word boundary and the text after it.
+    value=re.sub(r'\.{2,}|…','.',value)
+    value=re.sub(r'[!?]+(?=\s|$)','.',value)
+    value=re.sub(r':(?=\s|$)','.',value)
+    if value.count('(')==value.count(')')+1:
+        value=re.sub(r'\s*\((?=\s*(?:\.|$))','',value)
+    value=re.sub(r'\.(?=[^\W\d_])','. ',value)
+    return ' '.join(value.split()).rstrip(' .')
 
 
 # Only standalone metadata components are reordered. Years, arbitrary
 # numbers, film subtitles and other substantive text are not removed.
 SEASON=re.compile(r'^(?:сезон\s+(\d{1,4})|(\d{1,4})(?:\s*-\s*(?:й|ый|ой))?\s+сезон)$')
 EPISODE=re.compile(r'^(?:серия\s+(\d{1,4})|(\d{1,4})(?:\s*-\s*(?:я|ая|ья))?\s+серия)$')
+
+
+EPISODE_RANGE=re.compile(r'^(\d{1,4})(?:\s*-\s*(?:я|ая|ья))?\s*(?:-\s*|и\s+)(\d{1,4})(?:\s*-\s*(?:я|ая|ья))?\s+серии$')
+
+
+def content_key(value):
+    # Keep every word and number. A signed number at the start of a token
+    # (e.g. "-2 градуса") and the plus sign are not removed.
+    value=re.sub(r'(?<=\w)\s*-\s*(?=\d)',' ',value)
+    value=re.sub(r'(?<=\w)-(?=\w)',' ',value)
+    value=re.sub(r'\s+-\s+',' ',value)
+    return ' '.join(re.sub(r'[.,:!?]+',' ',value).split())
+
+
+def episode_conflict(a,b):
+    if a is None or b is None or a==b: return False
+    # A range and its first episode may describe a block at different
+    # granularity. Other explicit disagreements remain contradictions.
+    if isinstance(a,tuple) and isinstance(b,int): return b!=a[0]
+    if isinstance(b,tuple) and isinstance(a,int): return a!=b[0]
+    return True
 
 
 @lru_cache(maxsize=16384)
@@ -54,6 +84,13 @@ def title_parts(value):
             if EPISODE.fullmatch(head) and tail.strip():
                 token=head
                 suffix=tail.strip()
+        range_match=EPISODE_RANGE.fullmatch(token)
+        if range_match:
+            numbers=tuple(int(n) for n in range_match.groups())
+            if numbers[0]<=numbers[1]:
+                if episode is not None and episode!=numbers: return name,None,None
+                episode=numbers
+                continue
         for pattern,kind in ((SEASON,'season'),(EPISODE,'episode')):
             m=pattern.fullmatch(token)
             if not m: continue
@@ -68,14 +105,15 @@ def title_parts(value):
             matched=True
             break
         if not matched: content.append(segment)
-    if not content or (season is None and episode is None): return name,None,None
-    # Strip metadata delimiters only in a parsed title. Keep all other text.
-    return '. '.join(content).strip(' .'),season,episode
+    if not content: return name,None,None
+    # Normalize delimiters for both parsed and unnumbered titles so that
+    # "Ну, погоди! Каникулы" is comparable with its numbered form.
+    return '. '.join(v.strip(' .') for v in content if v.strip(' .')),season,episode
 
 
 def title_key(value):
     base,season,episode=title_parts(value)
-    return base+(' | сезон '+str(season) if season is not None else '')+(' | серия '+str(episode) if episode is not None else '')
+    return content_key(base)+(' | сезон '+str(season) if season is not None else '')+(' | серия '+str(episode) if episode is not None else '')
 
 
 def title_relation(a,b):
@@ -86,27 +124,37 @@ def title_relation(a,b):
     x,s,e=title_parts(a)
     y,t,f=title_parts(b)
     if not x or not y: return None
-    if x==y:
-        if (s is not None and t is not None and s!=t) or (e is not None and f is not None and e!=f):
-            return 'episode'
+    xk,yk=content_key(x),content_key(y)
+    if not xk or not yk: return None
+    contradiction=(s is not None and t is not None and s!=t) or episode_conflict(e,f)
+    if xk==yk:
+        if contradiction: return 'episode'
         return 'exact' if (s,e)==(t,f) else 'detail'
-    # Match only an explicit dot-delimited extension, never a substring or
-    # bare word prefix (e.g. 'Новости' vs 'Новости спорта').
-    if x.startswith(y+'. ') or y.startswith(x+'. '):
-        if (s is not None and t is not None and s!=t) or (e is not None and f is not None and e!=f):
-            return 'episode'
-        # Same explicit episode and season, with extra caption on one side.
+    # Compare component prefixes instead of arbitrary lexical prefixes.
+    px,py=[content_key(v) for v in x.split('. ')],[content_key(v) for v in y.split('. ')]
+    if (len(px)<len(py) and px==py[:len(px)]) or (len(py)<len(px) and py==px[:len(py)]):
+        if contradiction: return 'episode'
         if e is not None and e==f and s==t: return 'episode_detail'
         return 'detail'
-    # Two exactly equal nonempty title components, only in reverse order.
-    # This is contextual evidence, not an unconditional identity.
-    px,py=x.split('. '),y.split('. ')
-    if len(px)==len(py)==2 and px==py[::-1] and px[0]!=px[1]:
-        if (s is not None and t is not None and s!=t) or (e is not None and f is not None and e!=f):
-            return 'episode'
+    # A suffix "-2" is compatible with an explicit season 2 only if
+    # both providers specify the same episode. Do not turn sequel numbers
+    # into seasons globally, or erase a contradictory season number.
+    for full,season,ep,short,other_season,other_ep in ((px,s,e,y,t,f),(py,t,f,x,s,e)):
+        if season is None or other_season is not None or not isinstance(ep,int) or ep!=other_ep: continue
+        components=short.split('. ')
+        m=re.fullmatch(r'(.+?)-(\d{1,4})',components[0])
+        if m and full==[content_key(m[1])]+[content_key(v) for v in components[1:]][:len(full)-1]:
+            return 'detail' if int(m[2])==season else 'episode'
+    # A reversal/rotation of at most four complete title components is
+    # contextual evidence only (not an anchor for strict auto-merge).
+    if 2<=len(px)==len(py)<=4 and px!=py and all(px) and any(px[i:]+px[:i]==py for i in range(1,len(px))):
+        if contradiction: return 'episode'
         return 'reordered' if (s,e)==(t,f) else 'detail'
+    # A reordered wording with the exact same tokens and explicit episode
+    # may also explain a title translation/word-order difference.
+    if e is not None and e==f and s==t and len(xk.split())>=4 and Counter(xk.split())==Counter(yk.split()):
+        return 'reordered'
     return None
-
 
 def metadata_conflict(a,b):
     # Rows are (start, strict title key, original title, stop, episode, subtitle).
@@ -115,7 +163,7 @@ def metadata_conflict(a,b):
     for row,other in ((a,b),(b,a)):
         number=title_parts(row[2])[2]
         field=surface_key(other[4])
-        if number is not None and field.isdecimal() and int(field)!=number: return 'episode'
+        if number is not None and field.isdecimal() and episode_conflict(number,int(field)): return 'episode'
     for i,reason in ((4,'episode'),(5,'subtitle')):
         if a[i] and b[i] and title_key(a[i])!=title_key(b[i]):
             return reason
@@ -240,6 +288,34 @@ def detect_shift(left,right,direct):
     return best
 
 
+def missing_intervals_only(missing,opposing):
+    """Distinguish a real gap in cached data from competing programmes.
+    Do not infer a gap when either side has unknown duration. A minute of
+    boundary overlap is tolerated, but not a substantial competing slot.
+    """
+    if not missing: return True
+    if any(duration(r) is None for r in missing+opposing): return False
+    merged=[]
+    for r in opposing:
+        start,stop=r[0],r[3]
+        if merged and start<=merged[-1][1]:
+            merged[-1]=(merged[-1][0],max(stop,merged[-1][1]))
+        else: merged.append((start,stop))
+    ends=[x[1] for x in merged]
+    for r in missing:
+        start,stop=r[0],r[3]
+        pos=bisect_left(ends,start)
+        overlap=0
+        while pos<len(merged) and merged[pos][0]<stop:
+            a,b=merged[pos]
+            overlap+=max(0,min(stop,b)-max(start,a))
+            if overlap>60: return False
+            pos+=1
+        # A completely different very short programme is still not a gap.
+        if overlap>0.1*(stop-start): return False
+    return True
+
+
 def analyse(left,right,exact):
     raw_left,raw_right=len(left),len(right)
     left,parts_left=collapse_parts(left,right)
@@ -273,6 +349,9 @@ def analyse(left,right,exact):
                 if not d: conflicts.append('duration')
         if (conflict or d is False or detail or relation=='episode_detail' or x[1]!=y[1]) and len(examples)<12:
             examples.append({'left':x[2],'right':y[2],'left_start':stamp(x[0]),'right_start':stamp(y[0]),
+                             'left_stop':stamp(x[3]) if duration(x) is not None else None,
+                             'right_stop':stamp(y[3]) if duration(y) is not None else None,
+                             'duration_delta_seconds':abs(duration(x)-duration(y)) if d is not None else None,
                              'kind':conflict or ('duration' if d is False else relation if relation in ('detail','reordered','episode_detail') else 'format')})
     unmatched_a=[r for i,r in enumerate(a) if i not in seen_a]
     unmatched_b=[r for j,r in enumerate(b) if j not in seen_b]
@@ -281,6 +360,8 @@ def analyse(left,right,exact):
             if len(examples)>=24: break
             examples.append({'left':r[2] if side=='left' else None,'right':r[2] if side=='right' else None,
                              'left_start':stamp(r[0]) if side=='left' else None,'right_start':stamp(r[0]) if side=='right' else None,
+                             'left_stop':stamp(r[3]) if side=='left' and duration(r) is not None else None,
+                             'right_stop':stamp(r[3]) if side=='right' and duration(r) is not None else None,
                              'kind':'unmatched'})
     percent=None
     if min(len(a),len(b))>=MIN_EVENTS and span>=MIN_SPAN:
@@ -305,6 +386,7 @@ def analyse(left,right,exact):
             'episode_detail_matches':episode_detail_matches,'reordered_matches':reordered_matches,
             'anchor_count':anchor_count,'anchor_distinct':len(anchors),
             'unmatched_seconds':sum(unmatched_durations) if all(v is not None for v in unmatched_durations) else None,
+            'missing_intervals_only':missing_intervals_only(unmatched_a,b) and missing_intervals_only(unmatched_b,a),
             'p95_start_delta_seconds':offsets[(len(offsets)*95+99)//100-1] if offsets else None,
             'parts_left':parts_left,'parts_right':parts_right,'raw_left_count':raw_left,'raw_right_count':raw_right,
             'duration_known':duration_known,
@@ -321,7 +403,7 @@ def auto_evidence(s,*,contextual=False):
     Contextual evidence is for initial merging of verified matching names;
     a held group's recovery continues to require strict evidence.
     """
-    if not (s['status']=='strong' and s['percent'] is not None and s['percent']>=98
+    if not (s['status']=='strong' and s['percent'] is not None and s['percent']>=95
             and s['matched']>=20 and s['distinct']>=8 and s['overlap_hours']>=24
             and not s['shift'] and not s['conflicts']
             and s['duration_known']*5>=s['matched']*4
@@ -330,6 +412,20 @@ def auto_evidence(s,*,contextual=False):
     left,right=s['unmatched_left'],s['unmatched_right']
     if not s.get('detail_matches',0) and not left and not right: return 'strict'
     if not contextual: return 'review'
+    # Sparse film schedules are unfairly penalized by event counts. Allow
+    # one confirmed gap (at most an hour and 2% of the common period) when
+    # the remaining records have especially strong independent anchors.
+    # This never permits a substituted programme occupying the same slot.
+    seconds=s.get('unmatched_seconds')
+    if (left+right==1 and s.get('missing_intervals_only') is True
+            and seconds is not None and 0<seconds<=min(3600,s['overlap_hours']*3600*.02)
+            and s['overlap_hours']>=48 and s.get('anchor_count',0)>=20
+            and s.get('anchor_count',0)*10>=s['matched']*7 and s.get('anchor_distinct',0)>=8
+            and s['duration_known']==s['matched']
+            and s.get('median_start_delta_seconds') is not None and s['median_start_delta_seconds']<=120
+            and s.get('p95_start_delta_seconds') is not None and s['p95_start_delta_seconds']<=300):
+        return 'gap'
+    if s['percent']<98: return 'review'
     # Contextual support must come from many independent, exact/episode
     # anchors spanning two days; a generic title prefix by itself is weak.
     if not (s['overlap_hours']>=48 and s['matched']>=50
@@ -342,7 +438,7 @@ def auto_evidence(s,*,contextual=False):
     # different programmes on both sides or an unknown/long missing block.
     if left+right:
         seconds=s.get('unmatched_seconds')
-        if (left+right!=1 or s['percent']<99 or seconds is None or seconds>900
+        if (left+right!=1 or s.get('missing_intervals_only') is not True or s['percent']<99 or seconds is None or seconds>900
                 or seconds>s['overlap_hours']*3600*.005):
             return 'review'
     return 'contextual'
