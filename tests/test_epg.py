@@ -351,6 +351,34 @@ class Tests(unittest.TestCase):
             revised=[Programme(p.start,'Revised '+p.title) for p in events]
             store.put('yandex',ch,start.date(),revised)
             self.assertEqual(store.snapshot()[1][0][3],'Revised 0')
+    def test_store_preserves_metadata_of_matching_broadcast(self):
+        for source in ('yandex','tricolor'):
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as d:
+                store=Store(Path(d)/'db'); ch=Channel('1','Test')
+                start=datetime(2026,12,13,10,tzinfo=timezone.utc)
+                end=start+timedelta(hours=1)
+                day=start.date()
+                scope='same-region'
+                def save(event,scope=scope):
+                    store.put(source,ch,day,[event],cache_scope=scope)
+                    return store.snapshot(now=start)[1][0]
+                original=Programme(start,'A',end,'Old description','News',episode='1')
+                save(original)
+                row=save(Programme(start,'A',end,episode='1'))
+                self.assertEqual(row[4:6],('Old description','News'))
+                self.assertEqual(ET.fromstring(store.xml({source},now=start)).find('programme').findtext('desc'),'Old description')
+                row=save(Programme(start,'A',end,'Updated description','Updated category',episode='1'))
+                self.assertEqual(row[4:6],('Updated description','Updated category'))
+                for replacement in (
+                    Programme(start,'Different title',end),
+                    Programme(start,'A',end+timedelta(minutes=5)),
+                    Programme(start,'A',end,episode='2'),
+                ):
+                    save(original)
+                    self.assertEqual(save(replacement)[4:6],('',''))
+                save(original)
+                self.assertEqual(save(Programme(start,'A',end),'new-region')[4:6],('',''))
+
     def test_store_rejects_invalid_sequence(self):
         with tempfile.TemporaryDirectory() as d:
             store=Store(Path(d)/'db'); ch=Channel('1','Test')

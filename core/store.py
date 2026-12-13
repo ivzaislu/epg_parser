@@ -83,6 +83,28 @@ class Store:
                         or datetime.fromisoformat(rows[0][2]) > datetime.fromisoformat(first)+tolerance
                         or datetime.fromisoformat(rows[-1][2]) < datetime.fromisoformat(last)-tolerance):
                         raise ValueError('Possible partial schedule; preserving previous data')
+                # Preserve only missing metadata of the exact same broadcast.
+                # Never borrow descriptions across a region change or a revised programme.
+                if any(not (r[5] or '').strip() or not (r[6] or '').strip() for r in rows):
+                    old={r[0]:r[1:] for r in c.execute("""
+                        SELECT p.start,p.stop,p.title,p.description,p.category,p.subtitle,p.episode
+                        FROM programmes p JOIN schedule_updates u
+                        ON u.channel=p.channel AND u.day=p.day
+                        WHERE p.channel=? AND p.day=? AND u.cache_scope IS ?
+                        """,(cid,day.isoformat(),cache_scope))}
+                    merged=[]
+                    for row in rows:
+                        prior=old.get(row[2])
+                        if prior and row[4]==prior[1] and row[3]==prior[0] and not any(
+                            new and previous and new!=previous
+                            for new,previous in ((row[7],prior[4]),(row[8],prior[5]))
+                        ):
+                            row=row[:5]+(
+                                row[5] if (row[5] or '').strip() else (prior[2] or ''),
+                                row[6] if (row[6] or '').strip() else (prior[3] or ''),
+                            )+row[7:]
+                        merged.append(row)
+                    rows=merged
             c.execute('''INSERT INTO channels(id,source,name,logo,name_verified) VALUES (?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET source=excluded.source,
                 name=CASE WHEN channels.name_verified=1 AND excluded.name_verified=0 THEN channels.name ELSE excluded.name END,
