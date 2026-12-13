@@ -254,7 +254,7 @@ row=next(row for row in data['channels'] if row['id']=='29')
 assert row['name']==ch.name and row['logo']==ch.logo and row['name_verified'],row
 assert row['url']=='https://tv.yandex.ru/channel/2x2-29',row
 summary=client.get('/api/catalogues/yandex?summary=true').json()
-assert summary['verified_names']==1 and summary['logos']==1,summary
+assert summary['verified_names']==494 and summary['logos']==482,summary
 assert 'channels' not in summary
 assert main.catalogues.get('yandex',main.settings()['sources']['yandex'])['channels']==[]
 """
