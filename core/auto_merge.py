@@ -18,10 +18,11 @@ def pair_id(item):
     return tuple(sorted((item['left']['id'],item['right']['id'])))
 
 
-def strict_eligible(item,groups,config,assignments,db,now):
+def strict_eligible(item,groups,config,assignments,db,now,*,extension=False):
     a,b=(groups[i] for i in pair_id(item))
     ma,mb=a['members'][0],b['members'][0]
-    if {ma['source'],mb['source']}!={'yandex','tricolor'}: return False
+    sources={ma['source'],mb['source']}
+    if not sources or not sources<={'yandex','tricolor'} or (not extension and len(sources)!=2): return False
     if not ma['name_verified'] or not mb['name_verified']: return False
     na,nb=normalized(ma['name']),normalized(mb['name'])
     if not quality_base(na) or quality_base(na)!=quality_base(nb) or shift(ma['name']) or shift(mb['name']): return False
@@ -30,10 +31,10 @@ def strict_eligible(item,groups,config,assignments,db,now):
     ca=config.get('sources',{}).get(ma['source'],{})
     cb=config.get('sources',{}).get(mb['source'],{})
     if not ca.get('enabled') or not cb.get('enabled') or ca.get('timezone')!=cb.get('timezone'): return False
-    y=ma if ma['source']=='yandex' else mb
-    # No automatic merge for any individually assigned regional variant.
-    if assignments.get(y['id'].split('.',1)[1]): return False
-    if str(config['sources']['yandex'].get('region'))!='213': return False
+    # No automatic merge for individually assigned regional variants.
+    for member in (ma,mb):
+        if member['source']=='yandex' and (assignments.get(member['id'].split('.',1)[1]) or
+                str(config['sources']['yandex'].get('region'))!='213'): return False
     s=item['schedule']
     if not safe_for_auto(s): return False
     # Require scoped, fresh evidence for every broadcast day contributing
@@ -63,36 +64,64 @@ def preview(channel_groups,config,now=None,*,db=None):
         with channel_groups.store.db() as conn:
             conn.execute('BEGIN')
             return preview(channel_groups,config,now,db=conn)
-    report=scan(channel_groups,now=now,db=db)
+    report=scan(channel_groups,now=now,db=db,include_members=True)
     groups={g['id']:g for g in channel_groups._list(db)}
     assignments={i:json.loads(raw) for i,raw in db.execute('SELECT channel,payload FROM channel_regions')} if db.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='channel_regions'").fetchone() else {}
-    # Count ALL remaining candidate edges, even weak ones. No transitive
-    # chain or ambiguous candidate can enter a batch.
-    degree=Counter(i for item in report['items'] for i in pair_id(item))
+    # Collapse raw evidence into logical edges. Multiple matches to the same
+    # established group are corroboration, not competing identities.
+    owners={m['id']:g['id'] for g in groups.values() for m in g['members']}
+    edges={}
+    for item in report['items']:
+        x,y=pair_id(item)
+        ids=tuple(sorted((owners[x],owners[y])))
+        if ids[0]==ids[1]: continue
+        edges.setdefault(ids,{})[(x,y)]=item
+    degree=Counter(i for ids in edges for i in ids)
+    excluded=set(channel_groups.exclusions(db))
     plans=[]
     if not report['truncated']:
-        for item in report['items']:
-            ids=pair_id(item)
-            if any(degree[i]!=1 for i in ids) or item['schedule']['status']!='strong': continue
+        for ids,items in edges.items():
+            if any(degree[i]!=1 for i in ids): continue
             a,b=(groups[i] for i in ids)
+            if len(a['members'])>1 and len(b['members'])>1: continue
+            extension=len(a['members'])>1 or len(b['members'])>1
+            if extension:
+                group,new=(a,b) if len(a['members'])>1 else (b,a)
+                if len(group['members'])>=50 or len(new['members'])!=1: continue
+                rid=new['id']
+                if any(m.get('missing') or tuple(sorted((m['id'],rid))) in excluded for m in group['members']): continue
+                item=items.get(tuple(sorted((group['primary'],rid))))
+                if not item or item['schedule']['status']!='strong': continue
+                # A known competing schedule anywhere in the group blocks
+                # expansion, even when the primary alone looks identical.
+                if any(i['schedule']['status']=='different' or i['schedule']['conflicts'] or i['schedule']['shift']
+                       for i in items.values()): continue
+                keep=group['id']; order=[m['id'] for m in group['members']]+[rid]
+                auto=True
+                for m in group['members']:
+                    evidence=items.get(tuple(sorted((m['id'],rid))))
+                    virtual={'id':m['id'],'members':[m],'custom_name':'','aliases':[],'tvg_ids':[]}
+                    if not evidence or not strict_eligible(evidence,{m['id']:virtual,rid:new},
+                                                            config,assignments,db,now,extension=True):
+                        auto=False
+                        break
+            else:
+                item=next(iter(items.values()))
+                if item['schedule']['status']!='strong': continue
+                order=sorted(ids,key=lambda i:(groups[i]['members'][0]['source']!='tricolor',i))
+                keep=next((i for i in ids if groups[i]['custom_name'] or groups[i]['tvg_ids'] or groups[i]['aliases']),order[0])
+                auto=strict_eligible(item,groups,config,assignments,db,now)
             try:
-                channel_groups._union([a,b],'aliases')
-                channel_groups._union([a,b],'tvg_ids')
+                channel_groups._union([groups[keep],b if keep==a['id'] else a],'aliases')
+                channel_groups._union([groups[keep],b if keep==a['id'] else a],'tvg_ids')
             except ValueError: continue
-            # Keep an existing customized identity if present; favor grouped
-            # Tricolor collection as primary, otherwise deterministic ID.
-            order=sorted(ids,key=lambda i:(groups[i]['members'][0]['source']!='tricolor',i))
-            keep=next((i for i in ids if groups[i]['custom_name'] or groups[i]['tvg_ids'] or groups[i]['aliases']),order[0])
+            s=item['schedule']
             plans.append({'ids':list(ids),'groups':[{'id':i,'revision':groups[i]['revision']} for i in ids],
                           'keep':keep,'priority':order,'name':groups[keep]['name'],
-                          'percent':item['schedule']['percent'],
-                          'matched':item['schedule']['matched'],
-                          'exact_percent':item['schedule']['exact_percent'],
-                          'format_matches':item['schedule']['format_matches'],
-                          'reason':item['reason'],
-                          'fingerprint':item.get('fingerprint'),
-                          'auto':strict_eligible(item,groups,config,assignments,db,now)})
+                          'percent':s['percent'],'matched':s['matched'],'exact_percent':s['exact_percent'],
+                          'format_matches':s['format_matches'],'reason':item['reason'],'fingerprint':item.get('fingerprint'),
+                          'extension':extension,'auto':auto})
     plans.sort(key=lambda p:(not p['auto'],-p['percent'],p['keep']))
     return {'plans':plans[:MAX_BATCH],'total':len(plans),'truncated':report['truncated'] or len(plans)>MAX_BATCH,
             'exclusions':[list(x) for x in channel_groups.exclusions(db)]}

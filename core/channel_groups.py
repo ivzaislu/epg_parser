@@ -68,6 +68,8 @@ class ChannelGroups:
             db.execute('BEGIN IMMEDIATE')
             if 'priority' not in {r[1] for r in db.execute('PRAGMA table_info(logical_members)')}:
                 db.execute('ALTER TABLE logical_members ADD COLUMN priority INTEGER NOT NULL DEFAULT 0')
+            if 'previous' not in {r[1] for r in db.execute('PRAGMA table_info(logical_merge_log)')}:
+                db.execute('ALTER TABLE logical_merge_log ADD COLUMN previous TEXT')
 
     @staticmethod
     def _raw(db):
@@ -202,6 +204,8 @@ class ChannelGroups:
         if any(gid not in rows or rows[gid]['revision']!=rev for gid,rev in requested.items()):
             raise Conflict('Состав или версии каналов изменились. Обновите список.')
         groups=[rows[keep]]+[rows[gid] for gid in requested if gid!=keep]
+        if len(groups[0]['members'])>1 and len(groups)==2:
+            return self._extend(db,groups[0],groups[1],data['priority'],mode,raw)
         if any(len(g['members'])!=1 or g['id']!=g['members'][0]['id'] or
                g['members'][0].get('missing') for g in groups):
             raise ValueError('Выберите одиночные каналы; существующую группу сначала разъедините')
@@ -224,6 +228,67 @@ class ChannelGroups:
         db.execute('INSERT INTO logical_merge_log(group_id,revision,mode,members,created_at) VALUES (?,?,?,?,?)',
                    (keep,revision,mode,json.dumps(order),datetime.now(timezone.utc).isoformat()))
         return next(g for g in self._list(db,raw) if g['id']==keep)
+
+    def _extend(self,db,group,new,order,mode,raw):
+        """Append one independent member, preserving all prior group metadata."""
+        gid=group['id']; rid=new['id']
+        old_order=[m['id'] for m in group['members']]
+        if (len(old_order)>=50 or len(new['members'])!=1 or
+            new['members'][0]['id']!=rid or any(m.get('missing') for m in group['members']+new['members'])):
+            raise ValueError('Можно добавить только один существующий одиночный канал; максимум 50 участников')
+        if order!=old_order+[rid]:
+            raise ValueError('При расширении сохраняется порядок существующих участников')
+        members=group['members']+new['members']
+        if any(m['source']=='demo' for m in members) and not all(m['source']=='demo' for m in members):
+            raise ValueError('Демонстрационные и реальные каналы нельзя объединять')
+        if mode!='manual' and any(tuple(sorted((m,rid))) in set(self.exclusions(db)) for m in old_order):
+            raise Conflict('Пара исключена из объединения')
+        aliases=self._union([group,new],'aliases')
+        tvg_ids=self._union([group,new],'tvg_ids')
+        previous={'group_aliases':group['aliases'],'group_tvg_ids':group['tvg_ids'],
+                  'new':{k:new[k] for k in ('id','custom_name','aliases','tvg_ids')}}
+        revision=max(group['revision'],new['revision'])+1
+        db.execute('DELETE FROM logical_channels WHERE id=?',(rid,))
+        db.execute('UPDATE logical_channels SET revision=? WHERE id=?',(revision,gid))
+        db.execute('INSERT INTO logical_members(raw_id,logical_id,priority) VALUES (?,?,?)',
+                   (rid,gid,len(old_order)))
+        db.execute('INSERT INTO logical_member_profiles VALUES (?,?,?,?,?)',
+                   (rid,gid,new['custom_name'],json.dumps(new['aliases'],ensure_ascii=False),
+                    json.dumps(new['tvg_ids'],ensure_ascii=False)))
+        db.execute('DELETE FROM logical_aliases WHERE logical_id=?',(gid,))
+        self._write_aliases(db,gid,aliases,tvg_ids)
+        db.execute('INSERT INTO logical_merge_log(group_id,revision,mode,members,created_at,previous) VALUES (?,?,?,?,?,?)',
+                   (gid,revision,'extend_'+mode,json.dumps(order),datetime.now(timezone.utc).isoformat(),
+                    json.dumps(previous,ensure_ascii=False)))
+        return next(g for g in self._list(db,raw) if g['id']==gid)
+
+    def _undo_extension(self,oid):
+        with self.store.db() as db:
+            db.execute('PRAGMA foreign_keys=ON')
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT group_id,revision,undone_at,previous FROM logical_merge_log WHERE id=?',(oid,)).fetchone()
+            if row is None: raise KeyError(oid)
+            gid,rev,undone,previous=row
+            group=next((g for g in self._list(db) if g['id']==gid),None)
+            if undone or not previous or not group or group['revision']!=rev:
+                raise Conflict('Группа изменилась. Используйте редактор.')
+            saved=json.loads(previous); new=saved['new']; rid=new['id']
+            if len(group['members'])<3 or group['members'][-1]['id']!=rid:
+                raise Conflict('Состав группы изменился')
+            revision=rev+1
+            db.execute('DELETE FROM logical_aliases WHERE logical_id=?',(gid,))
+            db.execute('DELETE FROM logical_member_profiles WHERE raw_id=? AND logical_id=?',(rid,gid))
+            db.execute('DELETE FROM logical_members WHERE raw_id=? AND logical_id=?',(rid,gid))
+            db.execute('UPDATE logical_channels SET revision=? WHERE id=?',(revision,gid))
+            self._write_aliases(db,gid,saved['group_aliases'],saved['group_tvg_ids'])
+            db.execute('INSERT INTO logical_channels VALUES (?,?,?,?)',(rid,new['custom_name'],rid,revision))
+            db.execute('INSERT INTO logical_members(raw_id,logical_id) VALUES (?,?)',(rid,rid))
+            self._write_aliases(db,rid,new['aliases'],new['tvg_ids'])
+            db.execute('UPDATE logical_merge_log SET undone_at=? WHERE id=?',(datetime.now(timezone.utc).isoformat(),oid))
+            # An explicitly undone extension must not be immediately re-applied.
+            db.executemany('INSERT OR IGNORE INTO logical_merge_exclusions VALUES (?,?)',
+                           [tuple(sorted((m['id'],rid))) for m in group['members'] if m['id']!=rid])
+            return [g for g in self._list(db) if g['id'] in (gid,rid)]
 
     def split(self,gid,data):
         """Restore separate IDs; existing aliases return to their original owners.
@@ -307,8 +372,9 @@ class ChannelGroups:
 
     def undo_merge(self,oid):
         with self.store.db() as db:
-            row=db.execute('SELECT group_id,revision,undone_at FROM logical_merge_log WHERE id=?',(oid,)).fetchone()
+            row=db.execute('SELECT group_id,revision,undone_at,previous FROM logical_merge_log WHERE id=?',(oid,)).fetchone()
         if row is None: raise KeyError(oid)
         if row[2]: raise Conflict('Объединение уже отменено')
+        if row[3]: return self._undo_extension(oid)
         # split checks the recorded revision under its own write transaction.
         return self.split(row[0],{'revision':row[1]})

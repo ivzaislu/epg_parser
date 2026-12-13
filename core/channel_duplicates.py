@@ -153,20 +153,31 @@ def compare(left,right):
     return result
 
 
-def scan(channel_groups,query='',now=None,*,db=None):
+def scan(channel_groups,query='',now=None,*,db=None,include_members=False):
     if db is None:
         with channel_groups.store.db() as conn:
             conn.execute('BEGIN')
-            return scan(channel_groups,query,now,db=conn)
+            return scan(channel_groups,query,now,db=conn,include_members=include_members)
     now=(now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     start=(now-timedelta(days=2)).replace(hour=0,minute=0,second=0,microsecond=0)
     end=(now+timedelta(days=2)).replace(hour=0,minute=0,second=0,microsecond=0)
-    groups=[g for g in channel_groups._list(db) if eligible(g)]
+    all_groups=channel_groups._list(db)
+    owners={m['id']:g['id'] for g in all_groups for m in g['members']}
+    groups=[g for g in all_groups if eligible(g)]
+    if include_members:
+        for g in all_groups:
+            if len(g['members'])<2: continue
+            for m in g['members']:
+                if m.get('missing'): continue
+                groups.append({'id':m['id'],'revision':g['revision'],'name':m['name'],
+                               'custom_name':'','aliases':g['aliases'] if m['id']==g['primary'] else [],
+                               'tvg_ids':[],'members':[m]})
     lookup={g['id']:g for g in groups}
     pairs,meta=candidates(groups,query)
     excluded=set(channel_groups.exclusions(db))
     before=len(pairs)
     pairs=[(a,b,r) for a,b,r in pairs if tuple(sorted((a['id'],b['id']))) not in excluded]
+    if include_members: pairs=[(a,b,r) for a,b,r in pairs if owners[a['id']]!=owners[b['id']]]
     meta['excluded_pairs']=before-len(pairs)
     # Index all eligible channels (within a fixed safety bound), not only
     # channels whose names already match. Reuse loaded events for scoring.
@@ -178,7 +189,7 @@ def scan(channel_groups,query='',now=None,*,db=None):
     extra=[]
     shift_rejected=0
     for (a,b),support in fingerprints.items():
-        if (a,b) in known: continue
+        if (a,b) in known or (include_members and owners[a]==owners[b]): continue
         sa,sb=shift(lookup[a]['members'][0]['name']),shift(lookup[b]['members'][0]['name'])
         if sa!=sb and (sa or sb):
             shift_rejected+=1

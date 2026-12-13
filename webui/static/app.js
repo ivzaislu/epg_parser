@@ -384,7 +384,7 @@ function renderBatch(){
     for(const [i,p] of batchPlans.entries()){
         const tr=el('tr'),pick=el('td'),check=document.createElement('input');check.type='checkbox';check.checked=batchSelected.has(i);check.disabled=batchBusy;
         check.onchange=()=>{if(check.checked)batchSelected.add(i);else batchSelected.delete(i);batchButtons()};pick.append(check);
-        const info=el('td');info.append(el('b',p.name),el('small',p.ids.join(' / ')),el('small','Сохранить: '+p.keep));
+        const info=el('td');info.append(el('b',p.name),el('small',p.ids.join(' / ')),el('small','Сохранить: '+p.keep));if(p.extension)info.append(el('small','Расширение группы · добавить '+p.priority[p.priority.length-1]+' в резерв'));
         const score=el('td');score.append(el('b',fmt(p.percent)+'% · '+fmt(p.matched)+' передач'),el('small',p.priority[0]),el('small',p.auto?'Строгое совпадение':'Ручное подтверждение'));if(p.format_matches)score.append(el('small','Точное '+fmt(p.exact_percent)+'% · объяснено '+fmt(p.format_matches)+' различий оформления'));if(p.reason==='schedule')score.append(el('small','Найдено по содержанию · разные имена требуют подтверждения'));
         tr.append(pick,info,score);body.append(tr)
     }
@@ -397,12 +397,12 @@ async function loadBatch(){
     try{
         const [plan,history]=await Promise.all([json('/api/channel-groups/merge-plan'),json('/api/channel-groups/merge-history')]);
         batchPlans=plan.plans;
-        $('channel-batch-status').textContent=fmt(plan.plans.length)+' пар · '+fmt(plan.plans.filter(p=>p.auto).length)+' строгих'+(plan.truncated?' · Результат ограничен; повторите после обработки.':'');
+        $('channel-batch-status').textContent=fmt(plan.plans.length)+' операций · '+fmt(plan.plans.filter(p=>p.extension).length)+' расширений групп · '+fmt(plan.plans.filter(p=>p.auto).length)+' строгих'+(plan.truncated?' · Результат ограничен; повторите после обработки.':'');
         const ex=$('channel-batch-exclusions');ex.replaceChildren();
         for(const ids of plan.exclusions){const row=el('div',undefined,'channel-priority-row'),b=el('button','Вернуть в поиск','secondary');b.type='button';b.onclick=async()=>{if(batchBusy)return;try{await setMergeExclusion(ids,false);await loadBatch()}catch(e){$('channel-batch-status').textContent=e.message}};row.append(el('div',ids.join(' / ')),b);ex.append(row)}
         if(!plan.exclusions.length)ex.append(el('small','Нет исключений'));
         const log=$('channel-batch-history');log.replaceChildren();
-        for(const item of history.items){const row=el('div',undefined,'channel-priority-row'),info=el('div');info.append(el('b',item.group_id),el('small',item.members.join(' / ')),el('small',item.created_at.slice(0,16).replace('T',' ')+' UTC · '+({manual:'Вручную',batch:'Массовое',auto:'Авто'}[item.mode]||item.mode)+(item.undone_at?' · отменено':'')));const b=el('button','Отменить','secondary');b.type='button';b.disabled=!item.can_undo;b.onclick=async()=>{if(batchBusy||!confirm('Отменить это объединение?'))return;try{await api('/api/channel-groups/merge-history/'+item.id+'/undo',{method:'POST'});await loadChannelLibrary();await loadBatch()}catch(e){$('channel-batch-status').textContent=e.message}};row.append(info,b);log.append(row)}
+        for(const item of history.items){const row=el('div',undefined,'channel-priority-row'),info=el('div');info.append(el('b',item.group_id),el('small',item.members.join(' / ')),el('small',item.created_at.slice(0,16).replace('T',' ')+' UTC · '+({manual:'Вручную',batch:'Массовое',auto:'Авто',extend_manual:'Расширение вручную',extend_batch:'Расширение группы',extend_auto:'Авторасширение'}[item.mode]||item.mode)+(item.undone_at?' · отменено':'')));const b=el('button','Отменить','secondary');b.type='button';b.disabled=!item.can_undo;b.onclick=async()=>{if(batchBusy||!confirm('Отменить это объединение?'))return;try{await api('/api/channel-groups/merge-history/'+item.id+'/undo',{method:'POST'});await loadChannelLibrary();await loadBatch()}catch(e){$('channel-batch-status').textContent=e.message}};row.append(info,b);log.append(row)}
         if(!history.items.length)log.append(el('small','Нет операций'));
     }catch(e){$('channel-batch-status').textContent=e.message}
     finally{batchBusy=false;renderBatch()}
