@@ -253,6 +253,36 @@
       "region": "1092",
       "timezone": "Europe/Moscow",
       "url": "https://tv.yandex.ru/channel/ntrk-ingushetiya-1186"
+    },
+    {
+      "id": "1261",
+      "region": "11080",
+      "timezone": "Europe/Moscow",
+      "url": "https://tv.yandex.ru/channel/tvs-9-kanal-1261"
+    },
+    {
+      "id": "1198",
+      "region": "63",
+      "timezone": "Asia/Irkutsk",
+      "url": "https://tv.yandex.ru/channel/weacom-1198"
+    },
+    {
+      "id": "1158",
+      "region": "63",
+      "timezone": "Asia/Irkutsk",
+      "url": "https://tv.yandex.ru/channel/tivisi-hd-1158"
+    },
+    {
+      "id": "1197",
+      "region": "65",
+      "timezone": "Asia/Novosibirsk",
+      "url": "https://tv.yandex.ru/channel/8-kanal-1197"
+    },
+    {
+      "id": "1116",
+      "region": "172",
+      "timezone": "Asia/Yekaterinburg",
+      "url": "https://tv.yandex.ru/channel/utv-1116"
     }
   ]
 }

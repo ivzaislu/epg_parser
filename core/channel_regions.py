@@ -82,6 +82,7 @@ CITIES=[
     {'name':'Альметьевск','region':'11121','timezone':'Europe/Moscow'},
     {'name':'Севастополь','region':'959','timezone':'Europe/Simferopol'},
     {'name':'Ханты-Мансийск','region':'57','timezone':'Asia/Yekaterinburg'},
+    {'name':'Арзамас','region':'11080','timezone':'Europe/Moscow'},
 ]
 PATH=re.compile(r'^/(?:(\d{1,8})/)?channel/([a-zA-Z0-9_-]+)-(\d+)/?$')
 
