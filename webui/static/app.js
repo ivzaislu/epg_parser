@@ -8,6 +8,7 @@ let currentPage='overview', channelData=[], sourceData=[], status={}, guideReque
 let exportSelectionData=null,exportDraft={},exportDirty=false,exportSelectionBusy=false;
 let libraryData=[],librarySeq=0,editingChannel=null,channelEditorBusy=false;
 const channelSelection=new Set();let editingPriority=[],mergeDraft=[],mergeBusy=false;
+let duplicateData=null,duplicateBusy=false;
 let dashboardConnected=false,lastDashboard=null;
 // UI state helpers; the page window is independent of the full filtered dataset.
 const listPages=new Map();
@@ -274,8 +275,8 @@ $('channel-editor-split').onclick=async()=>{
     finally{channelEditorBusy=false;$('channel-editor-split').disabled=false;$('channel-editor-save').disabled=false;$('channel-editor-close').disabled=false}
 };
 function mergeError(message){const out=$('channel-merge-error');out.textContent=message;out.hidden=!message}
-$('channel-merge-open').onclick=()=>{
-    mergeDraft=[...channelSelection].map(id=>libraryData.find(g=>g.id===id)).filter(g=>g&&canSelectChannel(g));
+function openChannelMerge(groups){
+    mergeDraft=groups.filter(g=>g&&canSelectChannel(g));
     if(mergeDraft.length<2)return;
     const root=$('channel-merge-list');root.replaceChildren();
     for(const g of mergeDraft)root.append(el('div',g.name+' · '+g.id,'channel-merge-row'));
@@ -284,7 +285,8 @@ $('channel-merge-open').onclick=()=>{
         for(const g of mergeDraft){const o=el('option',g.name+' · '+g.id);o.value=g.id;select.append(o)}
     }
     mergeError('');$('channel-merge-dialog').showModal()
-};
+}
+$('channel-merge-open').onclick=()=>openChannelMerge([...channelSelection].map(id=>libraryData.find(g=>g.id===id)));
 $('channel-merge-close').onclick=()=>{if(!mergeBusy)$('channel-merge-dialog').close()};
 $('channel-merge-dialog').addEventListener('cancel',e=>{if(mergeBusy)e.preventDefault()});
 $('channel-merge-save').onclick=async()=>{
@@ -299,6 +301,65 @@ $('channel-merge-save').onclick=async()=>{
     }catch(e){if($('channel-merge-dialog').open)mergeError(e.message);else feedback(e.message)}
     finally{mergeBusy=false;for(const id of ['channel-merge-save','channel-merge-close','channel-merge-keep','channel-merge-primary'])$(id).disabled=false}
 };
+const duplicateLabels={strong:'Высокое совпадение',uncertain:'Частичное совпадение',insufficient:'Недостаточно данных',different:'Расписания различаются'};
+function renderDuplicates(){
+    const body=$('channel-duplicates-rows');body.replaceChildren();
+    if(!duplicateData)return;
+    const filter=$('channel-duplicates-filter').value;
+    const items=duplicateData.items.filter(x=>!filter||x.schedule.status===filter);
+    for(const item of paginate('channel-duplicates',items,$('channel-duplicates-pager'),renderDuplicates)){
+        const tr=el('tr'),names=el('td'),comparison=el('td'),actions=el('td'),s=item.schedule;
+        for(const g of [item.left,item.right]){
+            names.append(el('b',g.name),el('small',sourceTitle(g.source)+' · '+g.id));
+            if(g.source_name!==g.name)names.append(el('small','У поставщика: '+g.source_name));
+        }
+        names.append(el('small',item.reason==='name'?'Совпадение имени / алиаса':'Совпадение без HD / SD / UHD / 4K'));
+        comparison.append(el('b',duplicateLabels[s.status],s.status==='different'?'duplicate-warning':''));
+        if(s.percent!==null)comparison.append(el('div',fmt(s.percent)+'% · '+fmt(s.matched)+' совпало'));
+        comparison.append(el('small',fmt(s.left_count)+' / '+fmt(s.right_count)+' передач · '+fmt(s.overlap_hours)+' ч общего периода'));
+        if(s.examples.length){
+            const details=el('details');details.append(el('summary','Примеры передач (UTC)'));
+            for(const e of s.examples)details.append(el('div',e.start.slice(0,16).replace('T',' ')+' / '+e.other_start.slice(11,16)+' · '+e.title));
+            comparison.append(details);
+        }
+        const b=el('button','Проверить и объединить','secondary');b.type='button';
+        // Even a conflicting result is reviewable through manual selection,
+        // but the suggestion itself must not offer a shortcut to merge it.
+        b.disabled=s.status==='different';
+        b.onclick=async()=>{
+            if(duplicateBusy)return;
+            b.disabled=true;
+            try{
+                await loadChannelLibrary();
+                const pair=[item.left,item.right].map(g=>libraryData.find(row=>row.id===g.id&&row.revision===g.revision&&canSelectChannel(row)));
+                if(pair.some(g=>!g)){throw Error('Каналы изменились. Повторите поиск.')}
+                $('channel-duplicates-dialog').close();openChannelMerge(pair);
+            }catch(e){$('channel-duplicates-status').textContent=e.message}
+            finally{b.disabled=s.status==='different'}
+        };
+        actions.append(b);tr.append(names,comparison,actions);body.append(tr)
+    }
+    if(!items.length){const tr=el('tr'),td=el('td','Нет совпадений по выбранному фильтру','muted');td.colSpan=3;tr.append(td);body.append(tr)}
+}
+async function scanDuplicates(){
+    if(duplicateBusy)return;
+    duplicateBusy=true;$('channel-duplicates-scan').disabled=true;
+    duplicateData=null;$('channel-duplicates-rows').replaceChildren();$('channel-duplicates-pager').replaceChildren();
+    $('channel-duplicates-status').textContent='Сравнение локальных расписаний…';
+    try{
+        const q=$('channel-duplicates-query').value.trim();
+        duplicateData=await json('/api/channel-groups/duplicates?q='+encodeURIComponent(q));
+        const d=duplicateData;
+        $('channel-duplicates-status').textContent=fmt(d.items.length)+' из '+fmt(d.total_candidates)+' пар · '+fmt(d.shift_conflicts)+' исключено из-за обозначений часового сдвига · '+d.window_start.slice(0,10)+' — '+d.window_end.slice(0,10)+' UTC'+(d.truncated?' · Результат ограничен, уточните поиск.':'');
+        resetListPage('channel-duplicates');renderDuplicates();
+    }catch(e){$('channel-duplicates-status').textContent=e.message}
+    finally{duplicateBusy=false;$('channel-duplicates-scan').disabled=false}
+}
+$('channel-duplicates-open').onclick=()=>{$('channel-duplicates-dialog').showModal();scanDuplicates()};
+$('channel-duplicates-close').onclick=()=>$('channel-duplicates-dialog').close();
+$('channel-duplicates-scan').onclick=scanDuplicates;
+$('channel-duplicates-query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();scanDuplicates()}});
+$('channel-duplicates-filter').onchange=()=>{resetListPage('channel-duplicates');renderDuplicates()};
 $('channel-library-refresh').onclick=()=>loadChannels().catch(e=>feedback(e.message));
 function filterGuideChannels(){const select=$('guide-channel'),selected=select.value,q=$('guide-search').value.toLowerCase();const rows=channelData.filter(c=>c.id===selected||(c.name+' '+c.id).toLowerCase().includes(q));options(select,rows.map(c=>[c.id,c.name+' · '+c.source]),false)}
 $('guide-search').oninput=filterGuideChannels;

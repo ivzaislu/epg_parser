@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from webui import render_home
 from core.store import Store, archive_cutoff
 from core.channel_groups import ChannelGroups, Conflict as ChannelGroupConflict
+from core.channel_duplicates import scan as scan_channel_duplicates
 from core.export_selection import current_selection, validate_selection, included
 from core.export_cache import ExportCache
 from core.recovery import Recovery
@@ -492,6 +493,18 @@ def channel_group_view(group,allowed):
 def get_channel_groups():
     allowed=enabled()
     return {'channels':[channel_group_view(g,allowed) for g in channel_groups.all()]}
+
+duplicate_scan_lock=threading.Lock()
+
+@app.get('/api/channel-groups/duplicates')
+def channel_duplicates(q: str=''):
+    if len(q)>160: raise HTTPException(400,'Слишком длинный поиск')
+    if not duplicate_scan_lock.acquire(blocking=False):
+        raise HTTPException(409,'Поиск дубликатов уже выполняется')
+    try:
+        return scan_channel_duplicates(channel_groups,q)
+    finally:
+        duplicate_scan_lock.release()
 
 @app.put('/api/channel-groups/{group_id}')
 async def edit_channel_group(group_id: str,request: Request):

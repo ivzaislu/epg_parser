@@ -112,3 +112,18 @@ dialog.catalogue-editor::backdrop{background:rgba(0,0,0,.5)}
 #channel-merge-dialog .actions{margin-top:16px}
 #channel-merge-dialog select{width:100%;min-width:0}
 @media(max-width:600px){.channel-library-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Read-only duplicate review. The channel list does not expand. */
+.channel-duplicates-dialog{width:min(980px,calc(100% - 28px))}
+.channel-duplicates-dialog .overview-heading h2{margin:0}
+.channel-duplicates-dialog .filters{margin:12px 0}
+.channel-duplicates-table{max-height:54vh;border:1px solid var(--border);border-radius:8px}
+.channel-duplicates-table table{min-width:620px}
+.channel-duplicates-table td{vertical-align:top;overflow-wrap:anywhere}
+.channel-duplicates-table td:first-child{width:37%}
+.channel-duplicates-table td:last-child{width:170px}
+.channel-duplicates-table td small,.channel-duplicates-table td b{display:block}
+.channel-duplicates-table td b:not(:first-child){margin-top:8px}
+.channel-duplicates-table td button{font-size:13px;white-space:normal}
+.channel-duplicates-table details{font-size:12px;margin:6px 0}
+.duplicate-warning{color:var(--warning)}

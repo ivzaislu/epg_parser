@@ -50,6 +50,10 @@ assert next(c for c in json.loads(get('/api/channels')) if c['id']=='demo.1')['n
 assert ET.fromstring(get('/epg.xml')).find("channel[@id='demo.1']/display-name").text==original_name
 assert b'id="channel-editor"' in get("/")
 assert b'id="channel-merge-dialog"' in get("/")
+assert b'id="channel-duplicates-dialog"' in get("/")
+duplicate_result=json.loads(get('/api/channel-groups/duplicates'))
+assert isinstance(duplicate_result['items'],list) and duplicate_result['tolerance_minutes']==5
+assert len(json.loads(get('/api/channel-groups'))['channels'])==2
 assert b'id="fold-channels"' not in get("/")
 def group_post(path,payload):
     with urlopen(Request(BASE+path,data=json.dumps(payload).encode(),
