@@ -64,3 +64,29 @@ dialog.catalogue-editor::backdrop{background:rgba(0,0,0,.5)}
 .catalogue-editor-error{color:var(--warning)}
 @media(max-width:1050px){.source-layout{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px){.source-fields{grid-template-columns:minmax(0,1fr)}#sources .module-button{flex:1 1 120px}.source-layout .panel{padding:12px}.source-metrics b{font-size:18px}}
+
+/* Channel library: no collapsible outer panel. */
+#channels{max-width:1450px}
+.channel-library-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,180px));gap:10px;margin:12px 0 18px}
+.channel-library-metrics div{padding:10px 14px;background:var(--soft);border-radius:8px;min-width:0}
+.channel-library-metrics b,.channel-library-metrics small{display:block}
+.channel-library-metrics b{font-size:24px;font-variant-numeric:tabular-nums}
+.channel-library .filters{gap:10px}
+.channel-library-table{border:1px solid var(--border);border-radius:8px;max-height:65vh}
+.channel-library-table table{min-width:700px}
+.channel-library-table td{vertical-align:middle;overflow-wrap:anywhere}
+.channel-library-table td:nth-child(1){width:76px}
+.channel-library-table td:nth-child(3){width:23%}
+.channel-library-table td:nth-child(4){width:20%}
+.channel-library-table td:nth-child(5){width:160px}
+.channel-library-table td small{display:block;max-width:320px}
+.channel-library-actions button{font-size:13px;padding:6px 10px}
+.channel-library-actions a{display:block;font-size:12px;margin:6px 0 0 4px}
+.channel-raw-id{font-variant-numeric:tabular-nums}
+.channel-editor{width:min(580px,calc(100% - 28px));max-height:88dvh;overflow:auto;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:20px}
+.channel-editor::backdrop{background:rgba(0,0,0,.5)}
+.channel-editor-fields{display:grid;gap:8px;margin:16px 0}
+.channel-editor-fields label{display:grid;gap:5px;font-weight:600}
+.channel-editor-fields input,.channel-editor-fields textarea{width:100%;font:inherit;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:8px;resize:vertical;font-weight:400}
+#channel-editor-error{color:var(--warning);overflow-wrap:anywhere}
+@media(max-width:480px){.channel-library-metrics div{padding:8px}.channel-library-metrics b{font-size:18px}}

@@ -6,6 +6,7 @@ const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefine
 const titles={overview:'Обзор',sources:'Источники',channels:'Телеканалы',picons:'Пиконы',guide:'Телепрограмма',queue:'Очередь сбора',logs:'Журнал',export:'Экспорт',settings:'Настройки',system:'Система'};
 let currentPage='overview', channelData=[], sourceData=[], status={}, guideRequest=0, refreshing=false;
 let exportSelectionData=null,exportDraft={},exportDirty=false,exportSelectionBusy=false;
+let libraryData=[],librarySeq=0,editingChannel=null,channelEditorBusy=false;
 let dashboardConnected=false,lastDashboard=null;
 // UI state helpers; the page window is independent of the full filtered dataset.
 const listPages=new Map();
@@ -162,17 +163,86 @@ $('source-module-list').addEventListener('click',e=>{const b=e.target.closest('b
 try{const remembered=sessionStorage.getItem('epg-source-module');if([...$('source-picker').options].some(o=>o.value===remembered))$('source-picker').value=remembered}catch{}
 showSource();
 async function loadSources(){sourceData=await json('/api/sources');const picker=$('source-picker');const chosen=picker.value;options(picker,sourceData.map(s=>[s.id,s.title]),false);if(sourceData.some(s=>s.id===chosen))picker.value=chosen;else if(sourceData.some(s=>s.id==='yandex'))picker.value='yandex';renderModuleList();showSource();options($('channel-source'),sourceData.map(s=>[s.id,s.title]),true);options($('log-source'),sourceData.map(s=>[s.id,s.title]),true);options($('picon-list-source'),sourceData.map(s=>[s.id,s.title]),true);syncQueueTabs();if(currentPage==='queue'){renderQueue();await loadDiagnostics()}renderSources()}
-function renderChannels(){const q=$('channel-search').value.toLowerCase(),s=$('channel-source').value,sort=$('channel-sort').value;const filtered=channelData.filter(c=>(!s||c.source===s)&&(c.name+' '+c.id).toLowerCase().includes(q)).sort((a,b)=>a[sort].localeCompare(b[sort],'ru',{numeric:true}));$('channel-count').textContent=fmt(filtered.length)+' каналов по фильтру';$('channels-fold-count').textContent=fmt(channelData.length)+' каналов';const body=$('channel-rows');body.replaceChildren();for(const c of paginate('channels',filtered,$('channels-pager'),renderChannels)){const tr=el('tr');const td=el('td');const a=el('a','Программа');a.href='#guide';a.onclick=()=>{openFold('fold-guide');$('guide-search').value='';filterGuideChannels();$('guide-channel').value=c.id;$('guide-mode').value='list';renderGuide()};td.append(a);const pic=el('td');pic.append(piconImg(c));tr.append(pic,el('td',c.name+(c.name_verified?'':' · не подтверждено')),el('td',c.id),el('td',c.source),td);body.append(tr)}}
+function renderChannels(){
+    const q=$('channel-search').value.trim().toLowerCase(),source=$('channel-source').value,sort=$('channel-sort').value,filter=$('channel-custom-filter').value;
+    $('channels-total').textContent=fmt(libraryData.length);
+    $('channels-raw-total').textContent=fmt(libraryData.reduce((n,g)=>n+g.members.length,0));
+    $('channels-alias-total').textContent=fmt(libraryData.reduce((n,g)=>n+g.aliases.length+g.tvg_ids.length,0));
+    const primary=g=>g.members.find(m=>m.id===g.primary);
+    const matches=g=>(!source||g.members.some(m=>m.source===source))&&
+        (!filter||(filter==='custom'?g.revision>0:filter==='alias'?g.aliases.length+g.tvg_ids.length>0:!primary(g)?.name_verified))&&
+        [g.name,g.id,...g.aliases,...g.tvg_ids,...g.members.flatMap(m=>[m.name,m.id])].join(' ').toLowerCase().includes(q);
+    const sortKey=g=>sort==='source'?(primary(g)?.source||''):g[sort];
+    const rows=libraryData.filter(matches).sort((a,b)=>sortKey(a).localeCompare(sortKey(b),'ru',{numeric:true})||a.id.localeCompare(b.id));
+    $('channel-count').textContent=fmt(rows.length)+' из '+fmt(libraryData.length)+' каналов';
+    const body=$('channel-rows');body.replaceChildren();
+    for(const g of paginate('channels',rows,$('channels-pager'),renderChannels)){
+        const member=primary(g),tr=el('tr'),pic=el('td'),name=el('td'),src=el('td'),aliases=el('td'),actions=el('td');
+        pic.append(piconImg(member));
+        name.append(el('b',g.name),el('small',g.id,'channel-raw-id'));
+        if(g.custom_name&&member&&g.custom_name!==member.name)name.append(el('small','У поставщика: '+member.name));
+        else if(member&&!member.name_verified)name.append(el('small','Название не подтверждено'));
+        for(const m of g.members){src.append(el('div',sourceTitle(m.source)+(m.id===g.primary&&g.members.length>1?' · основной':'')),el('small',m.id+(m.enabled?'':' · выключен')))}
+        const total=g.aliases.length+g.tvg_ids.length;
+        aliases.append(el('span',total?fmt(total):'—'));
+        if(total)aliases.append(el('small',[...g.aliases,...g.tvg_ids].slice(0,2).join(', ')+(total>2?' …':'')));
+        const edit=el('button','Редактировать','secondary');edit.type='button';edit.onclick=()=>openChannelEditor(g);actions.append(edit);
+        if(member?.enabled&&!member.missing){const a=el('a','Программа');a.href='#guide';a.onclick=()=>{openFold('fold-guide');$('guide-search').value='';filterGuideChannels();$('guide-channel').value=member.id;$('guide-mode').value='list';renderGuide()};actions.append(a)}
+        actions.className='channel-library-actions';
+        tr.append(pic,name,src,aliases,actions);body.append(tr)
+    }
+}
+async function loadChannelLibrary(){
+    const seq=++librarySeq;
+    try{const d=await json('/api/channel-groups');if(seq!==librarySeq)return;libraryData=d.channels;renderChannels()}
+    catch(e){if(seq===librarySeq)$('channel-count').textContent='Не удалось загрузить список: '+e.message;throw e}
+}
+function channelEditorError(message){const out=$('channel-editor-error');out.textContent=message;out.hidden=!message}
+function openChannelEditor(group){
+    editingChannel=group;channelEditorError('');
+    $('channel-editor-id').textContent=group.id;
+    $('channel-editor-name').value=group.custom_name;
+    $('channel-editor-name').placeholder=group.members.find(m=>m.id===group.primary)?.name||group.name;
+    $('channel-editor-aliases').value=group.aliases.join('\n');
+    $('channel-editor-tvg').value=group.tvg_ids.join('\n');
+    const members=$('channel-editor-members');members.replaceChildren();
+    for(const m of group.members)members.append(el('div',sourceTitle(m.source)+' · '+m.id+' · '+m.name,'muted'));
+    $('channel-editor').showModal();
+}
+function closeChannelEditor(){
+    if(channelEditorBusy)return;
+    const g=editingChannel;
+    const dirty=g&&($('channel-editor-name').value!==g.custom_name||$('channel-editor-aliases').value!==g.aliases.join('\n')||$('channel-editor-tvg').value!==g.tvg_ids.join('\n'));
+    if(!dirty||confirm('Закрыть редактор без сохранения?')){$('channel-editor').close();editingChannel=null}
+}
+$('channel-editor-close').onclick=closeChannelEditor;
+$('channel-editor').addEventListener('cancel',e=>{e.preventDefault();closeChannelEditor()});
+$('channel-editor-save').onclick=async()=>{
+    if(!editingChannel||channelEditorBusy)return;
+    const values=id=>$(id).value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    const g=editingChannel,data={name:$('channel-editor-name').value,aliases:values('channel-editor-aliases'),tvg_ids:values('channel-editor-tvg'),revision:g.revision};
+    channelEditorBusy=true;channelEditorError('');
+    $('channel-editor-save').disabled=true;$('channel-editor-close').disabled=true;
+    for(const id of ['channel-editor-name','channel-editor-aliases','channel-editor-tvg'])$(id).disabled=true;
+    try{
+        const saved=await (await api('/api/channel-groups/'+encodeURIComponent(g.id),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).json();
+        editingChannel=null;$('channel-editor').close();
+        libraryData=libraryData.map(row=>row.id===saved.id?saved:row);renderChannels();
+        feedback('Название и алиасы сохранены');await loadChannelLibrary();
+    }catch(e){if($('channel-editor').open)channelEditorError(e.message);else feedback(e.message)}
+    finally{channelEditorBusy=false;$('channel-editor-save').disabled=false;$('channel-editor-close').disabled=false;for(const id of ['channel-editor-name','channel-editor-aliases','channel-editor-tvg'])$(id).disabled=false}
+};
+$('channel-library-refresh').onclick=()=>loadChannels().catch(e=>feedback(e.message));
 function filterGuideChannels(){const select=$('guide-channel'),selected=select.value,q=$('guide-search').value.toLowerCase();const rows=channelData.filter(c=>c.id===selected||(c.name+' '+c.id).toLowerCase().includes(q));options(select,rows.map(c=>[c.id,c.name+' · '+c.source]),false)}
 $('guide-search').oninput=filterGuideChannels;
-async function loadChannels(){channelData=await json('/api/channels');channelData.sort((a,b)=>a.name.localeCompare(b.name,'ru',{numeric:true}));const items=channelData.map(c=>[c.id,c.name+' · '+c.source]);filterGuideChannels();const chosen=[...$('grid-channels').selectedOptions].map(o=>o.value);options($('grid-channels'),items,false);[...$('grid-channels').options].forEach((o,i)=>o.selected=chosen.length?chosen.includes(o.value):i<4);if(currentPage==='channels')renderChannels();if(currentPage==='guide')await renderGuide()}
+async function loadChannels(){channelData=await json('/api/channels');channelData.sort((a,b)=>a.name.localeCompare(b.name,'ru',{numeric:true}));const items=channelData.map(c=>[c.id,c.name+' · '+c.source]);filterGuideChannels();const chosen=[...$('grid-channels').selectedOptions].map(o=>o.value);options($('grid-channels'),items,false);[...$('grid-channels').options].forEach((o,i)=>o.selected=chosen.length?chosen.includes(o.value):i<4);if(currentPage==='channels')await loadChannelLibrary();if(currentPage==='guide')await renderGuide()}
 function displayTime(s){return s?s.slice(11,16):'—'}
 function eventDescription(e){return [e.subtitle,e.category,e.rating,e.episode,e.description].filter(Boolean).join(' · ')}
 function safeImage(url){try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null}catch{return null}}
 function listGuide(events,out){const ch=channelData.find(c=>c.id===$('guide-channel').value),heading=el('div',undefined,'picon-heading');heading.append(piconImg(ch),el('h3',ch?.name||''));out.append(heading);const table=el('table'),head=el('tr');for(const t of ['Начало / конец (UTC)','Передача'])head.append(el('th',t));table.append(head);for(const e of events){const tr=el('tr'),info=el('td');if($('guide-images').checked&&safeImage(e.image)){const img=el('img',undefined,'poster');img.src=safeImage(e.image);img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer';info.append(img)}info.append(el('b',e.title));const description=eventDescription(e);if(description){const details=el('details');details.append(el('summary','Описание'),el('div',description,'muted'));info.append(details)}tr.append(el('td',displayTime(e.start)+' – '+displayTime(e.stop)),info);table.append(tr)}const wrap=el('div',undefined,'table-wrap');wrap.append(table);out.append(wrap)}
 function gridGuide(events,ids,out){const sc=el('div',undefined,'timeline-scroll'),tl=el('div',undefined,'timeline');sc.append(tl);const header=el('div',undefined,'timeline-row'),track=el('div',undefined,'timeline-track');header.append(el('div','UTC','timeline-name'),track);for(let h=0;h<24;h++){const t=el('span',String(h).padStart(2,'0')+':00','hour');t.style.left=(h/24*100)+'%';track.append(t)}tl.append(header);const base=Date.parse($('guide-day').value+'T00:00:00Z'),day=86400000;for(const id of ids){const row=el('div',undefined,'timeline-row'),tr=el('div',undefined,'timeline-track');const c=channelData.find(c=>c.id===id),name=el('div',undefined,'timeline-name');name.append(piconImg(c),el('div',c?.name||id));row.append(name,tr);for(const e of events.filter(x=>x.channel===id)){const start=Math.max(0,Date.parse(e.start)-base),end=e.stop?Math.min(day,Date.parse(e.stop)-base):start;const p=el('button',e.stop?e.title:'','event'+(e.stop?'':' unknown'));p.style.left=(start/day*100)+'%';p.style.width=(Math.max(0,end-start)/day*100)+'%';p.title=displayTime(e.start)+' – '+displayTime(e.stop)+' '+e.title;p.setAttribute('aria-label',p.title);p.onclick=()=>feedback(p.title+' · '+eventDescription(e));tr.append(p)}tl.append(row)}out.append(sc)}
 async function renderGuide(){const seq=++guideRequest,mode=$('guide-mode').value; $('grid-picker').hidden=mode!=='grid';$('guide-channel').disabled=mode==='grid';const ids=mode==='grid'?[...$('grid-channels').selectedOptions].map(o=>o.value):[$('guide-channel').value].filter(Boolean);const out=$('guide-output');out.replaceChildren();if(!ids.length||!$('guide-day').value){out.textContent='Выбери канал и дату';return}if(ids.length>8){out.textContent='Выбери не более 8 каналов';return}try{const events=await json('/api/guide?day='+encodeURIComponent($('guide-day').value)+'&ids='+encodeURIComponent(ids.join(',')));if(seq!==guideRequest)return;out.replaceChildren();if(!events.length){out.textContent='Нет сохранённых передач на эту дату';return}if(mode==='list')listGuide(events,out);else gridGuide(events,ids,out)}catch(e){if(seq===guideRequest)out.textContent=e.message}}
-$('guide-day').value=new Date().toISOString().slice(0,10);for(const id of ['guide-day','guide-mode','guide-channel','grid-channels','guide-images'])$(id).onchange=renderGuide;for(const id of ['channel-search','channel-source','channel-sort'])$(id).addEventListener('input',()=>{resetListPage('channels');renderChannels()});$('log-source').onchange=renderLogs;$('log-search').oninput=renderLogs;
+$('guide-day').value=new Date().toISOString().slice(0,10);for(const id of ['guide-day','guide-mode','guide-channel','grid-channels','guide-images'])$(id).onchange=renderGuide;for(const id of ['channel-search','channel-source','channel-sort','channel-custom-filter'])$(id).addEventListener('input',()=>{resetListPage('channels');renderChannels()});$('log-source').onchange=renderLogs;$('log-search').oninput=renderLogs;
 $('xml-url').value=location.origin+'/epg.xml';$('gz-url').value=location.origin+'/epg.xml.gz';document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=async()=>{const field=$(b.dataset.copy);try{await navigator.clipboard.writeText(field.value);feedback('Ссылка скопирована')}catch{field.select();feedback('Выделено: скопируй ссылку вручную')}});
 document.querySelectorAll('form').forEach(f=>f.addEventListener('submit',async e=>{e.preventDefault();const button=f.querySelector('button');if(button)button.disabled=true;try{await api(f.action,{method:'POST',body:new URLSearchParams(new FormData(f))});if(new URL(f.action).pathname==='/settings-common'||new URL(f.action).pathname.startsWith('/settings/')){location.reload();return}feedback('Команда принята');await loadSources();await refresh()}catch(err){feedback(err.message)}finally{if(button)button.disabled=false;$('start').disabled=!dashboardConnected||!!status.running||!!status.picons_running;$('stop').disabled=!dashboardConnected||!!status.paused;renderSources()}}));
 

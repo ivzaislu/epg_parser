@@ -35,6 +35,20 @@ assert programmes and programmes[0]["subtitle"] and programmes[0]["category"] an
 assert "image" in programmes[0]
 channels=json.loads(get("/api/channels"))
 assert channels and "logo" in channels[0]
+from urllib.request import Request
+groups=json.loads(get('/api/channel-groups'))['channels']
+assert len(groups)==len(channels) and all(g['revision']==0 for g in groups),groups
+group=next(g for g in groups if g['id']=='demo.1')
+original_name=group['name']
+payload={'name':'Custom demo','aliases':['Demo alias'],'tvg_ids':['demo-playlist-id'],'revision':0}
+with urlopen(Request(BASE+'/api/channel-groups/demo.1',data=json.dumps(payload).encode(),
+                     method='PUT',headers={'Content-Type':'application/json'}),timeout=5) as response:
+    saved=json.load(response)
+assert saved['name']=='Custom demo' and saved['revision']==1
+assert saved['members'][0]['name']==original_name
+assert next(c for c in json.loads(get('/api/channels')) if c['id']=='demo.1')['name']==original_name
+assert ET.fromstring(get('/epg.xml')).find("channel[@id='demo.1']/display-name").text==original_name
+assert b'id="channel-editor"' in get("/")
 assert b'name="images"' in get("/")
 assert ET.fromstring(gzip.decompress(get("/epg.xml.gz"))).tag == "tv"
 sources=json.loads(get("/api/sources"))

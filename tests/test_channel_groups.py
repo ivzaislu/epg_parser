@@ -1,0 +1,83 @@
+import tempfile
+import unittest
+from datetime import datetime,timezone,timedelta
+from pathlib import Path
+from core.store import Store
+from core.models import Channel,Programme
+from core.channel_groups import ChannelGroups,Conflict
+
+
+class ChannelGroupTests(unittest.TestCase):
+    def setUp(self):
+        temp=tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.store=Store(Path(temp.name)/'epg.sqlite')
+        self.groups=ChannelGroups(self.store)
+        self.now=datetime.now(timezone.utc)
+        self.day=self.now.date()
+        self.events=[Programme(self.now,'Broadcast',self.now+timedelta(hours=1))]
+        for source,cid in [('yandex','29'),('tricolor','18_2x2')]:
+            self.store.put(source,Channel(cid,'2x2',name_verified=True),self.day,self.events)
+
+    def get(self,cid):
+        return next(g for g in self.groups.all() if g['id']==cid)
+
+    def data(self,**kw):
+        return dict({'name':'2х2 HD','aliases':['2x2 HD','Дважды два'],
+                     'tvg_ids':['2x2.ru'],'revision':0},**kw)
+
+    def test_virtual_singletons_and_idempotent_schema(self):
+        self.assertEqual(len(self.groups.all()),2)
+        self.assertEqual(self.get('yandex.29')['revision'],0)
+        with self.store.db() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM logical_channels').fetchone()[0],0)
+        self.assertEqual(ChannelGroups(self.store).all(),self.groups.all())
+
+    def test_edit_persists_without_touching_source_or_xml(self):
+        before=self.store.xml({'yandex','tricolor'},now=self.now)
+        saved=self.groups.update('yandex.29',self.data(),('yandex','tricolor'))
+        self.assertEqual(saved['id'],'yandex.29')
+        self.assertEqual(saved['revision'],1)
+        self.assertEqual(saved['name'],'2х2 HD')
+        self.assertEqual(saved['members'][0]['name'],'2x2')
+        self.assertEqual(self.store.xml({'yandex','tricolor'},now=self.now),before)
+        self.store.put('yandex',Channel('29','2x2 new',name_verified=True),self.day,self.events)
+        self.assertEqual(ChannelGroups(self.store).all()[0]['revision'],1)
+        self.assertEqual(self.get('yandex.29')['name'],'2х2 HD')
+        reset=self.groups.update('yandex.29',self.data(name='',aliases=[],tvg_ids=[],revision=1))
+        self.assertEqual(reset['name'],'2x2 new')
+        self.assertEqual(reset['revision'],2)
+
+    def test_conflicts_rollback(self):
+        self.groups.update('yandex.29',self.data())
+        with self.assertRaises(Conflict):
+            self.groups.update('tricolor.18_2x2',self.data(tvg_ids=['2X2.RU']))
+        self.assertEqual(self.get('tricolor.18_2x2')['revision'],0)
+        with self.assertRaises(Conflict):
+            self.groups.update('yandex.29',self.data(name='Stale'))
+        self.assertEqual(self.get('yandex.29')['name'],'2х2 HD')
+        for alias in ['tricolor.18_2x2','yandex.future','tv.future','future.1']:
+            with self.assertRaises(Conflict):
+                self.groups.update('tricolor.18_2x2',self.data(tvg_ids=[alias]),('future',))
+
+    def test_validation(self):
+        for data in [self.data(aliases=['Same','same']),self.data(name='bad\nname'),
+                     self.data(revision=True),self.data(tvg_ids=['a']*51)]:
+            with self.assertRaises(ValueError):
+                self.groups.update('yandex.29',data)
+        with self.assertRaises(KeyError):
+            self.groups.update('unknown.1',self.data())
+
+    def test_model_supports_multiple_members_without_merging_raw_data(self):
+        with self.store.db() as db:
+            db.execute("INSERT INTO logical_channels VALUES ('yandex.29','2x2','yandex.29',1)")
+            db.executemany("INSERT INTO logical_members VALUES (?,'yandex.29')",
+                           [('yandex.29',),('tricolor.18_2x2',)])
+        groups=self.groups.all()
+        self.assertEqual(len(groups),1)
+        self.assertEqual(len(groups[0]['members']),2)
+        self.assertEqual(len(self.store.snapshot(now=self.now)[0]),2)
+        self.assertEqual(len(self.store.snapshot(now=self.now)[1]),2)
+        saved=self.groups.update('yandex.29',self.data(revision=1))
+        self.assertEqual(len(saved['members']),2)
+        self.assertEqual(saved['primary'],'yandex.29')

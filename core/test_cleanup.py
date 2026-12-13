@@ -11,6 +11,12 @@ def remove_demo_data(store,picons):
             ids.update(r[0] for r in db.execute(f"SELECT DISTINCT channel FROM {table} WHERE channel LIKE 'demo.%'"))
         for table in ('programmes','schedule_updates','picon_attempts','picon_processing'):
             db.execute(f"DELETE FROM {table} WHERE channel LIKE 'demo.%'")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='logical_channels'").fetchone():
+            demo_groups=[r[0] for r in db.execute("SELECT id FROM logical_channels WHERE primary_member LIKE 'demo.%' AND NOT EXISTS (SELECT 1 FROM logical_members m WHERE m.logical_id=logical_channels.id AND m.raw_id NOT LIKE 'demo.%')")]
+            for gid in demo_groups:
+                db.execute('DELETE FROM logical_aliases WHERE logical_id=?',(gid,))
+                db.execute('DELETE FROM logical_members WHERE logical_id=?',(gid,))
+                db.execute('DELETE FROM logical_channels WHERE id=?',(gid,))
         db.execute("DELETE FROM channels WHERE source='demo' AND id LIKE 'demo.%'")
         db.execute("DELETE FROM source_catalogues WHERE source='demo'")
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='module_catalogues'").fetchone():

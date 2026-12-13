@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from webui import render_home
 from core.store import Store, archive_cutoff
+from core.channel_groups import ChannelGroups, Conflict as ChannelGroupConflict
 from core.export_selection import current_selection, validate_selection, included
 from core.export_cache import ExportCache
 from core.recovery import Recovery
@@ -44,6 +45,7 @@ progress=Progress(store)
 recovery=Recovery(store)
 regions=Regions(store)
 catalogues=Catalogues(store)
+channel_groups=ChannelGroups(store)
 picons=Picons(store,DATA/'picons')
 export_cache=ExportCache(store.path,picons.root)
 overview=Overview(store,DATA)
@@ -481,6 +483,28 @@ def channels():
     with store.db() as c: rows=c.execute('SELECT id,source,name,logo,name_verified FROM channels ORDER BY id').fetchall()
     allowed=enabled()
     return [{'id':r[0],'source':r[1],'name':r[2],'logo':picons.url(r[0]) or image_url(r[3]),'picon':picons.url(r[0]),'remote_logo':image_url(r[3]),'name_verified':bool(r[4])} for r in rows if r[1] in allowed]
+def channel_group_view(group,allowed):
+    return {**group,'members':[{**m,'logo':image_url(m['logo']),
+            'picon':picons.url(m['id']),'enabled':m['source'] in allowed}
+            for m in group['members']]}
+
+@app.get('/api/channel-groups')
+def get_channel_groups():
+    allowed=enabled()
+    return {'channels':[channel_group_view(g,allowed) for g in channel_groups.all()]}
+
+@app.put('/api/channel-groups/{group_id}')
+async def edit_channel_group(group_id: str,request: Request):
+    body=await request.body()
+    if len(body)>65536: raise HTTPException(400,'Слишком большой запрос')
+    try:
+        data=json.loads(body)
+        group=await run_in_threadpool(channel_groups.update,group_id,data,tuple(REGISTRY))
+        return channel_group_view(group,enabled())
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except KeyError: raise HTTPException(404,'Канал не найден')
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+
 def export_picon(base,cid):
     path,_=picons.get(cid)
     if not path: return ''
