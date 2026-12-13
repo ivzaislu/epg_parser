@@ -36,6 +36,9 @@ class DuplicateTests(unittest.TestCase):
         pairs,meta=candidates(rows)
         self.assertFalse(pairs)
         self.assertEqual(meta['shift_conflicts'],3)
+        rows=[group('y.1','2x2+2',['2x2']),group('t.1','2x2')]
+        self.assertEqual(candidates(rows)[1]['shift_conflicts'],1)
+        self.assertFalse(candidates(rows)[0])
 
     def test_compare_evidence(self):
         same=compare(events(),events(60))

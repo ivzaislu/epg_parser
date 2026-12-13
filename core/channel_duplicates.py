@@ -30,7 +30,7 @@ def quality_base(value):
 def shift(value):
     # Explicit +N or a standalone -N, not the hyphen in a channel number.
     value=normalized(value)
-    matches=re.findall(r'(?<!\d)\+\s*(\d{1,2})(?!\d)|(?:^|[\s(])[-−]\s*(\d{1,2})(?!\d)',value)
+    matches=re.findall(r'\+\s*(\d{1,2})(?!\d)|(?:^|[\s(])[-−]\s*(\d{1,2})(?!\d)',value)
     return tuple(sorted({int(a) if a else -int(b) for a,b in matches}))
 
 
