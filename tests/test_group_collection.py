@@ -9,7 +9,7 @@ class GroupCollectionTests(unittest.TestCase):
     def setUp(self):
         self.now=datetime(2026,12,13,12,tzinfo=timezone.utc)
         cfg={'enabled':True,'timezone':'Europe/Moscow','interval_hours':48,'days_forward':2}
-        self.config={'sources':{'tricolor':dict(cfg),'yandex':dict(cfg,region='213')}}
+        self.config={'group_routing':False,'sources':{'tricolor':dict(cfg),'yandex':dict(cfg,region='213')}}
         self.groups=[{'members':[{'id':'tricolor.1','source':'tricolor'},
                                  {'id':'yandex.2','source':'yandex'}]}]
         self.selection={'yandex':{'mode':'follow','channels':{'yandex.2':False}}}
@@ -70,3 +70,10 @@ class GroupCollectionTests(unittest.TestCase):
                                        {'id':'tricolor.4','source':'tricolor'}]})
         p=GroupCollection(self.groups,self.config,self.config['sources'],self.selection)
         self.assertEqual(p.order_sources(['yandex','tricolor']),['yandex','tricolor'])
+
+    def test_routing_allows_exported_reserve_and_nonexported_primary(self):
+        self.config['group_routing']=True
+        self.selection={'tricolor':{'mode':'none'}}
+        self.assertEqual(self.run_policy(),{'2':'tricolor.1'})
+        self.config['group_routing']=False
+        self.assertEqual(self.run_policy(),{})

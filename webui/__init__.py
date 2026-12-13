@@ -18,4 +18,5 @@ def render_home(version, panels, reserve, config, modules):
     return template.substitute(version=escape(str(version)),panels=panels,reserve=int(reserve),
         archive_days=int(config['archive_days']),days_forward=int(config['days_forward']),interval_hours=int(config['interval_hours']),
         group_collection_checked='checked' if config.get('group_collection') is True else '',
+        group_routing_checked='checked' if config.get('group_routing',True) is True else '',
         module_buttons=''.join(buttons),module_options=''.join(options))

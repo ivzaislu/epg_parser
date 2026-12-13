@@ -13,6 +13,7 @@ from core.store import Store, archive_cutoff
 from core.channel_groups import ChannelGroups, Conflict as ChannelGroupConflict
 from core.channel_duplicates import scan as scan_channel_duplicates
 from core.group_collection import GroupCollection
+from core.group_routing import GroupRouter, routing_enabled
 from core.export_selection import current_selection, validate_selection, included
 from core.export_cache import ExportCache
 from core.recovery import Recovery
@@ -474,11 +475,14 @@ def prepare_export(request):
     now=datetime.now(timezone.utc)
     sources=set(REGISTRY)
     key=(base,tuple(sorted(sources)),tuple(sorted(active)),
-         json.dumps(selection,sort_keys=True),days,archive_cutoff(days,now))
+         json.dumps(selection,sort_keys=True),days,archive_cutoff(days,now),routing_enabled(cfg),
+         tuple(sorted((s, str(v.get('region','')),v['timezone'],v['interval_hours']) for s,v in cfg['sources'].items() if s in sources)))
     def build():
-        return store.xml(sources,lambda cid: export_picon(base,cid),remote_channel_icons=False,
+        router=GroupRouter(channel_groups,cfg,sources,now) if routing_enabled(cfg) else None
+        raw=store.xml(sources,lambda cid: export_picon(base,cid),remote_channel_icons=False,
                          channel_filter=lambda cid,source: included(cid,source,active,selection),
-                         archive_days=days,now=now)
+                         archive_days=days,now=now,router=router)
+        return raw,router.expires_at if router else None
     return key,build
 
 def export_xml(request):
@@ -988,10 +992,15 @@ async def update_picons(request: Request):
         picon_state['running']=False; lock.release(); raise
     return {'started':True}
 
+def guide_snapshot(cfg,ids):
+    router=GroupRouter(channel_groups,cfg,REGISTRY,targets=ids) if routing_enabled(cfg) else None
+    return store.snapshot(cfg.get('archive_days',7),router=router)[1]
+
 @app.get('/api/programmes')
 def programmes(channel: str):
-    if channel.split('.')[0] not in enabled(): return []
-    return [{'start':r[1],'stop':r[2],'title':r[3],'description':r[4],'category':r[5],'subtitle':r[6],'episode':r[7],'rating':r[8],'image':r[9]} for r in store.snapshot(settings().get('archive_days',7))[1] if r[0]==channel]
+    cfg=settings()
+    if channel.split('.')[0] not in REGISTRY or not cfg['sources'].get(channel.split('.')[0],{}).get('enabled'): return []
+    return [{'start':r[1],'stop':r[2],'title':r[3],'description':r[4],'category':r[5],'subtitle':r[6],'episode':r[7],'rating':r[8],'image':r[9]} for r in guide_snapshot(cfg,[channel]) if r[0]==channel]
 @app.post('/update')
 def update():
     if not launch(manual=True): raise HTTPException(409,'Collection already running')
@@ -1302,8 +1311,9 @@ def guide(day: date, ids: str):
     if len(requested)>8 or len(ids)>1024: raise HTTPException(400,'Up to 8 channels')
     start=datetime.combine(day,datetime.min.time(),timezone.utc).isoformat()
     end=(datetime.fromisoformat(start)+timedelta(days=1)).isoformat()
-    allowed=enabled()
-    _,rows=store.snapshot(settings().get('archive_days',7))
+    cfg=settings()
+    allowed={s for s in REGISTRY if cfg['sources'].get(s,{}).get('enabled')}
+    rows=guide_snapshot(cfg,requested)
     return [{'channel':r[0],'start':r[1],'stop':r[2],'title':r[3],'description':r[4],
              'category':r[5],'subtitle':r[6],'episode':r[7],'rating':r[8],'image':r[9]}
             for r in rows if r[0] in requested and r[0].split('.')[0] in allowed
@@ -1316,9 +1326,10 @@ async def configure_common(request: Request):
         if len(raw)>1024: raise ValueError()
         form=parse_qs(raw.decode())
         values={}
-        if 'group_collection_present' in form:
-            if form['group_collection_present']!=['1'] or form.get('group_collection',[]) not in ([],['on']): raise ValueError()
-            values['group_collection']='group_collection' in form
+        for flag in ('group_collection','group_routing'):
+            if flag+'_present' in form:
+                if form[flag+'_present']!=['1'] or form.get(flag,[]) not in ([],['on']): raise ValueError()
+                values[flag]=flag in form
         for key,lo,hi in (('archive_days',7,30),('days_forward',1,14),('interval_hours',1,168)):
             if len(form[key])!=1: raise ValueError()
             value=int(form[key][0])

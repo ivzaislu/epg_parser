@@ -588,3 +588,43 @@ assert main.state['sources']['yandex']['delegated_channels']==0,main.state
 """
             result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+
+    def test_group_routing_preserves_old_ids_in_export_and_guide(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = """
+import main,gzip
+from datetime import datetime,timedelta,timezone
+from core.models import Channel,Programme
+from core.progress import collection_scope
+from fastapi.testclient import TestClient
+from xml.etree import ElementTree as ET
+now=datetime.now(timezone.utc)
+day=now.date()
+cfg=main.settings()
+for source in ('yandex','tricolor'):
+    cfg['sources'][source].update(enabled=True,timezone='UTC')
+main.save(cfg)
+for source,cid,title in [('yandex','2','Reserve'),('tricolor','1','Primary')]:
+    main.store.put(source,Channel(cid,source),day,[Programme(now,title,now+timedelta(hours=1))],
+                   cache_scope=collection_scope(cfg['sources'][source]))
+client=TestClient(main.app)
+def feed():
+    raw=client.get('/epg.xml').content
+    assert raw==gzip.decompress(client.get('/epg.xml.gz').content)
+    root=ET.fromstring(raw)
+    return {p.get('channel'):p.find('title').text for p in root.findall('programme')}
+assert feed()=={'yandex.2':'Reserve','tricolor.1':'Primary'}
+main.channel_groups.merge({'groups':[{'id':'yandex.2','revision':0},{'id':'tricolor.1','revision':0}],
+                           'keep':'yandex.2','priority':['tricolor.1','yandex.2']})
+assert feed()=={'yandex.2':'Primary','tricolor.1':'Primary'}
+assert client.get('/api/programmes',params={'channel':'yandex.2'}).json()[0]['title']=='Primary'
+assert client.get('/api/guide',params={'day':day.isoformat(),'ids':'yandex.2'}).json()[0]['title']=='Primary'
+assert client.put('/api/export/selection',json={'selection':{'tricolor':{'mode':'none'}}}).status_code==200
+assert feed()=={'yandex.2':'Primary'}
+cfg=main.settings();cfg['group_routing']=False;main.save(cfg)
+assert feed()=={'yandex.2':'Reserve'}
+assert client.get('/api/programmes',params={'channel':'yandex.2'}).json()[0]['title']=='Reserve'
+"""
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='0'),capture_output=True,text=True,timeout=30)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)

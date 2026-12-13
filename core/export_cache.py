@@ -26,6 +26,7 @@ class ExportCache:
         self.key=None
         self.compressed=None
         self.last_generation=None
+        self.expires_at=None
 
     def info(self,prepare):
         # Never block the dashboard behind a large export build.
@@ -33,10 +34,13 @@ class ExportCache:
             return {'cache_state':'busy','last_generation':self.last_generation}
         try:
             context,_=prepare()
-            current=self.compressed is not None and self.key==(context,self.revision())
+            current=self.compressed is not None and self.key==(context,self.revision()) and self.valid_time()
             return {'cache_state':'ready' if current else 'empty','last_generation':self.last_generation}
         finally:
             self.lock.release()
+
+    def valid_time(self):
+        return self.expires_at is None or time.time()<self.expires_at
 
     def close(self):
         with self.lock:
@@ -78,19 +82,21 @@ class ExportCache:
         with self.lock:
             context,build=prepare()
             key=(context,self.revision())
-            if key==self.key and self.compressed is not None:
+            if key==self.key and self.compressed is not None and self.valid_time():
                 packed=self.compressed
                 log.debug('XMLTV cache hit: gzip=%d bytes',len(packed))
             else:
                 self.key=self.compressed=None
                 before=time.monotonic()
-                raw=build()
+                built=build()
+                raw,expiry=built if isinstance(built,tuple) else (built,None)
                 packed=gzip.compress(raw,compresslevel=6,mtime=0)
                 final_context,_=prepare()
                 stable=(final_context,self.revision())==key
-                retained=stable and len(packed)<=self.max_bytes
+                retained=stable and len(packed)<=self.max_bytes and (expiry is None or time.time()<expiry)
                 if retained:
                     self.key,self.compressed=key,packed
+                    self.expires_at=expiry
                 elapsed=time.monotonic()-before
                 self.last_generation={'xml_bytes':len(raw),'gzip_bytes':len(packed),'seconds':round(elapsed,3)}
                 log.info('XMLTV generated: xml=%d gzip=%d elapsed=%.2fs cached=%s',

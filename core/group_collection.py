@@ -1,7 +1,7 @@
 """Conservative, opt-in collection delegation for confirmed channel groups.
 
-Only independent reserve channels explicitly excluded from the legacy export
-can be omitted. A higher-priority enabled, non-blocked member must cover the
+Independent reserves can be omitted even when exported if group routing is
+active; otherwise the legacy exclusion rule applies. A higher-priority enabled, non-blocked member must cover the
 entire requested horizon in the same timezone, with fresh scoped data.
 No synthetic updates, writes, or network calls are made here.
 """
@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from core.progress import collection_scope, effective_scope
 from core.export_selection import included
+from core.group_routing import routing_enabled
 
 
 def active(config,known_sources):
@@ -20,6 +21,7 @@ class GroupCollection:
         self.config=config
         self.enabled=active(config,known_sources)
         self.selection=selection
+        self.routing=routing_enabled(config)
         self.higher={}
         for group in groups:
             members=group['members']
@@ -63,7 +65,7 @@ class GroupCollection:
         result={}
         for ch in candidates:
             cid=source+'.'+ch.id
-            if cid not in self.higher or included(cid,source,self.enabled,self.selection):
+            if cid not in self.higher or (not self.routing and included(cid,source,self.enabled,self.selection)):
                 continue
             own_assignment=assignments.get(ch.id,{}) if source=='yandex' else {}
             if own_assignment.get('excluded'): continue
@@ -84,10 +86,9 @@ class GroupCollection:
                 local=effective_scope(other_cfg,assignment)
                 if local['timezone']!=own['timezone']: continue
                 if other==source and collection_scope(local)!=collection_scope(own): continue
-                # Do not stop refreshing a reserve when its covering member is
-                # itself excluded from the old feed. The covering ID must be
-                # available to existing XMLTV clients.
-                if not included(member['id'],other,self.enabled,self.selection): continue
+                # With read-time routing, the physical source need not be
+                # exported under its own ID. Otherwise retain legacy behavior.
+                if not self.routing and not included(member['id'],other,self.enabled,self.selection): continue
                 cutoff=(now-timedelta(hours=min(int(cfg['interval_hours']),int(other_cfg['interval_hours'])))).isoformat()
                 if other not in snapshots:
                     snapshots[other]=fresh_snapshot(other,other_cfg,now=now)
