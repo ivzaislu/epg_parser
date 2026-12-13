@@ -237,6 +237,30 @@ with main.store.db() as db:
             result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
+    def test_catalogue_export_reflects_collected_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = """
+import main
+from datetime import datetime,timezone
+from fastapi.testclient import TestClient
+from core.models import Channel,Programme
+now=datetime.now(timezone.utc)
+ch=Channel('29','Confirmed 2x2',logo='https://avatars.mds.yandex.net/logo',name_verified=True)
+main.store.put('yandex',ch,now.date(),[Programme(now,'Test')])
+client=TestClient(main.app)
+data=client.get('/api/catalogues/yandex/download').json()
+assert data['count']==670,data['count']
+row=next(row for row in data['channels'] if row['id']=='29')
+assert row['name']==ch.name and row['logo']==ch.logo and row['name_verified'],row
+assert row['url']=='https://tv.yandex.ru/channel/2x2-29',row
+summary=client.get('/api/catalogues/yandex?summary=true').json()
+assert summary['verified_names']==1 and summary['logos']==1,summary
+assert 'channels' not in summary
+assert main.catalogues.get('yandex',main.settings()['sources']['yandex'])['channels']==[]
+"""
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
     def test_export_only_local_channel_icons(self):
         with tempfile.TemporaryDirectory() as tmp:
             script = """

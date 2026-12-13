@@ -892,8 +892,12 @@ def get_catalogue(name: str, summary: bool=False):
         if seed is not None:
             rows=validate_rows(seed['channels'],getattr(module,'validate_catalogue_channel',None))
             result.update(channels=[asdict(ch) for ch in rows],origin='bundled',updated_at=seed.get('updated_at'))
+    rows=catalogues.enrich(name,result['channels'])
+    result['channels']=[asdict(ch) for ch in rows]
     result['mode']=meta['catalogue_mode']
-    result['count']=len(result['channels'])
+    result['count']=len(rows)
+    result['verified_names']=sum(ch.name_verified for ch in rows)
+    result['logos']=sum(bool(ch.logo) for ch in rows)
     if summary: del result['channels']
     return result
 

@@ -72,6 +72,31 @@ class Catalogues:
                 'updated_at':row[0] if row else None,'origin':row[1] if row else None,
                 'channels':json.loads(row[2]) if row else []}
 
+    def enrich(self,name,rows):
+        """Read channel-level metadata already collected by this source.
+        Keep catalogue membership and URLs unchanged; match stable IDs, never names.
+        This is a read-through view, so collection and picon jobs need no extra writes.
+        """
+        if not rows: return []
+        rows=validate_rows(rows)
+        prefix=name+'.'
+        with self.store.db() as db:
+            known={cid[len(prefix):]:(title,logo,verified)
+                   for cid,title,logo,verified in db.execute(
+                       'SELECT id,name,logo,name_verified FROM channels WHERE source=?',(name,))
+                   if cid.startswith(prefix)}
+        result=[]
+        for ch in rows:
+            meta=known.get(ch.id)
+            if meta:
+                title,logo,verified=meta
+                if verified and isinstance(title,str) and title.strip() and len(title)<=300:
+                    ch=replace(ch,name=title.strip(),name_verified=True)
+                logo=image_url(logo)
+                if logo: ch=replace(ch,logo=logo)
+            result.append(ch)
+        return result
+
     def save(self,name,cfg,rows,origin='discovery',normalizer=None,*,merge=False,seed=None):
         # Validate new observations first; empty/invalid responses never replace old data.
         rows=validate_rows(rows,normalizer,imported=origin=='import')

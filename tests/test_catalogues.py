@@ -3,7 +3,8 @@ from pathlib import Path
 from unittest.mock import Mock
 from core.catalogues import Catalogues, bundled_channels
 from core.store import Store
-from core.models import Channel
+from core.models import Channel, Programme
+from datetime import datetime, timezone
 from sources.yandex import validate_catalogue_channel
 
 class CatalogueTests(unittest.TestCase):
@@ -55,6 +56,26 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(by_id['1390'].name,'Verified name')
         self.assertEqual(by_id['1390'].logo,'https://example.org/logo.png')
         self.assertTrue(by_id['1390'].name_verified)
+
+    def test_enrichment_uses_existing_source_ids_without_changing_membership(self):
+        same=Channel('1390','Confirmed','', 'https://avatars.mds.yandex.net/logo',True)
+        other=Channel('29','2x2','https://tv.yandex.ru/channel/2x2-29')
+        now=datetime.now(timezone.utc)
+        self.store.put('yandex',same,now.date(),[Programme(now,'Test')])
+        self.store.put('tricolor',Channel('29','Wrong source',name_verified=True),now.date(),[Programme(now,'Test')])
+        self.store.put('yandex',Channel('999','Not in catalogue',name_verified=True),now.date(),[Programme(now,'Test')])
+        self.cat.save('yandex',self.cfg,[self.ch,other],normalizer=validate_catalogue_channel)
+        saved=self.cat.get('yandex',self.cfg)
+        rows=self.cat.enrich('yandex',saved['channels'])
+        self.assertEqual([ch.id for ch in rows],['1390','29'])
+        self.assertEqual(rows[0].name,'Confirmed')
+        self.assertTrue(rows[0].name_verified)
+        self.assertEqual(rows[0].logo,same.logo)
+        self.assertEqual(rows[0].url,saved['channels'][0]['url'])
+        self.assertEqual(rows[1],other)
+        self.assertEqual(self.cat.get('yandex',self.cfg),saved)
+        self.store.confirm_name('yandex.1390','New confirmed name')
+        self.assertEqual(self.cat.enrich('yandex',saved['channels'])[0].name,'New confirmed name')
 
     def test_invalid_import_and_refresh_preserve_snapshot(self):
         self.cat.candidates('yandex',self.cfg,self.source,validate_catalogue_channel)

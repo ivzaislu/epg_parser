@@ -210,7 +210,7 @@ $('export-selection-save').onclick=async()=>{if(exportSelectionBusy||!exportDirt
 async function catalogueSummary(panel){
     try{
         const data=await json('/api/catalogues/'+encodeURIComponent(panel.dataset.catalogue)+'?summary=true');
-        panel.querySelector('.catalogue-status').textContent=fmt(data.count)+' каналов · '+(data.updated_at?new Date(data.updated_at).toLocaleString():'каталог ещё не загружен')+' · '+(data.origin||'—')+' · регион '+(data.scope.region||'—')+' · '+data.scope.timezone;
+        panel.querySelector('.catalogue-status').textContent=fmt(data.count)+' каналов · названия '+fmt(data.verified_names)+' · логотипы '+fmt(data.logos)+' · '+(data.updated_at?new Date(data.updated_at).toLocaleString():'каталог ещё не загружен')+' · '+(data.origin||'—')+' · регион '+(data.scope.region||'—')+' · '+data.scope.timezone;
     }catch(e){panel.querySelector('.catalogue-status').textContent=e.message}
 }
 for(const panel of document.querySelectorAll('[data-catalogue]')){
