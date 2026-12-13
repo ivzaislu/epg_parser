@@ -8,7 +8,7 @@ let currentPage='overview', channelData=[], sourceData=[], status={}, guideReque
 let exportSelectionData=null,exportDraft={},exportDirty=false,exportSelectionBusy=false;
 let libraryData=[],librarySeq=0,editingChannel=null,channelEditorBusy=false;
 const channelSelection=new Set();let editingPriority=[],mergeDraft=[],mergeBusy=false;
-let duplicateData=null,duplicateBusy=false;
+let duplicateData=null,duplicateBusy=false,duplicateResolved=0,duplicateQuery='';
 let dashboardConnected=false,lastDashboard=null;
 // UI state helpers; the page window is independent of the full filtered dataset.
 const listPages=new Map();
@@ -277,6 +277,7 @@ $('channel-editor-split').onclick=async()=>{
 };
 function mergeError(message){const out=$('channel-merge-error');out.textContent=message;out.hidden=!message}
 function openChannelMerge(groups){
+    if(mergeBusy||$('channel-merge-dialog').open)return;
     mergeDraft=groups.filter(g=>g&&canSelectChannel(g));
     if(mergeDraft.length<2)return;
     const root=$('channel-merge-list');root.replaceChildren();
@@ -298,10 +299,55 @@ $('channel-merge-save').onclick=async()=>{
     for(const id of ['channel-merge-save','channel-merge-close','channel-merge-keep','channel-merge-primary'])$(id).disabled=true;
     try{
         const group=await (await api('/api/channel-groups/merge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).json();
-        libraryData=libraryData.filter(g=>!ids.includes(g.id)).concat(group);channelSelection.clear();$('channel-merge-dialog').close();renderChannels();feedback('Каналы объединены');await loadChannelLibrary();
+        // Keep the duplicate workspace behind this confirmation dialog.
+        // Consume every cached candidate involving an absorbed raw identity.
+        const position=duplicatePosition();
+        libraryData=libraryData.filter(g=>!ids.includes(g.id)).concat(group);
+        for(const id of ids)channelSelection.delete(id);
+        $('channel-merge-dialog').close();renderChannels();
+        consumeDuplicateCandidates(ids,null,position,'Каналы объединены: '+group.name);
+        feedback('Каналы объединены');await loadChannelLibrary();
     }catch(e){if($('channel-merge-dialog').open)mergeError(e.message);else feedback(e.message)}
     finally{mergeBusy=false;for(const id of ['channel-merge-save','channel-merge-close','channel-merge-keep','channel-merge-primary'])$(id).disabled=false}
 };
+function remainingDuplicateItems(items,mergedIds=[],excludedPair=null){
+    const removed=new Set(mergedIds);
+    return items.filter(item=>{
+        const a=item.left.id,b=item.right.id;
+        if(removed.has(a)||removed.has(b))return false;
+        return !excludedPair||!((a===excludedPair[0]&&b===excludedPair[1])||(b===excludedPair[0]&&a===excludedPair[1]))
+    });
+}
+function duplicatePosition(){
+    const dialog=$('channel-duplicates-dialog'),table=dialog.querySelector('.channel-duplicates-table');
+    return {dialog:dialog.scrollTop,top:table.scrollTop,left:table.scrollLeft}
+}
+function restoreDuplicatePosition(position){
+    if(!position||!$('channel-duplicates-dialog').open)return;
+    const dialog=$('channel-duplicates-dialog'),table=dialog.querySelector('.channel-duplicates-table');
+    dialog.scrollTop=position.dialog;table.scrollTop=position.top;table.scrollLeft=position.left
+}
+function duplicateStatus(message=''){
+    if(!duplicateData)return;
+    const d=duplicateData;
+    $('channel-duplicates-status').textContent=(message?message+' · ':'')+
+        'Осталось в результатах: '+fmt(d.items.length)+' · Убрано из списка: '+fmt(duplicateResolved)+
+        ' · Поиск: '+(duplicateQuery||'все каналы')+' · '+d.window_start.slice(0,10)+' — '+d.window_end.slice(0,10)+' UTC'+
+        (d.truncated?' · Результат ограничен, уточните поиск.':'');
+    $('channel-duplicates-summary').textContent='Первоначально найдено '+fmt(d.total_candidates)+' пар · '+fmt(d.content_candidates)+' дополнительных по расписанию · '+fmt(d.fingerprint_channels)+' каналов в индексе · '+fmt(d.shift_conflicts)+' исключено из-за обозначений часового сдвига';
+}
+function consumeDuplicateCandidates(ids,pair,position,message){
+    if(!duplicateData)return;
+    const remaining=remainingDuplicateItems(duplicateData.items,ids,pair);
+    duplicateResolved+=duplicateData.items.length-remaining.length;
+    duplicateData={...duplicateData,items:remaining};
+    duplicateStatus(message);
+    // paginate() clamps the page only if the final page disappeared.
+    // The filter, query, page size and scroll positions stay intact.
+    if($('channel-duplicates-dialog').open){
+        renderDuplicates();restoreDuplicatePosition(position);
+    }
+}
 const duplicateLabels={strong:'Высокое совпадение',uncertain:'Частичное совпадение',insufficient:'Недостаточно данных',different:'Расписания различаются'};
 function renderDuplicates(){
     const body=$('channel-duplicates-rows');body.replaceChildren();
@@ -338,16 +384,25 @@ function renderDuplicates(){
         b.disabled=s.status==='different';
         b.onclick=async()=>{
             if(duplicateBusy)return;
-            b.disabled=true;
+            duplicateBusy=true;b.disabled=true;$('channel-duplicates-scan').disabled=true;
             try{
                 await loadChannelLibrary();
                 const pair=[item.left,item.right].map(g=>libraryData.find(row=>row.id===g.id&&row.revision===g.revision&&canSelectChannel(row)));
                 if(pair.some(g=>!g)){throw Error('Каналы изменились. Повторите поиск.')}
-                $('channel-duplicates-dialog').close();openChannelMerge(pair);
+                if($('channel-duplicates-dialog').open)openChannelMerge(pair);
             }catch(e){$('channel-duplicates-status').textContent=e.message}
-            finally{b.disabled=s.status==='different'}
+            finally{duplicateBusy=false;b.disabled=s.status==='different';$('channel-duplicates-scan').disabled=false}
         };
-        const x=el('button','Не объединять','secondary');x.type='button';x.onclick=async()=>{if(!confirm('Исключить эту пару из предложений и автообъединения?'))return;try{await setMergeExclusion([item.left.id,item.right.id],true);await scanDuplicates()}catch(e){$('channel-duplicates-status').textContent=e.message}};
+        const x=el('button','Не объединять','secondary');x.type='button';x.onclick=async()=>{
+            if(duplicateBusy||!confirm('Исключить эту пару из предложений и автообъединения?'))return;
+            duplicateBusy=true;x.disabled=true;$('channel-duplicates-scan').disabled=true;
+            const pair=[item.left.id,item.right.id],position=duplicatePosition();
+            try{
+                await setMergeExclusion(pair,true);
+                consumeDuplicateCandidates([],pair,position,'Пара исключена');
+            }catch(e){$('channel-duplicates-status').textContent=e.message}
+            finally{duplicateBusy=false;x.disabled=false;$('channel-duplicates-scan').disabled=false}
+        };
         actions.append(b,x);tr.append(names,comparison,actions);body.append(tr)
     }
     if(!items.length){const tr=el('tr'),td=el('td','Нет совпадений по выбранному фильтру','muted');td.colSpan=3;tr.append(td);body.append(tr)}
@@ -355,18 +410,18 @@ function renderDuplicates(){
 async function scanDuplicates(){
     if(duplicateBusy)return;
     duplicateBusy=true;$('channel-duplicates-scan').disabled=true;
-    duplicateData=null;$('channel-duplicates-rows').replaceChildren();$('channel-duplicates-pager').replaceChildren();
+    duplicateData=null;duplicateResolved=0;$('channel-duplicates-rows').replaceChildren();$('channel-duplicates-pager').replaceChildren();$('channel-duplicates-summary').textContent='';
     $('channel-duplicates-status').textContent='Сравнение локальных расписаний…';
     try{
         const q=$('channel-duplicates-query').value.trim();
         duplicateData=await json('/api/channel-groups/duplicates?q='+encodeURIComponent(q));
-        const d=duplicateData;
-        $('channel-duplicates-status').textContent=fmt(d.items.length)+' из '+fmt(d.total_candidates)+' пар · '+fmt(d.content_candidates)+' дополнительных по расписанию · '+fmt(d.fingerprint_channels)+' каналов в индексе · '+fmt(d.shift_conflicts)+' исключено из-за обозначений часового сдвига · '+d.window_start.slice(0,10)+' — '+d.window_end.slice(0,10)+' UTC'+(d.truncated?' · Результат ограничен, уточните поиск.':'');
+        duplicateQuery=q;duplicateStatus();
         resetListPage('channel-duplicates');renderDuplicates();
+        restoreDuplicatePosition({dialog:0,top:0,left:0});
     }catch(e){$('channel-duplicates-status').textContent=e.message}
     finally{duplicateBusy=false;$('channel-duplicates-scan').disabled=false}
 }
-$('channel-duplicates-open').onclick=()=>{$('channel-duplicates-dialog').showModal();scanDuplicates()};
+$('channel-duplicates-open').onclick=()=>{$('channel-duplicates-dialog').showModal();if(duplicateData){duplicateStatus();renderDuplicates()}else scanDuplicates()};
 $('channel-duplicates-close').onclick=()=>$('channel-duplicates-dialog').close();
 $('channel-duplicates-scan').onclick=scanDuplicates;
 $('channel-duplicates-query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();scanDuplicates()}});
