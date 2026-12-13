@@ -8,6 +8,7 @@ import unicodedata
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from itertools import combinations
+from core.schedule_evidence import analyse
 
 MAX_PAIRS=500
 MAX_BUCKET=50
@@ -80,23 +81,29 @@ def candidates(groups,query='',limit=MAX_PAIRS):
         'crowded_keys':crowded,'shift_conflicts':len(shift_conflicts)}
 
 
-def read_events(db,cid,start,end):
+def read_events(db,cid,start,end,*,details=False):
     # Primary key begins with channel/day. Extend local broadcast-day bounds
     # for UTC offsets and choose the latest day for duplicate starts.
     first=(start.date()-timedelta(days=1)).isoformat()
     last=(end.date()+timedelta(days=1)).isoformat()
-    rows=db.execute('''SELECT start,title,day FROM programmes
+    rows=db.execute('''SELECT start,title,day,stop,episode,subtitle FROM programmes
         WHERE channel=? AND day BETWEEN ? AND ? AND start>=? AND start<?
         ORDER BY start,day DESC LIMIT ?''',
         (cid,first,last,start.isoformat(),end.isoformat(),MAX_EVENTS*2+1)).fetchall()
     if len(rows)>MAX_EVENTS*2: return []
     events={}
-    for stamp,title,_ in rows:
+    for stamp,title,_,stop,episode,subtitle in rows:
         try:
             dt=datetime.fromisoformat(stamp)
             if dt.tzinfo is None: continue
             value=normalized(title or '')
-            if value: events.setdefault(dt.timestamp(),(value,title))
+            end_stamp=None
+            if stop:
+                try:
+                    stop_dt=datetime.fromisoformat(stop)
+                    if stop_dt.tzinfo is not None: end_stamp=stop_dt.timestamp()
+                except (ValueError,TypeError): pass
+            if value: events.setdefault(dt.timestamp(),(value,title,end_stamp,episode or '',subtitle or '') if details else (value,title))
         except (ValueError,TypeError):
             continue
     if len(events)>MAX_EVENTS: return []
@@ -159,13 +166,17 @@ def scan(channel_groups,query='',now=None,*,db=None):
     pairs=[(a,b,r) for a,b,r in pairs if tuple(sorted((a['id'],b['id']))) not in excluded]
     meta['excluded_pairs']=before-len(pairs)
     ids={g['id'] for a,b,_ in pairs for g in (a,b)}
-    events={cid:read_events(db,cid,start,end) for cid in sorted(ids)}
+    events={cid:read_events(db,cid,start,end,details=True) for cid in sorted(ids)}
+    def evidence(a,b):
+        left,right=events[a],events[b]
+        exact=compare([r[:3] for r in left],[r[:3] for r in right])
+        return analyse(left,right,exact)
     def describe(g):
         member=g['members'][0]
         return {'id':g['id'],'revision':g['revision'],'name':g['name'],
                 'source_name':member['name'],'source':member['source']}
     items=[{'left':describe(a),'right':describe(b),'reason':reason,
-            'schedule':compare(events[a['id']],events[b['id']])}
+            'schedule':evidence(a['id'],b['id'])}
            for a,b,reason in pairs]
     ranks={'strong':0,'uncertain':1,'insufficient':2,'different':3}
     items.sort(key=lambda i:(ranks[i['schedule']['status']],-(i['schedule']['percent'] or 0),

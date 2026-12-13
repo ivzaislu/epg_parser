@@ -315,7 +315,15 @@ function renderDuplicates(){
         }
         names.append(el('small',item.reason==='name'?'Совпадение имени / алиаса':'Совпадение без HD / SD / UHD / 4K'));
         comparison.append(el('b',duplicateLabels[s.status],s.status==='different'?'duplicate-warning':''));
-        if(s.percent!==null)comparison.append(el('div',fmt(s.percent)+'% · '+fmt(s.matched)+' совпало'));
+        if(s.percent!==null)comparison.append(el('div',fmt(s.percent)+'% после нормализации · '+fmt(s.matched)+' совпало'));
+        if(s.exact_percent!==null&&s.exact_percent!==undefined)comparison.append(el('small','Прежний точный результат: '+fmt(s.exact_percent)+'%'));
+        if(s.format_matches)comparison.append(el('small','Разное оформление: '+fmt(s.format_matches)));
+        if(s.duration_known)comparison.append(el('small','Длительность: '+fmt(s.duration_agree)+' / '+fmt(s.duration_known)+' совпало'));
+        if(s.unmatched_left||s.unmatched_right)comparison.append(el('small','Не совпало: '+fmt(s.unmatched_left)+' / '+fmt(s.unmatched_right)));
+        if(s.shift)comparison.append(el('b','Возможный сдвиг Т2 относительно Т1: '+(s.shift.minutes>0?'+':'')+s.shift.minutes+' мин ('+fmt(s.shift.percent)+'%)','duplicate-warning'));
+        const reasonLabels={episode:'Номер серии / сезона',subtitle:'Подзаголовок',duration:'Длительность',format:'Оформление названия',unmatched:'Нет соответствия'};
+        if(Object.keys(s.conflicts||{}).length)comparison.append(el('small',Object.entries(s.conflicts).map(([k,n])=>(reasonLabels[k]||k)+': '+n).join(' · '),'duplicate-warning'));
+        if(s.differences?.length){const d=el('details');d.append(el('summary','Причины различий (UTC)'));for(const x of s.differences)d.append(el('div',(reasonLabels[x.kind]||x.kind)+': '+(x.left_start?.slice(11,16)||'—')+' '+(x.left||'—')+' / '+(x.right_start?.slice(11,16)||'—')+' '+(x.right||'—')));comparison.append(d)}
         comparison.append(el('small',fmt(s.left_count)+' / '+fmt(s.right_count)+' передач · '+fmt(s.overlap_hours)+' ч общего периода'));
         if(s.examples.length){
             const details=el('details');details.append(el('summary','Примеры передач (UTC)'));
@@ -376,7 +384,7 @@ function renderBatch(){
         const tr=el('tr'),pick=el('td'),check=document.createElement('input');check.type='checkbox';check.checked=batchSelected.has(i);check.disabled=batchBusy;
         check.onchange=()=>{if(check.checked)batchSelected.add(i);else batchSelected.delete(i);batchButtons()};pick.append(check);
         const info=el('td');info.append(el('b',p.name),el('small',p.ids.join(' / ')),el('small','Сохранить: '+p.keep));
-        const score=el('td');score.append(el('b',fmt(p.percent)+'% · '+fmt(p.matched)+' передач'),el('small',p.priority[0]),el('small',p.auto?'Строгое совпадение':'Ручное подтверждение'));
+        const score=el('td');score.append(el('b',fmt(p.percent)+'% · '+fmt(p.matched)+' передач'),el('small',p.priority[0]),el('small',p.auto?'Строгое совпадение':'Ручное подтверждение'));if(p.format_matches)score.append(el('small','Точное '+fmt(p.exact_percent)+'% · объяснено '+fmt(p.format_matches)+' различий оформления'));
         tr.append(pick,info,score);body.append(tr)
     }
     batchButtons()

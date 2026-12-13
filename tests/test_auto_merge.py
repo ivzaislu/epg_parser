@@ -86,3 +86,24 @@ class AutoMergeTests(unittest.TestCase):
         h=self.groups.merge_history()[0]
         self.assertFalse(h['can_undo'])
         with self.assertRaises(Conflict): self.groups.undo_merge(h['id'])
+
+    def test_format_differences_are_automatically_explained(self):
+        # A provider adds a presentation prefix; underlying broadcasts agree.
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET title='Х/ф «'||title||'»' WHERE channel='tricolor.2'")
+        p=self.plan()[0]
+        self.assertTrue(p['auto'])
+        self.assertEqual(p['percent'],100)
+        self.assertEqual(p['exact_percent'],0)
+        self.assertEqual(p['format_matches'],48)
+
+    def test_high_score_with_content_difference_needs_review(self):
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET title='Regional news' WHERE channel='tricolor.2' AND start=(SELECT MIN(start) FROM programmes WHERE channel='tricolor.2')")
+        p=self.plan()[0]
+        self.assertGreater(p['percent'],95)
+        self.assertFalse(p['auto'])
+
+    def test_verified_hd_name_can_pass_strict_evidence(self):
+        self.put('tricolor','2','Same HD')
+        self.assertTrue(self.plan()[0]['auto'])

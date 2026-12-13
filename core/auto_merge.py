@@ -6,7 +6,8 @@ recomputed under the same SQLite write transaction before mutation.
 import json
 from collections import Counter
 from datetime import datetime,timedelta,timezone
-from core.channel_duplicates import scan,normalized,shift
+from core.channel_duplicates import scan,normalized,shift,quality_base
+from core.schedule_evidence import safe_for_auto
 from core.channel_groups import Conflict
 from core.progress import collection_scope
 
@@ -22,7 +23,8 @@ def strict_eligible(item,groups,config,assignments,db,now):
     ma,mb=a['members'][0],b['members'][0]
     if {ma['source'],mb['source']}!={'yandex','tricolor'}: return False
     if not ma['name_verified'] or not mb['name_verified']: return False
-    if normalized(ma['name'])!=normalized(mb['name']) or shift(ma['name']) or shift(mb['name']): return False
+    na,nb=normalized(ma['name']),normalized(mb['name'])
+    if not quality_base(na) or quality_base(na)!=quality_base(nb) or shift(ma['name']) or shift(mb['name']): return False
     # Custom names/aliases are intentional decisions; require manual review.
     if any(g['custom_name'] or g['aliases'] or g['tvg_ids'] for g in (a,b)): return False
     ca=config.get('sources',{}).get(ma['source'],{})
@@ -33,8 +35,7 @@ def strict_eligible(item,groups,config,assignments,db,now):
     if assignments.get(y['id'].split('.',1)[1]): return False
     if str(config['sources']['yandex'].get('region'))!='213': return False
     s=item['schedule']
-    if not (s['status']=='strong' and s['percent']>=98 and s['matched']>=20 and
-            s['distinct']>=8 and s['overlap_hours']>=24): return False
+    if not safe_for_auto(s): return False
     # Require scoped, fresh evidence for every broadcast day contributing
     # to the comparison window, not simply the latest update of a channel.
     for member,cfg in ((ma,ca),(mb,cb)):
@@ -87,7 +88,10 @@ def preview(channel_groups,config,now=None,*,db=None):
                           'keep':keep,'priority':order,'name':groups[keep]['name'],
                           'percent':item['schedule']['percent'],
                           'matched':item['schedule']['matched'],
+                          'exact_percent':item['schedule']['exact_percent'],
+                          'format_matches':item['schedule']['format_matches'],
                           'auto':strict_eligible(item,groups,config,assignments,db,now)})
+    plans.sort(key=lambda p:(not p['auto'],-p['percent'],p['keep']))
     return {'plans':plans[:MAX_BATCH],'total':len(plans),'truncated':report['truncated'] or len(plans)>MAX_BATCH,
             'exclusions':[list(x) for x in channel_groups.exclusions(db)]}
 
