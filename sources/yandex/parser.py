@@ -240,20 +240,27 @@ def state_datetime(value):
         return dt if dt.utcoffset() is not None else None
     except (ValueError,OverflowError): return None
 
-def event_metadata(row,start,channel_id,region,events):
+def matched_event(row,channel_id,region,events):
     links=row.select('a.channel-schedule__link[href]')
-    if len(links)!=1: return {},None
+    if len(links)!=1: return None
     try: link=urlsplit(links[0]['href'])
-    except ValueError: return {},None
+    except ValueError: return None
     path=PROGRAM_LINK.fullmatch(link.path)
     query=EVENT_QUERY.fullmatch(link.query)
     if (link.scheme or link.netloc or link.fragment or not path or not query
-            or path[1]!=str(region)): return {},None
+            or path[1]!=str(region)): return None
     event=events.get(query[1])
     if not isinstance(event,dict) or str(event.get('channelFamilyId'))!=str(channel_id):
-        return {},None
+        return None
     program=event.get('program')
-    if not isinstance(program,dict) or str(program.get('id'))!=path[2]: return {},None
+    if not isinstance(program,dict) or str(program.get('id'))!=path[2]: return None
+    return event
+
+
+def event_metadata(row,start,channel_id,region,events):
+    event=matched_event(row,channel_id,region,events)
+    if event is None: return {},None
+    program=event['program']
     actual=state_datetime(event.get('start'))
     if actual is None or actual!=start: return {},None
     episode=event.get('episode')
@@ -310,6 +317,46 @@ def schedule_rows(soup, marked_rows):
                 break
 
 
+def verified_starts(rows,day,zone,channel_id,region,embedded):
+    """Use absolute dates only for a complete, coherent HTML-to-state match.
+
+    A page can begin with the single broadcast already in progress at
+    local midnight (observed on channels 1374 and 66). Do not guess its date
+    from the displayed clock, and do not accept unrelated state events.
+    """
+    if not rows or not embedded: return None
+    starts=[]
+    midnight=datetime.combine(day,datetime.min.time(),zone).astimezone(timezone.utc)
+    tomorrow=day+timedelta(days=1)
+    yesterday=day-timedelta(days=1)
+    for index,(row,_,clock) in enumerate(rows):
+        event=matched_event(row,channel_id,region,embedded)
+        if event is None: return None
+        actual=state_datetime(event.get('start'))
+        if actual is None: return None
+        local=actual.astimezone(zone)
+        if local.strftime('%H:%M')!=clock: return None
+        if local.date()==yesterday and index==0:
+            finish=state_datetime(event.get('finish'))
+            if (finish is None or finish.astimezone(timezone.utc)<=midnight
+                    or not timedelta(0)<finish-actual<=timedelta(days=1)):
+                return None
+        elif local.date()==day:
+            pass
+        elif local.date()==tomorrow and clock<='08:00':
+            pass
+        else:
+            return None
+        starts.append(local)
+    # A page entirely from tomorrow is not the requested schedule.
+    if starts[0].date()>day: return None
+    utc=[start.astimezone(timezone.utc) for start in starts]
+    if any(a>=b for a,b in zip(utc,utc[1:])): return None
+    limit=48 if starts[0].date()==yesterday else 33
+    if utc[-1]-utc[0]>timedelta(hours=limit): return None
+    return starts
+
+
 def parse_schedule(html, day, zone, *, channel_id=None, region=None):
     soup = _as_soup(html)
     events = []
@@ -323,16 +370,21 @@ def parse_schedule(html, day, zone, *, channel_id=None, region=None):
         if any(' '.join(node.get_text(' ', strip=True).split()) == 'Информация о сеансах отсутствует'
                for node in soup.select('.channel-schedule__empty-splash')):
             raise ScheduleNotPublished('No schedule published: Информация о сеансах отсутствует')
-    for parent, heading, clock in schedule_rows(soup, marked_rows):
+    rows=list(schedule_rows(soup,marked_rows))
+    exact=verified_starts(rows,day,zone,channel_id,region,embedded)
+    for index,(parent, heading, clock) in enumerate(rows):
         title = heading.get_text(' ', strip=True)
-        if previous is not None and clock < previous:
-            if previous >= '18:00' and clock <= '08:00' and current == day:
-                current += timedelta(days=1)
-            else:
-                raise ValueError('Unexpected schedule order; refusing to replace cache')
-        if marked_rows and current != day and clock > '08:00':
-            raise ValueError('Marked schedule extends past 08:00 next day')
-        start = datetime.combine(current, datetime.strptime(clock, '%H:%M').time(), zone)
+        if exact is not None:
+            start=exact[index]
+        else:
+            if previous is not None and clock < previous:
+                if previous >= '18:00' and clock <= '08:00' and current == day:
+                    current += timedelta(days=1)
+                else:
+                    raise ValueError('Unexpected schedule order; refusing to replace cache')
+            if marked_rows and current != day and clock > '08:00':
+                raise ValueError('Marked schedule extends past 08:00 next day')
+            start = datetime.combine(current, datetime.strptime(clock, '%H:%M').time(), zone)
         if events and start == events[-1].start:
             if title == events[-1].title: continue
             raise ValueError('Conflicting programme times')
@@ -350,7 +402,7 @@ def parse_schedule(html, day, zone, *, channel_id=None, region=None):
     # The observed marked schedule may start at 00:00 and run into the
     # following morning. Bound it by local dates (above) and absolute
     # elapsed time, allowing one extra hour for a DST fall-back.
-    max_hours = 33 if marked_rows else 26
+    max_hours = 48 if exact is not None and exact[0].date()<day else (33 if marked_rows else 26)
     if starts[-1] - starts[0] > timedelta(hours=max_hours):
         raise ValueError(f'Schedule exceeds {max_hours}-hour broadcast window')
     result=[]

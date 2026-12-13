@@ -77,6 +77,55 @@ class MetadataTests(unittest.TestCase):
         broken=html(None)+'<script>window.__INITIAL_STATE__ = {broken;</script>'
         self.assertEqual(len(parse_schedule(broken,DAY,ZONE,channel_id='29',region='213')),2)
 
+    def carry_in(self,cid,clock_rows):
+        state={'channel':{'channel':{'familyId':cid},'schedule':{'events':[]}}}
+        rows=[]
+        for i,(clock,start,finish) in enumerate(clock_rows):
+            state['channel']['schedule']['events'].append({
+                'id':101+i,'channelFamilyId':cid,
+                'program':{'id':201+i,'description':'Description '+str(i)},
+                'start':start,'finish':finish})
+            rows.append(f'<li class="channel-schedule__event"><a class="channel-schedule__link" href="/213/program/test-{201+i}?eventId={101+i}"></a><time>{clock}</time><h3>Test {i}</h3></li>')
+        return state,''.join(rows)
+
+    def test_carry_in_uses_observed_dates(self):
+        for cid,clocks in [
+            (1374,[('22:00','2026-12-12T22:00:00+03:00','2026-12-13T09:00:00+03:00'),
+                   ('09:00','2026-12-13T09:00:00+03:00','2026-12-13T20:30:00+03:00'),
+                   ('20:30','2026-12-13T20:30:00+03:00','2026-12-14T07:00:00+03:00')]),
+            (66,[('23:45','2026-12-12T23:45:00+03:00','2026-12-13T08:00:00+03:00'),
+                 ('08:00','2026-12-13T08:00:00+03:00','2026-12-13T08:30:00+03:00'),
+                 ('08:30','2026-12-13T08:30:00+03:00','2026-12-13T23:30:00+03:00'),
+                 ('23:30','2026-12-13T23:30:00+03:00','2026-12-14T08:00:00+03:00')])
+        ]:
+            with self.subTest(cid=cid):
+                state,rows=self.carry_in(cid,clocks)
+                def parse(data):
+                    return parse_schedule(rows+'<script>window.__INITIAL_STATE__ = '+json.dumps(data)+';</script>',DAY,ZONE,channel_id=str(cid),region='213')
+                events=parse(state)
+                self.assertEqual(len(events),len(clocks))
+                for event,(_,start,finish) in zip(events,clocks):
+                    self.assertEqual(event.start,datetime.fromisoformat(start))
+                    self.assertEqual(event.stop,datetime.fromisoformat(finish))
+                    self.assertTrue(event.description)
+                with self.assertRaises(ValueError):
+                    parse_schedule(rows,DAY,ZONE,channel_id=str(cid),region='213')
+                state['channel']['schedule']['events'][0]['finish']='2026-12-12T23:59:00+03:00'
+                with self.assertRaises(ValueError):
+                    parse(state)
+                state,rows=self.carry_in(cid,clocks)
+                state['channel']['schedule']['events'][1]['channelFamilyId']=999
+                with self.assertRaises(ValueError):
+                    parse(state)
+                state,rows=self.carry_in(cid,clocks)
+                state['channel']['schedule']['events'][0]['start']='2026-12-10T'+clocks[0][0]+':00+03:00'
+                with self.assertRaises(ValueError):
+                    parse(state)
+                state,rows=self.carry_in(cid,clocks)
+                state['channel']['schedule']['events'][0]['start']=clocks[0][1].replace(clocks[0][0],'21:59')
+                with self.assertRaises(ValueError):
+                    parse(state)
+
     def test_no_extra_requests(self):
         source=Source({'authorized':True,'region':'213','timezone':'Europe/Moscow'})
         self.addCleanup(source.close)
