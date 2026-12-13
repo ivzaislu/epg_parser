@@ -67,22 +67,48 @@ class Progress:
             c.execute('INSERT OR REPLACE INTO channel_attempts VALUES (?,?,?,?)',
                       (name,collection_scope(cfg),channel.id,stamp))
 
-    def fresh_days(self,name,cfg,channel,now=None):
+    def fresh_snapshot(self,name,cfg,now=None):
+        """One read for the source, with exact scope and existing programme rows.
+
+        The collection lock excludes other application writers. Each channel is
+        visited at most once in a run. Recheck age at use time; a long run must
+        not extend the configured freshness interval.
+        """
         now=now or datetime.now(timezone.utc)
         cutoff=(now-timedelta(hours=cfg['interval_hours'])).isoformat()
+        result={}
+        with self.store.db() as c:
+            for cid,scope,day,stamp in c.execute("""SELECT u.channel,u.cache_scope,u.day,u.updated_at
+                FROM channels ch JOIN schedule_updates u ON ch.id=u.channel
+                WHERE ch.source=? AND u.cache_scope IS NOT NULL
+                AND u.updated_at>=? AND u.updated_at<=?
+                AND EXISTS (SELECT 1 FROM programmes p WHERE p.channel=u.channel AND p.day=u.day)""",
+                (name,cutoff,now.isoformat())):
+                result.setdefault((cid,scope),{})[day]=stamp
+        return result
+
+    def fresh_days(self,name,cfg,channel,now=None,*,snapshot=None):
+        now=now or datetime.now(timezone.utc)
+        cutoff=(now-timedelta(hours=cfg['interval_hours'])).isoformat()
+        if snapshot is not None:
+            rows=snapshot.get((name+'.'+channel.id,collection_scope(cfg)),{})
+            return {day for day,stamp in rows.items() if cutoff<=stamp<=now.isoformat()}
         with self.store.db() as c:
             return {row[0] for row in c.execute("""SELECT u.day FROM schedule_updates u
                 WHERE u.channel=? AND u.cache_scope=? AND u.updated_at>=? AND u.updated_at<=?
                 AND EXISTS (SELECT 1 FROM programmes p WHERE p.channel=u.channel AND p.day=u.day)""",
                 (name+'.'+channel.id,collection_scope(cfg),cutoff,now.isoformat()))}
 
-    def save_diagnostic(self,name,cfg,channel,result):
+    def save_diagnostic(self,name,cfg,channel,result,*,finished=False):
         stamp=datetime.now(timezone.utc).isoformat()
         payload={**result,'id':channel.id,'name':channel.name,'name_verified':channel.name_verified,
                  'region':str(cfg.get('region','')),'timezone':cfg['timezone'],'attempted_at':stamp,'url':channel.url}
         with self.store.db() as c:
             c.execute('INSERT OR REPLACE INTO channel_diagnostics VALUES (?,?,?,?,?)',
                       (name,collection_scope(cfg),channel.id,stamp,json.dumps(payload,ensure_ascii=False)))
+            if finished:
+                c.execute('INSERT OR REPLACE INTO channel_attempts VALUES (?,?,?,?)',
+                          (name,collection_scope(cfg),channel.id,stamp))
         return payload
 
     def diagnostics(self,name,cfg):

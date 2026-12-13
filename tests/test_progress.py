@@ -72,6 +72,42 @@ class ProgressTests(unittest.TestCase):
             c.execute('DELETE FROM programmes')
         self.assertEqual(self.p.fresh_days('yandex',self.cfg,ch,now),set())
 
+    def test_batch_freshness_matches_individual_queries_and_expires(self):
+        ch1,ch2,ch3,ch4,ch5,ch6=self.channels
+        alternative=dict(self.cfg,region='47')
+        for name,cfg,ch in [('yandex',self.cfg,ch1),('yandex',alternative,ch2),
+                            ('yandex',self.cfg,ch3),('tricolor',self.cfg,ch4),
+                            ('yandex',self.cfg,ch5)]:
+            self.store.put(name,ch,self.day,[Programme(self.now,'Test')],cache_scope=collection_scope(cfg))
+        self.store.put('yandex',ch6,self.day,[Programme(self.now,'Legacy')])
+        with self.store.db() as c:
+            c.execute("DELETE FROM programmes WHERE channel='yandex.3'")
+            c.execute("UPDATE schedule_updates SET updated_at=? WHERE channel='yandex.5'",
+                      ((self.now+timedelta(days=1)).isoformat(),))
+        now=datetime.now(timezone.utc)
+        snapshot=self.p.fresh_snapshot('yandex',self.cfg,now)
+        self.assertEqual(len(snapshot),2)
+        for cfg in (self.cfg,alternative):
+            for ch in self.channels:
+                self.assertEqual(self.p.fresh_days('yandex',cfg,ch,now,snapshot=snapshot),
+                                 self.p.fresh_days('yandex',cfg,ch,now))
+        self.assertEqual(self.p.fresh_days('yandex',self.cfg,ch1,now+timedelta(hours=7),snapshot=snapshot),set())
+        self.assertEqual(self.p.fresh_days('yandex',self.cfg,ch1,now-timedelta(hours=1),snapshot=snapshot),set())
+
+    def test_finish_and_diagnostic_are_atomic(self):
+        ch=self.channels[0]
+        self.p.save_diagnostic('yandex',self.cfg,ch,{'status':'interrupted','days':{}})
+        with self.store.db() as c:
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM channel_attempts').fetchone()[0],0)
+        row=self.p.save_diagnostic('yandex',self.cfg,ch,{'status':'complete','days':{}},finished=True)
+        with self.store.db() as c:
+            self.assertEqual(c.execute('SELECT attempted_at FROM channel_attempts').fetchone()[0],row['attempted_at'])
+            c.execute("CREATE TRIGGER reject_attempt BEFORE INSERT ON channel_attempts BEGIN SELECT RAISE(ABORT,'test rollback'); END")
+        import sqlite3
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.p.save_diagnostic('yandex',self.cfg,ch,{'status':'error','days':{}},finished=True)
+        self.assertEqual(self.p.diagnostics('yandex',self.cfg)[0]['status'],'complete')
+
     def test_scoped_negative_cache_and_reassignment(self):
         from core.progress import retry_after
         ch=self.channels[0]

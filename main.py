@@ -93,10 +93,18 @@ class InlinePicons:
         self.global_cfg=global_cfg
         self.stat=stat
         self.attempts=picons.attempts(self.scope)
+        self.attempts_by_scope={self.scope:self.attempts}
         self.cutoff=datetime.now(timezone.utc)-timedelta(hours=PICON_RETRY_HOURS)
         self.done=set()
         self.cdn=None
         self.blocked=False
+
+    def set_scope(self,scope):
+        if scope!=self.scope:
+            if scope not in self.attempts_by_scope:
+                self.attempts_by_scope[scope]=picons.attempts(scope)
+            self.scope=scope
+            self.attempts=self.attempts_by_scope[scope]
 
     def eligible(self,cid):
         if self.blocked or halted() or cid in self.done or not ID.fullmatch(cid): return False
@@ -249,6 +257,11 @@ def collect(names,target=None):
                 stat['expected']=len(channels)*(cfg['days_forward']+1)
                 message(f'{name}: найдено каналов {len(channels)}',stat)
                 stat['finished_ids']=[]
+                use_freshness=(rotating or grouped) and not isinstance(target,str)
+                fresh_snapshot=progress.fresh_snapshot(name,cfg) if use_freshness and channels else {}
+                if use_freshness:
+                    log.info('%s: SQLite freshness snapshot: %d channel/scope pairs, %d days',
+                             name,len(fresh_snapshot),sum(map(len,fresh_snapshot.values())))
                 for channel in channels:
                     if halted(): break
                     saved=0; fetched=False
@@ -261,14 +274,13 @@ def collect(names,target=None):
                             channel=replace(channel,url=url)
                         if inline:
                             scope=collection_scope(channel_cfg)
-                            if scope!=inline.scope:
-                                inline.scope=scope; inline.attempts=picons.attempts(scope)
+                            inline.set_scope(scope)
                     day=datetime.now(ZoneInfo(channel_cfg['timezone'])).date()
                     diagnostic=new_result(cfg['days_forward']+1)
                     stat['channel_results'][channel.id]=diagnostic
                     cid=name+'.'+channel.id
                     if inline: inline.eligible(cid)
-                    fresh=progress.fresh_days(name,channel_cfg,channel) if (rotating or grouped) and not isinstance(target,str) else set()
+                    fresh=progress.fresh_days(name,channel_cfg,channel,snapshot=fresh_snapshot) if use_freshness else set()
                     for delta in range(-1,cfg['days_forward']):
                         if halted(): break
                         d=day+timedelta(days=delta)
@@ -329,11 +341,12 @@ def collect(names,target=None):
                             state['errors']+=1; stat['errors']+=1
                             message(f'{name}/{channel.id} ({channel.name})/{d}: {exc}',stat)
                     finish_diagnostic(diagnostic,halted())
-                    stat['channel_results'][channel.id]=progress.save_diagnostic(name,channel_cfg,channel,diagnostic)
+                    finished=not halted()
+                    stat['channel_results'][channel.id]=progress.save_diagnostic(
+                        name,channel_cfg,channel,diagnostic,finished=rotating and finished)
                     diagnostic=None
-                    if not halted():
+                    if finished and not halted():
                         if inline and (fetched or name=='tricolor') and not (channel.logo or known_logos.get(cid,'')): inline.missing(cid,channel)
-                        if rotating: progress.finish_channel(name,channel_cfg,channel)
                         stat['finished_ids'].append(channel.id)
                     if saved==cfg['days_forward']+1:
                         stat['completed_channels']+=1
