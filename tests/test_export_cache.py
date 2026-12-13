@@ -109,3 +109,18 @@ class ExportCacheTests(unittest.TestCase):
             results=list(pool.map(lambda _: self.get(),range(8)))
         self.assertTrue(all(result==results[0] for result in results))
         self.build.assert_called_once()
+
+    def test_routing_expiry_invalidates_without_database_change(self):
+        from unittest.mock import patch
+        self.build.return_value=(b'<tv>primary</tv>',2000)
+        with patch('core.export_cache.time.time',return_value=1000):
+            self.assertEqual(self.get(False),b'<tv>primary</tv>')
+            self.assertEqual(self.get(False),b'<tv>primary</tv>')
+            self.assertEqual(self.cache.info(self.prepare)['cache_state'],'ready')
+        self.build.assert_called_once()
+        self.build.return_value=(b'<tv>reserve</tv>',3000)
+        with patch('core.export_cache.time.time',return_value=2000):
+            self.assertEqual(self.cache.info(self.prepare)['cache_state'],'empty')
+            self.assertEqual(self.get(False),b'<tv>reserve</tv>')
+            self.assertEqual(gzip.decompress(self.get()),b'<tv>reserve</tv>')
+        self.assertEqual(self.build.call_count,2)
