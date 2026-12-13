@@ -31,6 +31,10 @@ class StopSource(RuntimeError):
     """Stop requests to this source for the current run."""
 
 
+class TransientNetworkError(StopSource):
+    """Transport timeout/read interruption; eligible for delayed collection recovery."""
+
+
 class ChannelUnavailable(ValueError):
     """Skip remaining dates of this channel for this run, not the source."""
 

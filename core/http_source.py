@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 import httpx
 from core.http_body import read_body
-from core.models import StopSource
+from core.models import StopSource, TransientNetworkError
 
 def wait_request(source,cancelled):
     if cancelled(): raise StopSource('Collection stopped')
@@ -68,6 +68,10 @@ class HTTPSource:
                 if self.cancelled(): raise StopSource('Collection stopped')
                 headers={k:v for k,v in r.headers.items() if k.lower() not in ('content-encoding','content-length','transfer-encoding')}
                 return httpx.Response(r.status_code,headers=headers,content=body,request=r.request)
+        except (httpx.ConnectTimeout,httpx.ReadTimeout,httpx.ReadError) as exc:
+            if self.cancelled():
+                raise StopSource('Collection stopped') from exc
+            raise TransientNetworkError(f'Network interruption: {type(exc).__name__}') from exc
         except httpx.HTTPError as exc:
             raise StopSource(f'Network error: {exc}') from exc
         finally:

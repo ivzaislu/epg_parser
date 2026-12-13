@@ -115,12 +115,17 @@ def apply_form(cfg, meta, form):
         result[key] = value
     return result
 
-def due_sources(config, registry, stats, now):
+def due_sources(config, registry, stats, now, recovery=None):
     from datetime import datetime
     names = []
     for name in registry:
         cfg = config['sources'][name]
         if not cfg.get('enabled'):
+            continue
+        pending=(recovery or {}).get(name)
+        if pending:
+            if not pending['blocked'] and pending['retry_at'] and now>=datetime.fromisoformat(pending['retry_at']):
+                names.append(name)
             continue
         last = stats.get(name, {}).get('last_run')
         if not last or (now - datetime.fromisoformat(last)).total_seconds() >= cfg['interval_hours'] * 3600:

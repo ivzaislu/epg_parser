@@ -12,6 +12,7 @@ from webui import render_home
 from core.store import Store, archive_cutoff
 from core.export_selection import current_selection, validate_selection, included
 from core.export_cache import ExportCache
+from core.recovery import Recovery
 from core.quality import Quality
 from core.progress import Progress, collection_scope
 from core.diagnostics import new_result, mark as mark_day, finish as finish_diagnostic
@@ -25,7 +26,7 @@ from core.picons import Picons, CDN, MAX_BYTES, ID
 from core.picon_processing import profile as validate_picon_profile
 from core.test_cleanup import remove_demo_data
 from dataclasses import replace, asdict
-from core.models import StopSource, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
+from core.models import StopSource, TransientNetworkError, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
 from core.registry import discover_modules, merged_config, fields_for, apply_form, due_sources, migrate_common, migrate_legacy_flags
 
 logging.basicConfig(level=logging.INFO)
@@ -39,6 +40,7 @@ TEST_MODE=os.environ.get('EPG_TEST_MODE')=='1'
 REGISTRY=discover_modules(include_test=TEST_MODE)
 quality=Quality(store)
 progress=Progress(store)
+recovery=Recovery(store)
 regions=Regions(store)
 catalogues=Catalogues(store)
 picons=Picons(store,DATA/'picons')
@@ -173,7 +175,7 @@ def module_candidates(name,cfg,source,refresh=False):
         return rows
     return source.collection_candidates()
 
-def collect(names,target=None):
+def collect(names,target=None,manual=False):
     try:
         state.update(running=True,messages=[],success=0,errors=0,skipped=0,reused=0,current=None)
         c=settings()
@@ -182,10 +184,13 @@ def collect(names,target=None):
             if halted(): break
             cfg=c['sources'].get(name,{})
             if name not in REGISTRY or not cfg.get('enabled'): continue
+            if manual and not target:
+                recovery.clear(name)
             previous=state['sources'].get(name,{})
             stat={'running':True,'last_run':None,'last_success':previous.get('last_success'),'channels':0,'expected':0,'success':0,'errors':0,'skipped':0,'reused':0,'skipped_channels':0,'skipped_unrequested':0,'missing_schedule_days':0,'unavailable_schedule_days':0,'channels_with_data':0,'completed_channels':0,'messages':[]}
             state['sources'][name]=stat
             source=None; inline=None; diagnostic=None; channel=None; channel_cfg=cfg
+            completed=False
             assignments=regions.all() if name=='yandex' else {}
             targets=set(target if isinstance(target,(list,tuple,set)) else [target]) if target else set()
             stat['targeted']=bool(targets)
@@ -350,11 +355,26 @@ def collect(names,target=None):
                         stat['finished_ids'].append(channel.id)
                     if saved==cfg['days_forward']+1:
                         stat['completed_channels']+=1
+                completed=not halted()
+            except StopSource as exc:
+                state['errors']+=1; stat['errors']+=1; message(f'{name}: {exc}',stat)
+                if not halted():
+                    temporary=isinstance(exc,TransientNetworkError)
+                    # A targeted timeout does not schedule an unsolicited full run.
+                    # Protective stops always hold automatic collection of this source.
+                    if not target or not temporary:
+                        pending=recovery.fail(name,exc,temporary=temporary)
+                        if pending['blocked']:
+                            message(f'{name}: автоматический сбор остановлен до ручного запуска: {pending["reason"]}',stat)
+                        else:
+                            message(f'{name}: повторный сбор не раньше {pending["retry_at"]} (попытка {pending["attempts"]})',stat)
             except (sqlite3.DatabaseError, OSError, StorageFailure) as exc:
                 stat['errors']+=1; message(f'{name}: {exc}',stat)
                 paused.set(); raise
             except Exception as exc:
                 state['errors']+=1; stat['errors']+=1; message(f'{name}: {exc}',stat)
+                if not target and not halted() and name in recovery.all():
+                    recovery.fail(name,exc,temporary=False)
             finally:
                 if diagnostic is not None and channel is not None:
                     finish_diagnostic(diagnostic,True)
@@ -370,7 +390,9 @@ def collect(names,target=None):
                 if stat['expected'] and stat['success']+stat['reused']==stat['expected'] and not stat['errors']:
                     stat['last_success']=stat['last_run']
                 try:
-                    if not target: quality.finish(name,stat)
+                    if not target:
+                        if completed and not halted(): recovery.clear(name)
+                        quality.finish(name,stat)
                 except (sqlite3.DatabaseError,OSError) as exc:
                     paused.set(); message(f'История не сохранена: {exc}',stat)
                     raise
@@ -393,7 +415,7 @@ def launch(names=None, manual=False,target=None):
     cancel.clear()
     state['running']=True
     try:
-        threading.Thread(target=collect,args=(list(REGISTRY) if names is None else list(names),target),daemon=True).start()
+        threading.Thread(target=collect,args=(list(REGISTRY) if names is None else list(names),target,manual),daemon=True).start()
     except Exception:
         state['running']=False; lock.release(); raise
     return True
@@ -402,7 +424,7 @@ def scheduler():
     while not stop.is_set():
         try:
             if not state['running'] and not paused.is_set():
-                names=due_sources(settings(),REGISTRY,state['sources'],datetime.now().astimezone())
+                names=due_sources(settings(),REGISTRY,state['sources'],datetime.now().astimezone(),recovery.all())
                 if names: launch(names)
         except Exception as exc:
             log.exception('Scheduler: %s',exc)
@@ -451,7 +473,7 @@ def zipped(request: Request):
     return Response(export_cache.get(lambda: prepare_export(request),compressed=True),
                     media_type='application/gzip',headers={'Cache-Control':'no-cache'})
 @app.get('/api/status')
-def status(): return JSONResponse({**state,'paused':paused.is_set(),'stopping':cancel.is_set() and state['running']})
+def status(): return JSONResponse({**state,'paused':paused.is_set(),'stopping':cancel.is_set() and state['running'],'recovery':recovery.all()})
 @app.get('/api/channels')
 def channels():
     with store.db() as c: rows=c.execute('SELECT id,source,name,logo,name_verified FROM channels ORDER BY id').fetchall()

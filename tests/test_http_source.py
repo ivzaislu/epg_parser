@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 import httpx
 from core.http_source import HTTPSource
-from core.models import StopSource, ChannelUnavailable
+from core.models import StopSource, ChannelUnavailable, TransientNetworkError
 
 HOST='https://example.org'
 class HTTPSourceTests(unittest.TestCase):
@@ -35,6 +35,23 @@ class HTTPSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(StopSource,'too large'): s.response(HOST+'/epg',limit=10)
         with self.assertRaises(StopSource): s.response('https://other.example/epg')
         self.assertEqual(s.request_count,1)
+    def test_only_selected_network_interruptions_are_recoverable(self):
+        for error in (httpx.ConnectTimeout,httpx.ReadTimeout,httpx.ReadError,
+                      httpx.ConnectError,httpx.RemoteProtocolError):
+            def handler(req):
+                raise error('test interruption',request=req)
+            s=self.source(handler)
+            with self.assertRaises(StopSource) as caught:
+                s.response(HOST+'/epg')
+            self.assertEqual(isinstance(caught.exception,TransientNetworkError),
+                             error in (httpx.ConnectTimeout,httpx.ReadTimeout,httpx.ReadError))
+            self.assertEqual(s.request_count,1)
+        for status in (401,403,429,503):
+            s=self.source(lambda req:httpx.Response(status))
+            with self.assertRaises(StopSource) as caught:
+                s.response(HOST+'/epg')
+            self.assertNotIsInstance(caught.exception,TransientNetworkError)
+
     def test_adapter_local_error_is_not_converted_to_stop(self):
         class LocalSource(HTTPSource):
             def check_status(self,url,response):
