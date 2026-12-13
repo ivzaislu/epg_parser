@@ -159,3 +159,23 @@ class AutoMergeTests(unittest.TestCase):
         self.assertFalse(result['plans'])
         self.assertEqual(len(result['review']),3)
         self.assertTrue(all(r['reason']=='ambiguous' for r in result['review']))
+
+
+    def test_contextual_detail_matches_with_same_name_but_not_renamed_channel(self):
+        for source,cid,name in [('yandex','1','Same'),('tricolor','2','Same')]:
+            for delta in (-2,-1,0,1):
+                day=self.now.date()+timedelta(days=delta)
+                start=datetime.combine(day,datetime.min.time(),timezone.utc)
+                events=[Programme(start+timedelta(hours=i),
+                                  f'Show {i}'+('. Extra' if source=='yandex' and i<12 else ''),
+                                  start+timedelta(hours=i+1)) for i in range(24)]
+                self.store.put(source,Channel(cid,name,name_verified=True),day,events,
+                               cache_scope=collection_scope(self.config['sources'][source]))
+        with self.store.db() as db:
+            db.execute('UPDATE schedule_updates SET updated_at=?',((self.now-timedelta(hours=1)).isoformat(),))
+        p=self.plan()[0]
+        self.assertTrue(p['auto'])
+        self.assertEqual(p['evidence'],'contextual')
+        with self.store.db() as db:
+            db.execute("UPDATE channels SET name='Different name' WHERE id='yandex.1'")
+        self.assertFalse(self.plan()[0]['auto'])

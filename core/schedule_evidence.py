@@ -27,7 +27,8 @@ def surface_key(value):
     value=' '.join(value.split())
     if len(value)>1 and value[0]==value[-1] and value[0] in ('"',"'"):
         value=value[1:-1].strip()
-    return value
+    # Quotation marks around words within a title are presentation too.
+    return ' '.join(value.replace('"','').split())
 
 
 # Only standalone metadata components are reordered. Years, arbitrary
@@ -44,6 +45,15 @@ def title_parts(value):
     for segment in segments:
         token=segment.strip().rstrip(' .')
         matched=False
+        # A provider may append an episode caption after a dash:
+        # "7-я серия - Турнир". Preserve the caption as a title component,
+        # but parse the numbered episode independently.
+        suffix=None
+        if ' - ' in token:
+            head,tail=token.split(' - ',1)
+            if EPISODE.fullmatch(head) and tail.strip():
+                token=head
+                suffix=tail.strip()
         for pattern,kind in ((SEASON,'season'),(EPISODE,'episode')):
             m=pattern.fullmatch(token)
             if not m: continue
@@ -54,6 +64,7 @@ def title_parts(value):
             else:
                 if episode is not None and episode!=number: return name,None,None
                 episode=number
+            if suffix: content.append(suffix)
             matched=True
             break
         if not matched: content.append(segment)
@@ -84,13 +95,27 @@ def title_relation(a,b):
     if x.startswith(y+'. ') or y.startswith(x+'. '):
         if (s is not None and t is not None and s!=t) or (e is not None and f is not None and e!=f):
             return 'episode'
+        # Same explicit episode and season, with extra caption on one side.
+        if e is not None and e==f and s==t: return 'episode_detail'
         return 'detail'
+    # Two exactly equal nonempty title components, only in reverse order.
+    # This is contextual evidence, not an unconditional identity.
+    px,py=x.split('. '),y.split('. ')
+    if len(px)==len(py)==2 and px==py[::-1] and px[0]!=px[1]:
+        if (s is not None and t is not None and s!=t) or (e is not None and f is not None and e!=f):
+            return 'episode'
+        return 'reordered' if (s,e)==(t,f) else 'detail'
     return None
 
 
 def metadata_conflict(a,b):
     # Rows are (start, strict title key, original title, stop, episode, subtitle).
     if title_relation(a[2],b[2])=='episode': return 'episode'
+    # Compare a plain numeric episode field against an explicit title number.
+    for row,other in ((a,b),(b,a)):
+        number=title_parts(row[2])[2]
+        field=surface_key(other[4])
+        if number is not None and field.isdecimal() and int(field)!=number: return 'episode'
     for i,reason in ((4,'episode'),(5,'subtitle')):
         if a[i] and b[i] and title_key(a[i])!=title_key(b[i]):
             return reason
@@ -172,7 +197,7 @@ def matching(left,right,offset=0):
         while k<len(b) and b[k][0]<=t+TOLERANCE:
             relation=title_relation(row[2],b[k][2])
             if relation:
-                score=(metadata_conflict(row,b[k]) is not None,relation!='exact',abs(t-b[k][0]))
+                score=(metadata_conflict(row,b[k]) is not None,relation not in ('exact','episode_detail'),abs(t-b[k][0]))
                 if rank is None or score<rank: best,rank=k,score
             k+=1
         if best is not None:
@@ -221,26 +246,34 @@ def analyse(left,right,exact):
     right,parts_right=collapse_parts(right,left)
     a,b,pairs,span=matching(left,right)
     seen_a=set();seen_b=set();good=[];conflicts=[];examples=[]
-    format_matches=detail_matches=duration_known=duration_agree=0
+    format_matches=detail_matches=episode_detail_matches=reordered_matches=duration_known=duration_agree=0
+    anchors=set();anchor_count=0
     for i,j in pairs:
         x,y=a[i],b[j]
         seen_a.add(i);seen_b.add(j)
         conflict=metadata_conflict(x,y)
         d=duration_ok(x,y)
-        detail=title_relation(x[2],y[2])=='detail'
+        relation=title_relation(x[2],y[2])
+        detail=relation in ('detail','reordered')
         if conflict:
             conflicts.append(conflict)
         else:
             good.append((i,j))
-            if detail: detail_matches+=1
+            if detail:
+                detail_matches+=1
+                reordered_matches+=int(relation=='reordered')
+            elif relation=='episode_detail': episode_detail_matches+=1
             elif x[1]!=y[1]: format_matches+=1
+            if relation in ('exact','episode_detail') and d is True:
+                anchor_count+=1
+                anchors.add(title_key(x[2]))
             if d is not None:
                 duration_known+=1
                 duration_agree+=int(d)
                 if not d: conflicts.append('duration')
-        if (conflict or d is False or detail or x[1]!=y[1]) and len(examples)<12:
+        if (conflict or d is False or detail or relation=='episode_detail' or x[1]!=y[1]) and len(examples)<12:
             examples.append({'left':x[2],'right':y[2],'left_start':stamp(x[0]),'right_start':stamp(y[0]),
-                             'kind':conflict or ('duration' if d is False else 'detail' if detail else 'format')})
+                             'kind':conflict or ('duration' if d is False else relation if relation in ('detail','reordered','episode_detail') else 'format')})
     unmatched_a=[r for i,r in enumerate(a) if i not in seen_a]
     unmatched_b=[r for j,r in enumerate(b) if j not in seen_b]
     for side,rows in (('left',unmatched_a),('right',unmatched_b)):
@@ -263,11 +296,16 @@ def analyse(left,right,exact):
     # automatically explained title variant. Unmatched events remain evidence
     # for manual review regardless of how small their numerical effect is.
     if conflicts and status=='strong': status='uncertain'
-    offsets=[abs(a[i][0]-b[j][0]) for i,j in good]
+    offsets=sorted(abs(a[i][0]-b[j][0]) for i,j in good)
+    unmatched_durations=[duration(r) for r in unmatched_a+unmatched_b]
     return {**exact,'status':status,'exact_percent':exact['percent'],'percent':percent,
             'matched':len(good),'left_count':len(a),'right_count':len(b),
             'overlap_hours':round(span/3600,1),'distinct':distinct,
             'format_matches':format_matches,'detail_matches':detail_matches,
+            'episode_detail_matches':episode_detail_matches,'reordered_matches':reordered_matches,
+            'anchor_count':anchor_count,'anchor_distinct':len(anchors),
+            'unmatched_seconds':sum(unmatched_durations) if all(v is not None for v in unmatched_durations) else None,
+            'p95_start_delta_seconds':offsets[(len(offsets)*95+99)//100-1] if offsets else None,
             'parts_left':parts_left,'parts_right':parts_right,'raw_left_count':raw_left,'raw_right_count':raw_right,
             'duration_known':duration_known,
             'duration_agree':duration_agree,'conflicts':dict(Counter(conflicts)),
@@ -277,12 +315,38 @@ def analyse(left,right,exact):
             'examples':[{'start':stamp(a[i][0]),'other_start':stamp(b[j][0]),'title':a[i][2]} for i,j in good[:3]]}
 
 
-def safe_for_auto(s):
-    # All in-window broadcasts must be explained. Unknown duration is not
-    # itself a contradiction, but at least 80% need matching known duration.
-    return (s['status']=='strong' and s['percent'] is not None and s['percent']>=98
+def auto_evidence(s,*,contextual=False):
+    """Classify evidence, not identity. The caller must enforce source,
+    channel-name, region, freshness and ambiguity constraints separately.
+    Contextual evidence is for initial merging of verified matching names;
+    a held group's recovery continues to require strict evidence.
+    """
+    if not (s['status']=='strong' and s['percent'] is not None and s['percent']>=98
             and s['matched']>=20 and s['distinct']>=8 and s['overlap_hours']>=24
-            and not s['shift'] and not s['conflicts'] and not s.get('detail_matches',0)
-            and not s['unmatched_left'] and not s['unmatched_right']
+            and not s['shift'] and not s['conflicts']
             and s['duration_known']*5>=s['matched']*4
-            and s['duration_agree']==s['duration_known'])
+            and s['duration_agree']==s['duration_known']):
+        return 'review'
+    left,right=s['unmatched_left'],s['unmatched_right']
+    if not s.get('detail_matches',0) and not left and not right: return 'strict'
+    if not contextual: return 'review'
+    # Contextual support must come from many independent, exact/episode
+    # anchors spanning two days; a generic title prefix by itself is weak.
+    if not (s['overlap_hours']>=48 and s['matched']>=50
+            and s.get('anchor_count',0)>=20 and s.get('anchor_count',0)*10>=s['matched']*3
+            and s.get('anchor_distinct',0)>=8 and s['duration_known']==s['matched']
+            and s.get('median_start_delta_seconds') is not None and s['median_start_delta_seconds']<=60
+            and s.get('p95_start_delta_seconds') is not None and s['p95_start_delta_seconds']<=180):
+        return 'review'
+    # At most one short, one-sided missing record; never silently accept
+    # different programmes on both sides or an unknown/long missing block.
+    if left+right:
+        seconds=s.get('unmatched_seconds')
+        if (left+right!=1 or s['percent']<99 or seconds is None or seconds>900
+                or seconds>s['overlap_hours']*3600*.005):
+            return 'review'
+    return 'contextual'
+
+
+def safe_for_auto(s,*,contextual=False):
+    return auto_evidence(s,contextual=contextual)!='review'

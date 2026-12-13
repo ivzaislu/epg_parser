@@ -115,3 +115,46 @@ class ScheduleEvidenceTests(unittest.TestCase):
            (1800,'','Физрук. 2-я серия',3600,'','')]
         b=[(0,'','Физрук. 1-я серия',3600,'','')]
         self.assertEqual(collapse_parts(a,b),(a,0))
+
+
+    def test_episode_caption_and_internal_quotes(self):
+        from core.schedule_evidence import title_relation
+        self.assertEqual(title_relation('Гормити. Серия 6','Гормити. 6-я серия - "Ветер перемен"'),'episode_detail')
+        self.assertEqual(title_relation('Гормити. Серия 6','Гормити. 7-я серия - "Турнир"'),'episode')
+        self.assertIsNone(title_relation('Гормити. 6-я серия - Ветер','Гормити. 6-я серия - Турнир'))
+        self.assertEqual(title_key('Тайна волчьей пасти'),title_key('Тайна "Волчьей пасти"'))
+        self.assertEqual(title_relation('Путь от боксера до тренера. Один на один','Один на один. Путь от боксера до тренера'),'reordered')
+
+    def test_contextual_evidence_requires_anchors_and_matching_boundaries(self):
+        from core.schedule_evidence import auto_evidence
+        a=[(i*3600,normalized(f'Show {i}'),f'Show {i}',(i+1)*3600,'','') for i in range(72)]
+        b=list(a)
+        for i in range(42):
+            x=b[i]
+            name=x[2]+'. Дополнительное описание'
+            b[i]=(x[0],normalized(name),name,*x[3:])
+        s=evidence(a,b)
+        self.assertEqual(s['percent'],100)
+        self.assertEqual(s['anchor_count'],30)
+        self.assertEqual(auto_evidence(s,contextual=True),'contextual')
+        self.assertFalse(safe_for_auto(s))
+        self.assertTrue(safe_for_auto(s,contextual=True))
+        self.assertFalse(safe_for_auto(evidence(a[:48],b[:48]),contextual=True))
+        b[50]=(b[50][0],'different','Different',*b[50][3:])
+        self.assertFalse(safe_for_auto(evidence(a,b),contextual=True))
+
+    def test_single_short_missing_entry_can_be_contextual(self):
+        a=[(i*600,normalized(f'Гормити. Серия {i}'),f'Гормити. Серия {i}',(i+1)*600,'','') for i in range(420)]
+        b=[]
+        for i,x in enumerate(a):
+            if i==200: continue
+            name=f'Гормити. {i}-я серия - "Подзаголовок {i}"'
+            b.append((x[0]+30,normalized(name),name,x[3]+30,'',''))
+        s=evidence(a,b)
+        self.assertEqual(s['unmatched_left'],1)
+        self.assertEqual(s['episode_detail_matches'],419)
+        self.assertTrue(safe_for_auto(s,contextual=True))
+        self.assertFalse(safe_for_auto(s))
+        # One replaced programme on both sides must still block automation.
+        b.insert(200,(a[200][0],'regional news','Regional news',a[200][3],'',''))
+        self.assertFalse(safe_for_auto(evidence(a,b),contextual=True))
