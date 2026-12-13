@@ -68,6 +68,10 @@ merged=group_post('/api/channel-groups/merge',{'groups':[{'id':'demo.1','revisio
 assert merged['id']=='demo.1' and merged['primary']=='demo.2' and len(merged['members'])==2
 assert len(json.loads(get('/api/channel-groups'))['channels'])==1
 assert b'id="channel-audit-dialog"' in get("/")
+assert b'id="channel-alias-dialog"' in get("/")
+alias_library=json.loads(get('/api/channel-groups/aliases'))
+assert alias_library['counts']['channels']==1
+assert alias_library['channels'][0]['id']=='demo.1'
 audit=json.loads(get('/api/channel-groups/audit'))
 assert len(audit['groups'])==1
 audit=group_post('/api/channel-groups/audit',{})

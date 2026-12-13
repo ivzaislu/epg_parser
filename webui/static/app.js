@@ -478,6 +478,86 @@ $('channel-audit-close').onclick=()=>{if(!auditBusy)$('channel-audit-dialog').cl
 $('channel-audit-dialog').addEventListener('cancel',e=>{if(auditBusy)e.preventDefault()});
 $('channel-audit-run').onclick=()=>loadGroupAudit(true);
 $('channel-audit-filter').onchange=()=>{resetListPage('channel-audit');renderGroupAudit()};
+let aliasData=null,aliasBusy=false;
+const aliasSelected=new Map();
+function aliasRows(){
+    const q=$('channel-alias-query').value.trim().toLowerCase(),filter=$('channel-alias-filter').value;
+    const conflicts=new Set((aliasData?.conflicts||[]).flatMap(c=>c.owners));
+    return (aliasData?.channels||[]).filter(g=>
+        (!filter||(filter==='suggestions'?g.suggestions.length:filter==='conflicts'?conflicts.has(g.id):filter==='without'?!g.aliases.length&&!g.tvg_ids.length:filter==='tvg'?g.tvg_ids.length:g.blocked.length))&&
+        [g.name,g.id,...g.aliases,...g.tvg_ids,...g.members.flatMap(m=>[m.id,m.name])].join(' ').toLowerCase().includes(q))
+}
+function aliasButtons(){
+    const n=[...aliasSelected.values()].reduce((sum,s)=>sum+s.size,0);
+    $('channel-alias-selected').textContent='Выбрано: '+fmt(n)+' имён · '+fmt(aliasSelected.size)+' каналов из 100';
+    $('channel-alias-apply').disabled=aliasBusy||!n;
+    for(const id of ['channel-alias-refresh','channel-alias-select','channel-alias-clear'])$(id).disabled=aliasBusy;
+}
+function renderAliasLibrary(){
+    const body=$('channel-alias-rows');body.replaceChildren();
+    const rows=aliasRows();
+    for(const g of paginate('channel-alias',rows,$('channel-alias-pager'),renderAliasLibrary)){
+        const tr=el('tr'),info=el('td'),values=el('td'),suggestions=el('td'),actions=el('td');
+        info.append(el('b',g.name),el('small',g.id));
+        for(const m of g.members)info.append(el('small',m.id+' · '+m.name));
+        if(g.held)info.append(el('small','Независимый режим','duplicate-warning'));
+        values.append(el('b','Имена'),el('div',g.aliases.join(' · ')||'—'),el('b','tvg-id'),el('div',g.tvg_ids.join(' · ')||'—'));
+        for(const p of g.suggestions){
+            const row=el('div',undefined,'alias-suggestion'),check=document.createElement('input');
+            check.type='checkbox';check.checked=aliasSelected.get(g.id)?.has(p.value)||false;check.disabled=aliasBusy;
+            check.setAttribute('aria-label','Добавить '+p.value+' к '+g.name);
+            check.onchange=()=>{
+                if(check.checked){
+                    if(!aliasSelected.has(g.id)&&aliasSelected.size>=100){check.checked=false;return}
+                    if(!aliasSelected.has(g.id))aliasSelected.set(g.id,new Set());
+                    aliasSelected.get(g.id).add(p.value)
+                }else{const set=aliasSelected.get(g.id);set?.delete(p.value);if(!set?.size)aliasSelected.delete(g.id)}
+                aliasButtons()
+            };
+            row.append(check,el('span',p.value));suggestions.append(row)
+        }
+        for(const p of g.blocked)suggestions.append(el('small',p.value+' · '+(p.conflicts.length?'Совпадает с '+p.conflicts.join(', '):g.held?'Группа приостановлена':'Лимит алиасов'),'duplicate-warning'));
+        for(const c of aliasData?.conflicts||[]){if(c.owners.includes(g.id))suggestions.append(el('small','Имя «'+c.value+'» используется: '+c.owners.filter(id=>id!==g.id).join(', '),'duplicate-warning'))}
+        const b=el('button','Редактировать','secondary');b.type='button';b.disabled=aliasBusy;
+        b.onclick=async()=>{try{await loadChannelLibrary();const row=libraryData.find(x=>x.id===g.id);if(!row)throw Error('Канал изменился');$('channel-alias-dialog').close();openChannelEditor(row)}catch(e){$('channel-alias-status').textContent=e.message}};
+        actions.append(b);tr.append(info,values,suggestions,actions);body.append(tr)
+    }
+    if(!rows.length){const tr=el('tr'),td=el('td','Нет каналов по фильтру','muted');td.colSpan=4;tr.append(td);body.append(tr)}
+    aliasButtons()
+}
+async function loadAliasLibrary(){
+    if(aliasBusy)return;
+    aliasBusy=true;aliasSelected.clear();aliasData=null;renderAliasLibrary();
+    $('channel-alias-status').textContent='Загрузка алиасов…';
+    try{
+        aliasData=await json('/api/channel-groups/aliases');const c=aliasData.counts;
+        $('channel-alias-status').textContent=fmt(c.channels)+' каналов · '+fmt(c.names)+' алиасов имени · '+fmt(c.tvg_ids)+' дополнительных tvg-id · '+fmt(c.suggestions)+' предложений · '+fmt(c.conflicts)+' общих имён';
+        resetListPage('channel-alias')
+    }catch(e){$('channel-alias-status').textContent=e.message}
+    finally{aliasBusy=false;renderAliasLibrary()}
+}
+$('channel-alias-open').onclick=()=>{$('channel-alias-dialog').showModal();loadAliasLibrary()};
+$('channel-alias-close').onclick=()=>{if(!aliasBusy)$('channel-alias-dialog').close()};
+$('channel-alias-dialog').addEventListener('cancel',e=>{if(aliasBusy)e.preventDefault()});
+$('channel-alias-refresh').onclick=loadAliasLibrary;
+$('channel-alias-query').oninput=()=>{resetListPage('channel-alias');renderAliasLibrary()};
+$('channel-alias-filter').onchange=()=>{resetListPage('channel-alias');renderAliasLibrary()};
+$('channel-alias-clear').onclick=()=>{aliasSelected.clear();renderAliasLibrary()};
+$('channel-alias-select').onclick=()=>{
+    aliasSelected.clear();
+    for(const g of aliasRows().filter(g=>g.suggestions.length).slice(0,100))aliasSelected.set(g.id,new Set(g.suggestions.map(p=>p.value)));
+    renderAliasLibrary()
+};
+$('channel-alias-apply').onclick=async()=>{
+    if(aliasBusy||!aliasSelected.size||!confirm('Добавить выбранные альтернативные имена?'))return;
+    const channels=aliasData.channels.filter(g=>aliasSelected.has(g.id)).map(g=>({id:g.id,revision:g.revision,names:[...aliasSelected.get(g.id)]}));
+    aliasBusy=true;renderAliasLibrary();
+    try{
+        const result=await (await api('/api/channel-groups/aliases/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channels})})).json();
+        feedback('Добавлено алиасов: '+result.added);await loadChannelLibrary();aliasBusy=false;await loadAliasLibrary()
+    }catch(e){$('channel-alias-status').textContent=e.message}
+    finally{aliasBusy=false;renderAliasLibrary()}
+};
 $('channel-library-refresh').onclick=()=>loadChannels().catch(e=>feedback(e.message));
 function filterGuideChannels(){const select=$('guide-channel'),selected=select.value,q=$('guide-search').value.toLowerCase();const rows=channelData.filter(c=>c.id===selected||(c.name+' '+c.id).toLowerCase().includes(q));options(select,rows.map(c=>[c.id,c.name+' · '+c.source]),false)}
 $('guide-search').oninput=filterGuideChannels;

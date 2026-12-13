@@ -139,3 +139,8 @@ dialog.catalogue-editor::backdrop{background:rgba(0,0,0,.5)}
 #channel-audit-dialog .channel-duplicates-table td:last-child{width:38%}
 .channel-audit-pair{padding:7px 0;border-bottom:1px solid var(--border)}
 .channel-audit-pair:last-child{border-bottom:0}
+
+#channel-alias-dialog .channel-duplicates-table table{min-width:760px}
+#channel-alias-dialog .channel-duplicates-table td:first-child{width:24%}
+#channel-alias-dialog .channel-duplicates-table td:last-child{width:118px}
+.alias-suggestion{display:flex;align-items:center;gap:6px;margin:5px 0}

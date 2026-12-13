@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from webui import render_home
 from core.store import Store, archive_cutoff
 from core.channel_groups import ChannelGroups, Conflict as ChannelGroupConflict
+from core.alias_library import report as alias_report, apply as apply_alias_suggestions
 from core.channel_duplicates import scan as scan_channel_duplicates
 from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge, run_periodic, periodic_status
 from core.group_collection import GroupCollection
@@ -639,6 +640,20 @@ async def channel_merge_undo(operation_id: int):
     except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
     except KeyError: raise HTTPException(404,'Операция не найдена')
     except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+
+@app.get('/api/channel-groups/aliases')
+def channel_alias_library():
+    return alias_report(channel_groups)
+
+@app.post('/api/channel-groups/aliases/apply')
+async def channel_alias_apply(request: Request):
+    data=await channel_group_body(request)
+    try:
+        disk_guard(settings())
+        return await run_in_threadpool(apply_alias_suggestions,channel_groups,data)
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+    except StorageFailure as exc: raise HTTPException(503,str(exc))
 
 @app.put('/api/channel-groups/{group_id}')
 async def edit_channel_group(group_id: str,request: Request):
