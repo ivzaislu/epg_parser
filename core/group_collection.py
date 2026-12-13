@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from core.progress import collection_scope, effective_scope
 from core.export_selection import included
 from core.group_routing import routing_enabled
+from core.group_guard import verification_due
 
 
 def active(config,known_sources):
@@ -17,7 +18,7 @@ def active(config,known_sources):
 
 
 class GroupCollection:
-    def __init__(self,groups,config,known_sources,selection):
+    def __init__(self,groups,config,known_sources,selection,held=()):
         self.config=config
         self.enabled=active(config,known_sources)
         self.selection=selection
@@ -25,7 +26,7 @@ class GroupCollection:
         self.higher={}
         for group in groups:
             members=group['members']
-            if len(members)<2: continue
+            if len(members)<2 or group.get('id') in held: continue
             for index,member in enumerate(members):
                 if index and not member.get('missing'):
                     self.higher[member['id']]=[
@@ -54,7 +55,7 @@ class GroupCollection:
             remaining.remove(ready)
         return ordered
 
-    def delegations(self,source,candidates,assignments,recovery,fresh_snapshot,now=None):
+    def delegations(self,source,candidates,assignments,recovery,fresh_snapshot,now=None,*,verification_updates=None):
         """Return {reserve local ID: covering raw ID}; leave all other candidates.
         Freshness is checked against both configured intervals. Same local date
         does not mean same broadcast window in different timezones.
@@ -63,6 +64,7 @@ class GroupCollection:
         cfg=self.config['sources'][source]
         snapshots={}
         result={}
+        self.verification_ids=set()
         for ch in candidates:
             cid=source+'.'+ch.id
             if cid not in self.higher or (not self.routing and included(cid,source,self.enabled,self.selection)):
@@ -70,6 +72,9 @@ class GroupCollection:
             own_assignment=assignments.get(ch.id,{}) if source=='yandex' else {}
             if own_assignment.get('excluded'): continue
             own=effective_scope(cfg,own_assignment)
+            if verification_updates is not None and verification_due(verification_updates,cid,collection_scope(own),now):
+                self.verification_ids.add(ch.id)
+                continue
             try:
                 local_day=now.astimezone(ZoneInfo(own['timezone'])).date()
                 days={(local_day+timedelta(days=i)).isoformat() for i in range(-1,int(cfg['days_forward']))}

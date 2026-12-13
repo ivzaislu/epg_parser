@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from core.channel_duplicates import compare, read_events
 from core.schedule_evidence import analyse, safe_for_auto
 from core.progress import collection_scope, effective_scope
+from core.group_guard import holds, apply_audit
 
 INTERVAL_HOURS=6
 MAX_PAIRS=1000
@@ -35,11 +36,11 @@ def member_config(member,config,regions):
 
 
 def fresh_days(db,member,now,start,end):
-    if not member['scope']: return set()
+    if not member['scope']: return {}
     cutoff=now-timedelta(hours=member['interval_hours'])
     first=(start.date()-timedelta(days=1)).isoformat()
     last=(end.date()+timedelta(days=1)).isoformat()
-    result=set()
+    result={}
     for day,stamp in db.execute('''SELECT u.day,u.updated_at FROM schedule_updates u
         WHERE u.channel=? AND u.cache_scope=? AND u.day BETWEEN ? AND ?
         AND EXISTS (SELECT 1 FROM programmes p WHERE p.channel=u.channel AND p.day=u.day)''',
@@ -47,7 +48,7 @@ def fresh_days(db,member,now,start,end):
         try:
             if cutoff<=datetime.fromisoformat(stamp)<=now:
                 date.fromisoformat(day)
-                result.add(day)
+                result[day]=stamp
         except (ValueError,TypeError):
             continue
     return result
@@ -76,9 +77,10 @@ def assess(db,left,right,now,start,end,cache):
     for member in (left,right):
         cid=member['id']
         if cid not in cache: cache[cid]=fresh_days(db,member,now,start,end)
-    days=contiguous(cache[left['id']]&cache[right['id']])
+    days=contiguous(set(cache[left['id']])&set(cache[right['id']]))
     if not days: return result
     result['days']=days
+    result['evidence']={m['id']:{d:cache[m['id']][d] for d in days} for m in (left,right)}
     def events(member):
         return read_events(db,member['id'],start,end,details=True,days=days)
     a,b=events(left),events(right)
@@ -141,6 +143,7 @@ def report(channel_groups,config,now=None):
         db.execute('BEGIN')
         old=saved_report(db)
         previous={g['id']:g for g in old['groups']} if old else {}
+        held=holds(db)
         rows=[]
         for g,members in groups_now(channel_groups,config,db):
             row=previous.get(g['id'])
@@ -149,12 +152,13 @@ def report(channel_groups,config,now=None):
             else:
                 rows.append({'id':g['id'],'name':g['name'],'revision':g['revision'],
                              'members':members,'primary':g['primary'],'pairs':[],'status':'unchecked'})
+        for row in rows: row['hold']=held.get(row['id'])
     checked=old['checked_at'] if old else None
     outdated=not checked or now-datetime.fromisoformat(checked)>=timedelta(hours=OUTDATED_HOURS)
     rows.sort(key=lambda g:(RANK[g['status']],g['name'].casefold(),g['id']))
     return {'checked_at':checked,'outdated':outdated,'truncated':bool(old and old['truncated']),
             'window_start':old['window_start'] if old else None,'window_end':old['window_end'] if old else None,
-            'groups':rows,'counts':counts(rows)}
+            'groups':rows,'counts':counts(rows),'held_count':sum(bool(row['hold']) for row in rows)}
 
 
 def run(channel_groups,config,now=None,*,force=False,cancelled=lambda:False):
@@ -175,6 +179,8 @@ def run(channel_groups,config,now=None,*,force=False,cancelled=lambda:False):
         old=saved_report(db)
         if old and datetime.fromisoformat(old['checked_at'])>now:
             return {'status':'superseded'}
+        current={g['id']:{'revision':g['revision'],'members':members} for g,members in groups_now(channel_groups,config,db)}
+        changes=apply_audit(db,data['groups'],current,now)
         db.execute('INSERT INTO logical_group_audit VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET checked_at=excluded.checked_at,payload=excluded.payload',
                    (now.isoformat(),json.dumps(data,ensure_ascii=False)))
-    return {'status':'completed','counts':counts(data['groups']),'truncated':data['truncated']}
+    return {'status':'completed','counts':counts(data['groups']),'truncated':data['truncated'],**changes}

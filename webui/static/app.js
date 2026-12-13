@@ -190,6 +190,7 @@ function renderChannels(){
         check.onchange=()=>{if(check.checked){if(channelSelection.size<50)channelSelection.add(g.id)}else channelSelection.delete(g.id);renderChannels()};selection.append(check);
         pic.append(piconImg(member));
         name.append(el('b',g.name),el('small',g.id,'channel-raw-id'));
+        if(g.hold)name.append(el('small','Независимый режим · контроль качества','duplicate-warning'));
         if(g.custom_name&&member&&g.custom_name!==member.name)name.append(el('small','У поставщика: '+member.name));
         else if(member&&!member.name_verified)name.append(el('small','Название не подтверждено'));
         for(const [i,m] of g.members.entries()){src.append(el('div',sourceTitle(m.source)+(g.members.length>1?(i===0?' · основной':' · резерв '+i):'')),el('small',m.id+(m.enabled?'':' · выключен')))}
@@ -436,10 +437,12 @@ function renderGroupAudit(){
     const body=$('channel-audit-rows');body.replaceChildren();
     if(!auditData)return;
     const filter=$('channel-audit-filter').value;
-    const rows=auditData.groups.filter(g=>!filter||g.status===filter);
+    const rows=auditData.groups.filter(g=>!filter||(filter==='held'?Boolean(g.hold):g.status===filter));
     for(const g of paginate('channel-audit',rows,$('channel-audit-pager'),renderGroupAudit)){
         const tr=el('tr'),info=el('td'),status=el('td'),reason=el('td');
         info.append(el('b',g.name),el('small',g.id),el('small','Основной: '+g.primary));
+        if(g.hold)info.append(el('b','Независимый режим','duplicate-warning'),el('small','С '+g.hold.held_at.slice(0,16).replace('T',' ')+' UTC'));
+        if(g.hold)reason.append(el('small','Ожидается строгое совпадение на новых исходных расписаниях'));
         status.append(el('b',auditLabels[g.status],['conflict','review','scope'].includes(g.status)?'duplicate-warning':''));
         if(!g.pairs.length)reason.append(el('small','Нужна новая проверка'));
         for(const p of g.pairs){
@@ -465,7 +468,7 @@ async function loadGroupAudit(force=false){
         auditData=force?await (await api('/api/channel-groups/audit',{method:'POST'})).json():await json('/api/channel-groups/audit');
         const d=auditData,c=d.counts;
         $('channel-audit-status').textContent=(d.checked_at?'Последняя проверка: '+d.checked_at.slice(0,16).replace('T',' ')+' UTC':'Проверка ещё не выполнялась')+
-            (d.checked_at&&d.outdated?' · отчёт старше 24 ч':'')+' · '+fmt(d.groups.length)+' групп · '+fmt(c.verified)+' совпадают · '+fmt(c.conflict)+' конфликтов · '+fmt(c.review+c.scope)+' на проверку · '+fmt(c.insufficient)+' недостаточно данных'+(d.truncated?' · достигнут предел проверки':'');
+            (d.checked_at&&d.outdated?' · отчёт старше 24 ч':'')+' · '+fmt(d.groups.length)+' групп · '+fmt(d.held_count)+' в независимом режиме · '+fmt(c.verified)+' совпадают · '+fmt(c.conflict)+' конфликтов · '+fmt(c.review+c.scope)+' на проверку · '+fmt(c.insufficient)+' недостаточно данных'+(d.truncated?' · достигнут предел проверки':'');
         resetListPage('channel-audit');renderGroupAudit()
     }catch(e){$('channel-audit-status').textContent=e.message}
     finally{auditBusy=false;$('channel-audit-run').disabled=false}

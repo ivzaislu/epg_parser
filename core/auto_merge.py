@@ -9,6 +9,7 @@ from datetime import datetime,timedelta,timezone
 from core.channel_duplicates import scan,normalized,shift,quality_base
 from core.schedule_evidence import safe_for_auto
 from core.channel_groups import Conflict
+from core.group_guard import holds
 from core.progress import collection_scope
 
 MAX_BATCH=50
@@ -79,10 +80,11 @@ def preview(channel_groups,config,now=None,*,db=None):
         edges.setdefault(ids,{})[(x,y)]=item
     degree=Counter(i for ids in edges for i in ids)
     excluded=set(channel_groups.exclusions(db))
+    held=holds(db)
     plans=[]
     if not report['truncated']:
         for ids,items in edges.items():
-            if any(degree[i]!=1 for i in ids): continue
+            if any(degree[i]!=1 or i in held for i in ids): continue
             a,b=(groups[i] for i in ids)
             if len(a['members'])>1 and len(b['members'])>1: continue
             extension=len(a['members'])>1 or len(b['members'])>1

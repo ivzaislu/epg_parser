@@ -69,7 +69,9 @@ class ChannelGroups:
             CREATE TABLE IF NOT EXISTS logical_auto_run (
                 id INTEGER PRIMARY KEY CHECK(id=1), finished_at TEXT NOT NULL, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS logical_group_audit (
-                id INTEGER PRIMARY KEY CHECK(id=1), checked_at TEXT NOT NULL, payload TEXT NOT NULL);''')
+                id INTEGER PRIMARY KEY CHECK(id=1), checked_at TEXT NOT NULL, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS logical_group_holds (
+                group_id TEXT PRIMARY KEY, held_at TEXT NOT NULL, reason TEXT NOT NULL);''')
             db.execute('BEGIN IMMEDIATE')
             if 'priority' not in {r[1] for r in db.execute('PRAGMA table_info(logical_members)')}:
                 db.execute('ALTER TABLE logical_members ADD COLUMN priority INTEGER NOT NULL DEFAULT 0')
@@ -259,6 +261,8 @@ class ChannelGroups:
     def _extend(self,db,group,new,order,mode,raw):
         """Append one independent member, preserving all prior group metadata."""
         gid=group['id']; rid=new['id']
+        if db.execute('SELECT 1 FROM logical_group_holds WHERE group_id=?',(gid,)).fetchone():
+            raise Conflict('Объединение приостановлено контролем качества')
         old_order=[m['id'] for m in group['members']]
         if (len(old_order)>=50 or len(new['members'])!=1 or
             new['members'][0]['id']!=rid or any(m.get('missing') for m in group['members']+new['members'])):
@@ -363,6 +367,7 @@ class ChannelGroups:
             db.execute('UPDATE logical_merge_log SET undone_at=? WHERE group_id=? AND undone_at IS NULL',
                        (datetime.now(timezone.utc).isoformat(),gid))
             db.executemany('INSERT OR IGNORE INTO logical_merge_exclusions VALUES (?,?)',combinations(sorted(ids),2))
+            db.execute('DELETE FROM logical_group_holds WHERE group_id=?',(gid,))
             return [g for g in self._list(db,raw) if g['id'] in ids]
 
     def exclusions(self,db=None):

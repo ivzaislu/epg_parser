@@ -15,6 +15,7 @@ from core.channel_duplicates import scan as scan_channel_duplicates
 from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge, run_periodic, periodic_status
 from core.group_collection import GroupCollection
 from core.group_audit import run as run_group_audit, report as group_audit_report
+from core.group_guard import holds, latest_updates
 from core.group_routing import GroupRouter, routing_enabled
 from core.export_selection import current_selection, validate_selection, included
 from core.export_cache import ExportCache
@@ -192,7 +193,9 @@ def collect(names,target=None,manual=False):
         # Explicit source/channel commands retain their existing semantics.
         group_policy=None
         if c.get('group_collection') is True and not target and not (manual and len(names)==1):
-            group_policy=GroupCollection(channel_groups.all(),c,REGISTRY,current_selection(c,REGISTRY))
+            with store.db() as db:
+                db.execute('BEGIN')
+                group_policy=GroupCollection(channel_groups._list(db),c,REGISTRY,current_selection(c,REGISTRY),held=holds(db))
             names=group_policy.order_sources(names)
         auto_merge_ready=False
         for name in names:
@@ -256,12 +259,16 @@ def collect(names,target=None,manual=False):
                         # Grouped endpoints already fetch batches; do not pretend
                         # that skipping a row avoids a grouped HTTP request.
                         if group_policy and not grouped and REGISTRY[name][1].get('catalogue_mode')=='independent':
-                            delegated=group_policy.delegations(name,eligible,regions.all(),recovery.all(),progress.fresh_snapshot)
+                            delegated=group_policy.delegations(name,eligible,regions.all(),recovery.all(),progress.fresh_snapshot,
+                                                               verification_updates=latest_updates(store,name))
                             stat['delegated_channels']=len(delegated)
                             stat['delegated_ids']=delegated
                             eligible=[ch for ch in eligible if ch.id not in delegated]
                             if delegated: message(f'{name}: резервных каналов не запрошено: {len(delegated)}; актуальное расписание у приоритетных участников',stat)
                         channels=eligible if limit is None else eligible[:limit]
+                        if group_policy and not grouped and REGISTRY[name][1].get('catalogue_mode')=='independent':
+                            stat['verification_ids']=[ch.id for ch in channels if ch.id in group_policy.verification_ids]
+                            if stat['verification_ids']: message(f"{name}: в обычной очереди резервов для контрольного обновления: {len(stat['verification_ids'])}",stat)
                     if targets and not channels: raise ValueError('Канал не найден в каталоге или исключён; проверьте ссылку и настройки')
                     if not channels:
                         message(f'{name}: нет каналов, готовых к сбору; отложено {stat["deferred_channels"]}',stat)
@@ -426,8 +433,8 @@ def collect(names,target=None,manual=False):
                 log.info('%s: сохранено %d/%d, пропущено %d, ошибок %d; каналы с данными %d, полные %d, пропущенные %d',name,stat['success'],stat['expected'],stat['skipped'],stat['errors'],stat['channels_with_data'],stat['completed_channels'],stat['skipped_channels'])
         if not halted(): store.prune(settings().get('archive_days',7))
         if auto_merge_ready and not halted() and not paused.is_set():
-            after_collection_auto_merge()
             after_collection_group_audit()
+            after_collection_auto_merge()
     except (sqlite3.DatabaseError,OSError,StorageFailure) as exc:
         paused.set(); state['errors']+=1; message(f'Сбор приостановлен: {exc}')
     except Exception as exc:
@@ -464,6 +471,8 @@ def after_collection_group_audit():
         if result['status']=='completed':
             c=result['counts']
             message(f"Контроль объединений: совпадают {c['verified']}, конфликтов {c['conflict']}, требуют проверки {c['review']+c['scope']}, недостаточно данных {c['insufficient']}")
+            if result['suspended']: message('Независимый сбор и XMLTV восстановлены для групп: '+', '.join(result['suspended']))
+            if result['resumed']: message('Единое расписание восстановлено для групп: '+', '.join(result['resumed']))
     except (sqlite3.DatabaseError,OSError,StorageFailure):
         raise
     except Exception as exc:
@@ -555,7 +564,10 @@ def channel_group_view(group,allowed):
 @app.get('/api/channel-groups')
 def get_channel_groups():
     allowed=enabled()
-    return {'channels':[channel_group_view(g,allowed) for g in channel_groups.all()]}
+    with store.db() as db:
+        db.execute('BEGIN')
+        held=holds(db)
+        return {'channels':[{**channel_group_view(g,allowed),'hold':held.get(g['id'])} for g in channel_groups._list(db)]}
 
 duplicate_scan_lock=threading.Lock()
 
