@@ -90,6 +90,8 @@ def preview(channel_groups,config,now=None,*,db=None):
                           'matched':item['schedule']['matched'],
                           'exact_percent':item['schedule']['exact_percent'],
                           'format_matches':item['schedule']['format_matches'],
+                          'reason':item['reason'],
+                          'fingerprint':item.get('fingerprint'),
                           'auto':strict_eligible(item,groups,config,assignments,db,now)})
     plans.sort(key=lambda p:(not p['auto'],-p['percent'],p['keep']))
     return {'plans':plans[:MAX_BATCH],'total':len(plans),'truncated':report['truncated'] or len(plans)>MAX_BATCH,

@@ -313,7 +313,8 @@ function renderDuplicates(){
             names.append(el('b',g.name),el('small',sourceTitle(g.source)+' · '+g.id));
             if(g.source_name!==g.name)names.append(el('small','У поставщика: '+g.source_name));
         }
-        names.append(el('small',item.reason==='name'?'Совпадение имени / алиаса':'Совпадение без HD / SD / UHD / 4K'));
+        names.append(el('small',item.reason==='schedule'?'Найдено по расписанию, независимо от имени':item.reason==='name'?'Совпадение имени / алиаса':'Совпадение без HD / SD / UHD / 4K'));
+        if(item.fingerprint)names.append(el('small',fmt(item.fingerprint.sequences)+' общих последовательностей · '+fmt(item.fingerprint.span_hours)+' ч между ними'));
         comparison.append(el('b',duplicateLabels[s.status],s.status==='different'?'duplicate-warning':''));
         if(s.percent!==null)comparison.append(el('div',fmt(s.percent)+'% после нормализации · '+fmt(s.matched)+' совпало'));
         if(s.exact_percent!==null&&s.exact_percent!==undefined)comparison.append(el('small','Прежний точный результат: '+fmt(s.exact_percent)+'%'));
@@ -359,7 +360,7 @@ async function scanDuplicates(){
         const q=$('channel-duplicates-query').value.trim();
         duplicateData=await json('/api/channel-groups/duplicates?q='+encodeURIComponent(q));
         const d=duplicateData;
-        $('channel-duplicates-status').textContent=fmt(d.items.length)+' из '+fmt(d.total_candidates)+' пар · '+fmt(d.shift_conflicts)+' исключено из-за обозначений часового сдвига · '+d.window_start.slice(0,10)+' — '+d.window_end.slice(0,10)+' UTC'+(d.truncated?' · Результат ограничен, уточните поиск.':'');
+        $('channel-duplicates-status').textContent=fmt(d.items.length)+' из '+fmt(d.total_candidates)+' пар · '+fmt(d.content_candidates)+' дополнительных по расписанию · '+fmt(d.fingerprint_channels)+' каналов в индексе · '+fmt(d.shift_conflicts)+' исключено из-за обозначений часового сдвига · '+d.window_start.slice(0,10)+' — '+d.window_end.slice(0,10)+' UTC'+(d.truncated?' · Результат ограничен, уточните поиск.':'');
         resetListPage('channel-duplicates');renderDuplicates();
     }catch(e){$('channel-duplicates-status').textContent=e.message}
     finally{duplicateBusy=false;$('channel-duplicates-scan').disabled=false}
@@ -384,7 +385,7 @@ function renderBatch(){
         const tr=el('tr'),pick=el('td'),check=document.createElement('input');check.type='checkbox';check.checked=batchSelected.has(i);check.disabled=batchBusy;
         check.onchange=()=>{if(check.checked)batchSelected.add(i);else batchSelected.delete(i);batchButtons()};pick.append(check);
         const info=el('td');info.append(el('b',p.name),el('small',p.ids.join(' / ')),el('small','Сохранить: '+p.keep));
-        const score=el('td');score.append(el('b',fmt(p.percent)+'% · '+fmt(p.matched)+' передач'),el('small',p.priority[0]),el('small',p.auto?'Строгое совпадение':'Ручное подтверждение'));if(p.format_matches)score.append(el('small','Точное '+fmt(p.exact_percent)+'% · объяснено '+fmt(p.format_matches)+' различий оформления'));
+        const score=el('td');score.append(el('b',fmt(p.percent)+'% · '+fmt(p.matched)+' передач'),el('small',p.priority[0]),el('small',p.auto?'Строгое совпадение':'Ручное подтверждение'));if(p.format_matches)score.append(el('small','Точное '+fmt(p.exact_percent)+'% · объяснено '+fmt(p.format_matches)+' различий оформления'));if(p.reason==='schedule')score.append(el('small','Найдено по содержанию · разные имена требуют подтверждения'));
         tr.append(pick,info,score);body.append(tr)
     }
     batchButtons()

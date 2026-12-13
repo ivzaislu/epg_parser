@@ -9,6 +9,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from itertools import combinations
 from core.schedule_evidence import analyse
+from core.schedule_fingerprints import content_pairs,MAX_CHANNELS
 
 MAX_PAIRS=500
 MAX_BUCKET=50
@@ -160,13 +161,37 @@ def scan(channel_groups,query='',now=None,*,db=None):
     now=(now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     start=(now-timedelta(days=2)).replace(hour=0,minute=0,second=0,microsecond=0)
     end=(now+timedelta(days=2)).replace(hour=0,minute=0,second=0,microsecond=0)
-    pairs,meta=candidates(channel_groups._list(db),query)
+    groups=[g for g in channel_groups._list(db) if eligible(g)]
+    lookup={g['id']:g for g in groups}
+    pairs,meta=candidates(groups,query)
     excluded=set(channel_groups.exclusions(db))
     before=len(pairs)
     pairs=[(a,b,r) for a,b,r in pairs if tuple(sorted((a['id'],b['id']))) not in excluded]
     meta['excluded_pairs']=before-len(pairs)
-    ids={g['id'] for a,b,_ in pairs for g in (a,b)}
+    # Index all eligible channels (within a fixed safety bound), not only
+    # channels whose names already match. Reuse loaded events for scoring.
+    ids=set(sorted(g['id'] for g in groups if g['members'][0]['source']!='demo')[:MAX_CHANNELS])
+    ids.update(g['id'] for a,b,_ in pairs for g in (a,b))
     events={cid:read_events(db,cid,start,end,details=True) for cid in sorted(ids)}
+    fingerprints,index_meta=content_pairs(groups,events,query,excluded)
+    known={tuple(sorted((a['id'],b['id']))) for a,b,_ in pairs}
+    extra=[]
+    shift_rejected=0
+    for (a,b),support in fingerprints.items():
+        if (a,b) in known: continue
+        sa,sb=shift(lookup[a]['members'][0]['name']),shift(lookup[b]['members'][0]['name'])
+        if sa!=sb and (sa or sb):
+            shift_rejected+=1
+            continue
+        extra.append((a,b,support))
+    extra.sort(key=lambda x:(-x[2]['sequences'],-x[2]['span_hours'],x[0],x[1]))
+    remaining=max(0,MAX_PAIRS-len(pairs))
+    pairs.extend((lookup[a],lookup[b],'schedule') for a,b,_ in extra[:remaining])
+    meta.update(index_meta)
+    meta['content_candidates']=len(extra)
+    meta['total_candidates']+=len(extra)
+    meta['shift_conflicts']+=shift_rejected
+    meta['truncated']=meta['truncated'] or len(extra)>remaining or index_meta['fingerprint_incomplete']
     def evidence(a,b):
         left,right=events[a],events[b]
         exact=compare([r[:3] for r in left],[r[:3] for r in right])
@@ -176,7 +201,8 @@ def scan(channel_groups,query='',now=None,*,db=None):
         return {'id':g['id'],'revision':g['revision'],'name':g['name'],
                 'source_name':member['name'],'source':member['source']}
     items=[{'left':describe(a),'right':describe(b),'reason':reason,
-            'schedule':evidence(a['id'],b['id'])}
+            'schedule':evidence(a['id'],b['id']),
+            'fingerprint':fingerprints.get(tuple(sorted((a['id'],b['id']))))}
            for a,b,reason in pairs]
     ranks={'strong':0,'uncertain':1,'insufficient':2,'different':3}
     items.sort(key=lambda i:(ranks[i['schedule']['status']],-(i['schedule']['percent'] or 0),
