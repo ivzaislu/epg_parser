@@ -1,4 +1,4 @@
-import json, os, re, threading, time, gzip, logging, importlib, html, sqlite3, shutil
+import json, os, re, threading, time, logging, importlib, html, sqlite3, shutil
 from pathlib import Path
 from datetime import datetime, timedelta, date, timezone
 from zoneinfo import ZoneInfo
@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from webui import render_home
 from core.store import Store, archive_cutoff
 from core.export_selection import current_selection, validate_selection, included
+from core.export_cache import ExportCache
 from core.quality import Quality
 from core.progress import Progress, collection_scope
 from core.diagnostics import new_result, mark as mark_day, finish as finish_diagnostic
@@ -41,6 +42,7 @@ progress=Progress(store)
 regions=Regions(store)
 catalogues=Catalogues(store)
 picons=Picons(store,DATA/'picons')
+export_cache=ExportCache(store.path,picons.root)
 if not TEST_MODE:
     remove_demo_data(store,picons)
 # Retire obsolete settings without deleting previously collected data.
@@ -397,6 +399,7 @@ async def lifespan(app):
     stop.clear(); t=threading.Thread(target=scheduler,daemon=True); t.start()
     yield
     stop.set(); t.join(timeout=2)
+    export_cache.close()
 app=FastAPI(title='Modular EPG',version=VERSION,lifespan=lifespan)
 app.mount('/static',StaticFiles(directory=Path(__file__).with_name('webui')/'static'),name='static')
 
@@ -410,18 +413,30 @@ def export_context():
     active={k for k,v in cfg['sources'].items() if k in REGISTRY and v.get('enabled')}
     return cfg,active,current_selection(cfg,REGISTRY)
 
-def export_xml(request):
+def prepare_export(request):
     cfg,active,selection=export_context()
     base=cfg.get('export_base_url','') or str(request.base_url).rstrip('/')
-    return store.xml(set(REGISTRY),lambda cid: export_picon(base,cid),remote_channel_icons=False,
-                     channel_filter=lambda cid,source: included(cid,source,active,selection),archive_days=cfg.get('archive_days',7))
+    days=cfg.get('archive_days',7)
+    now=datetime.now(timezone.utc)
+    sources=set(REGISTRY)
+    key=(base,tuple(sorted(sources)),tuple(sorted(active)),
+         json.dumps(selection,sort_keys=True),days,archive_cutoff(days,now))
+    def build():
+        return store.xml(sources,lambda cid: export_picon(base,cid),remote_channel_icons=False,
+                         channel_filter=lambda cid,source: included(cid,source,active,selection),
+                         archive_days=days,now=now)
+    return key,build
+
+def export_xml(request):
+    return export_cache.get(lambda: prepare_export(request),compressed=False)
 
 @app.get('/epg.xml')
 def xml(request: Request):
     return Response(export_xml(request),media_type='application/xml',headers={'Cache-Control':'no-cache'})
 @app.get('/epg.xml.gz')
 def zipped(request: Request):
-    return Response(gzip.compress(export_xml(request)),media_type='application/gzip',headers={'Cache-Control':'no-cache'})
+    return Response(export_cache.get(lambda: prepare_export(request),compressed=True),
+                    media_type='application/gzip',headers={'Cache-Control':'no-cache'})
 @app.get('/api/status')
 def status(): return JSONResponse({**state,'paused':paused.is_set(),'stopping':cancel.is_set() and state['running']})
 @app.get('/api/channels')
