@@ -63,7 +63,13 @@ assert quality["catalogue_known"] and quality["coverage_percent"] == 100
 assert quality["last_success"]
 history=json.loads(get("/api/history/demo"))
 assert history and history[0]["success"] == history[0]["expected"]
-assert "История обновлений".encode() in get("/")
+assert b'class="source-module-form"' in home
+assert b'class="source-workspace"' in home
+assert b'<dialog class="catalogue-editor"' in home
+assert b'fold-source-config-' not in home and b'fold-source-stats-' not in home
+assert b'<label hidden>\xd0\x98\xd1\x81\xd1\x82\xd0\xbe\xd1\x87\xd0\xbd\xd0\xb8\xd0\xba <select id="source-picker">' in home
+assert b'data-source-queue="yandex"' in home and b'data-source-log="tricolor"' in home
+assert b'name="test_channel_limit"' in home and b'name="all_channels"' in home
 for page in ('overview','sources','channels','picons','guide','queue','logs','export','settings','system'):
     assert ('id="'+page+'"').encode() in get("/")
 assert b"timeline" in get("/static/app.css")

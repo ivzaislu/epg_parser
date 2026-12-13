@@ -1082,50 +1082,90 @@ async def configure_source(name: str, request: Request):
     except (ValueError, KeyError, TypeError) as exc: raise HTTPException(400,str(exc))
     return RedirectResponse('/',303)
 def source_panel(name,meta,cfg):
-    inputs=[]
-    for key,spec in fields_for(meta).items():
-        value=cfg.get(key,'')
-        label=esc(spec['label']); key=esc(key)
+    """Render settings from the registry; collection and catalogue APIs stay unchanged."""
+    groups={'general':[], 'schedule':[], 'picons':[], 'scope':[], 'extra':[]}
+    labels={'enabled':'Источник включён', 'inherit_days_forward':'Использовать общий горизонт',
+            'days_forward':'Дней вперёд', 'inherit_interval':'Использовать общий интервал',
+            'interval_hours':'Интервал, часов', 'all_channels':'Весь каталог',
+            'test_channel_limit':'Лимит каналов в ограниченном режиме',
+            'auto_picons':'Автоматически загружать отсутствующие пиконы'}
+    for field,spec in fields_for(meta).items():
+        value=cfg.get(field,'')
+        label=esc(labels.get(field,spec['label']))
+        key=esc(field)
+        group=('general' if field in ('enabled','timezone','region','delay') else
+               'schedule' if field in ('inherit_days_forward','days_forward','inherit_interval','interval_hours') else
+               'picons' if field=='auto_picons' else
+               'scope' if field in ('all_channels','test_channel_limit') else 'extra')
         if spec['type']=='bool':
-            inputs.append(f'<label><input type="checkbox" name="{key}" {"checked" if value else ""}> {label}</label>')
+            control=f'<label class="source-check"><input type="checkbox" name="{key}" {"checked" if value else ""}> {label}</label>'
         elif spec['type']=='int':
-            inputs.append(f'<label>{label} <input type="number" name="{key}" min="{spec["min"]}" max="{spec["max"]}" value="{esc(value)}" required></label>')
+            control=f'<label class="source-field"><span>{label}</span><input type="number" name="{key}" min="{spec["min"]}" max="{spec["max"]}" value="{esc(value)}" required></label>'
         else:
-            inputs.append(f'<label>{label} <input name="{key}" value="{esc(value)}" required></label>')
-    stat=state['sources'].get(name,{})
-    q=quality.report(name,cfg)
-    percent=str(q['coverage_percent'])+'%' if q['coverage_percent'] is not None else 'нет данных'
-    recent=quality.history(name,5)
-    history_rows=''.join(f'<tr><td>{esc(r["last_run"])}</td><td>{r["success"]}/{r.get("expected",0)}</td><td>{r.get("reused",0)}</td><td>{r.get("skipped",0)}</td><td>{r["errors"]}</td></tr>' for r in recent)
-    messages=esc(chr(10).join(stat.get('messages',[])))
-    notice=f'<p class="notice">{esc(meta["notice"])}</p>' if meta.get('notice') else ''
+            control=f'<label class="source-field"><span>{label}</span><input name="{key}" value="{esc(value)}" required></label>'
+        groups[group].append(control)
+    headings={'general':'Основные параметры','schedule':'Расписание обновлений',
+              'picons':'Пиконы','scope':'Объём сбора','extra':'Дополнительные параметры'}
+    hints={'schedule':'Общий интервал и горизонт можно наследовать независимо. Значения сохраняются в форме; при наследовании действуют общие настройки.',
+           'scope':'Ограниченный режим применяется, когда выключен сбор всего каталога.'}
+    settings_groups=''.join(
+        f'<fieldset class="source-fieldset"><legend>{headings[group]}</legend>'
+        f'<div class="source-fields">{"".join(controls)}</div>'
+        + (f'<small>{hints[group]}</small>' if group in hints else '') + '</fieldset>'
+        for group,controls in groups.items() if controls)
     disabled='disabled' if not cfg.get('enabled') or state['running'] else ''
+    key=esc(name)
+    title=esc(meta['title'])
     catalogue_panel=''
-    if meta.get('catalogue_mode') in ('independent','grouped'):
-        independent=meta['catalogue_mode']=='independent'
+    mode=meta.get('catalogue_mode')
+    if mode in ('independent','grouped'):
+        independent=mode=='independent'
         controls=f'<button type="button" class="secondary" data-catalogue-action="refresh" {disabled}>Обновить каталог</button>'
         if independent:
-            controls+='<button type="button" class="secondary" data-catalogue-action="edit">Импорт / редактирование JSON</button>'
-        editor=('<div class="catalogue-editor" hidden><label>Открыть файл JSON <input type="file" class="catalogue-file" accept=".json,application/json"></label><label>Каталог JSON <textarea class="catalogue-json" rows="12" spellcheck="false"></textarea></label>'
+            controls+='<button type="button" class="secondary" data-catalogue-action="edit">Импорт / редактор JSON</button>'
+        editor=(f'<dialog class="catalogue-editor" aria-labelledby="catalogue-title-{key}">'
+                f'<h3 id="catalogue-title-{key}">Каталог — {title}</h3>'
+                '<p class="muted">Импорт заменяет список кандидатов, но не удаляет расписания и пиконы.</p>'
+                '<p class="catalogue-editor-error" role="alert" hidden></p>'
+                '<label>Открыть файл JSON <input type="file" class="catalogue-file" accept=".json,application/json"></label>'
+                '<label>Каталог JSON <textarea class="catalogue-json" rows="12" spellcheck="false"></textarea></label>'
                 '<div class="actions"><button type="button" data-catalogue-action="save">Сохранить каталог</button>'
-                '<button type="button" class="secondary" data-catalogue-action="close">Закрыть</button></div></div>') if independent else ''
-        info='Готовый каталог поставляется с модулем. Обновление добавляет новые и актуализирует известные каналы, не удаляя отсутствующие в новом ответе. Импорт явно заменяет список кандидатов, но не удаляет программы или пиконы.' if independent else 'Готовый каталог дополняется групповыми ответами. Отдельное обновление получает список за текущие телевизионные сутки без записи расписания. Сбор программы использует только актуальный групповой ответ.'
-        catalogue_panel=f'<details class="fold-nested" id="fold-source-catalogue-{esc(name)}" data-catalogue="{esc(name)}"><summary>Каталог каналов</summary><p class="catalogue-status muted">Откройте для просмотра состояния</p><p class="muted">{info}</p><div class="actions">{controls}<a class="btn" href="/api/catalogues/{esc(name)}/download">Экспорт JSON</a></div>{editor}</details>'
-    return f'''<section class="source-card" data-source="{esc(name)}"><h2>{esc(meta['title'])}</h2>{notice}
-    <div class="live-source" aria-live="polite"></div>
-    {catalogue_panel}
-    <details class="source-details" id="fold-source-stats-{esc(name)}"><summary>Статистика и качество последнего снимка</summary>
-    <p>Кандидатов обнаружено: {stat.get('candidate_count',stat.get('channels',0))} · Каналов выбрано для сбора: {stat.get('channels',0)} · Сохранено: {stat.get('success',0)} · Из кэша: {stat.get('reused',0)} · Пропущено дней: {stat.get('skipped',0)} · Ошибок: {stat.get('errors',0)} · Последний запуск: {esc(stat.get('last_run') or '—')}</p>
-    <p>Каналов с данными в этом запуске (включая кэш): {stat.get('channels_with_data','—')} · Полностью собраны: {stat.get('completed_channels','—')} · Пропущены по региональному редиректу: {stat.get('skipped_channels',0)}</p>
-    <p>Дней без опубликованной программы: {stat.get('missing_schedule_days','—')} · Недоступных отдельных дней: {stat.get('unavailable_schedule_days','—')}</p>
-    <p>Покрытие выбранных каналов: {esc(percent)} · Каналы на сегодня: {q['channels_today']} · Все дни: {q['channels_all_days']} · Пропуски дней: {esc(q['missing_channel_days'] if q['missing_channel_days'] is not None else '—')}</p>
-    <p>Разрывы &gt; 5 мин: {q['gaps_over_5min']} · Пересечения: {q['overlaps']} · Неизвестный stop: {q['unknown_stops']} · Устаревших дней: {q['stale_channel_days']} · Неизвестная свежесть: {q['unknown_freshness_channel_days']}</p>
-    <p>Последний полный успешный сбор: {esc(q['last_success'] or '—')}</p>
-    <details id="fold-source-history-{esc(name)}"><summary>История обновлений</summary><table><tr><th>Завершение</th><th>Сохранено / план</th><th>Из кэша</th><th>Пропущено</th><th>Ошибки</th></tr>{history_rows}</table></details>
-    </details>
-    <details class="source-config" id="fold-source-config-{esc(name)}"><summary>Настройки модуля</summary><p class="muted">Общие параметры меняются в разделе «Настройки». Горизонт и интервал можно наследовать независимо. Индивидуальное значение применяется только при отключённом наследовании соответствующего параметра.</p><form action="/settings/{esc(name)}" class="source-settings" method="post">{''.join(inputs)}<button>Сохранить настройки</button></form></details>
-    <form action="/update/{esc(name)}" method="post"><button {disabled}>Обновить источник</button></form>
-    <details id="fold-source-log-{esc(name)}"><summary>Журнал источника</summary><pre>{messages}</pre></details></section>'''
+                '<button type="button" class="secondary" data-catalogue-action="close">Закрыть</button></div></dialog>') if independent else ''
+        info=('Обновление дополняет каталог, не удаляя отсутствующие каналы.' if independent else
+              'Обновление получает список из группового ответа без записи расписания.')
+        catalogue_panel=f'''<article class="panel source-catalogue" data-catalogue="{key}">
+            <h3>Каталог каналов</h3>
+            <div class="source-metrics">
+              <div><small>Каналов</small><b data-catalogue-count>—</b></div>
+              <div><small>Названия</small><b data-catalogue-names>—</b></div>
+              <div><small>Логотипы</small><b data-catalogue-logos>—</b></div>
+            </div>
+            <p class="catalogue-status muted" role="status">Загрузка каталога…</p>
+            <p class="muted">{info}</p>
+            <div class="actions">{controls}<a class="btn source-export-link" href="/api/catalogues/{key}/download">Экспорт JSON</a></div>
+            {editor}</article>'''
+    mode_label={'independent':'Индивидуальный сбор','grouped':'Групповой сбор'}.get(mode,'Модуль EPG')
+    return f'''<section class="source-workspace" data-source="{key}">
+      <header class="source-workspace-head"><div><h2>{title}</h2><small>{mode_label}</small></div>
+        <span class="source-state status" aria-live="polite">{"Включён" if cfg.get("enabled") else "Выключен"}</span></header>
+      <div class="source-layout">
+        <article class="panel source-settings-panel"><h3>Настройки модуля</h3>
+          <p class="muted">Общие параметры находятся в разделе <a href="#settings">Настройки</a>.</p>
+          <form action="/settings/{key}" class="source-module-form" method="post">
+            {settings_groups}<div class="source-save"><button>Сохранить настройки</button></div>
+          </form>
+        </article>
+        <div class="source-side">
+          {catalogue_panel}
+          <article class="panel source-management"><h3>Управление источником</h3>
+            <div class="live-source" aria-live="polite"><p class="muted">Загрузка состояния…</p></div>
+            <form action="/update/{key}" method="post"><button {disabled}>Обновить источник</button></form>
+            <div class="source-links"><a href="#queue" data-source-queue="{key}">Очередь сбора →</a><a href="#logs" data-source-log="{key}">Журнал →</a></div>
+          </article>
+        </div>
+      </div>
+    </section>'''
+
 @app.get('/api/system')
 def system_info():
     usage=shutil.disk_usage(DATA)

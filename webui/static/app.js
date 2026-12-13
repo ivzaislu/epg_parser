@@ -54,13 +54,31 @@ async function json(url){return (await api(url)).json()}
 function option(value,text){const o=el('option',text);o.value=value;return o}
 function options(select,items,all){const old=select.value;select.replaceChildren();if(all)select.append(option('','Все'));for(const item of items)select.append(option(item[0],item[1]));if([...select.options].some(o=>o.value===old))select.value=old}
 function page(){const hash=location.hash.slice(1);return Object.hasOwn(titles,hash)?hash:'overview'}
-function showPage(){currentPage=page();for(const id of Object.keys(titles))$(id).hidden=id!==currentPage;document.querySelectorAll('nav a').forEach(a=>{if(a.dataset.page===currentPage)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});$('page-title').textContent=titles[currentPage];updateFoldToolbar();if(currentPage==='channels'||currentPage==='guide')loadChannels().catch(e=>feedback(e.message));if(currentPage==='picons')loadPicons().catch(e=>feedback(e.message));if(currentPage==='export')loadExport().catch(e=>feedback(e.message));if(currentPage==='queue'){renderQueue();loadDiagnostics().catch(e=>feedback(e.message))}if(currentPage==='logs')renderLogs()}
+function showPage(){currentPage=page();for(const id of Object.keys(titles))$(id).hidden=id!==currentPage;document.querySelectorAll('nav a').forEach(a=>{if(a.dataset.page===currentPage)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});$('page-title').textContent=titles[currentPage];updateFoldToolbar();if(currentPage==='sources')showSource();if(currentPage==='channels'||currentPage==='guide')loadChannels().catch(e=>feedback(e.message));if(currentPage==='picons')loadPicons().catch(e=>feedback(e.message));if(currentPage==='export')loadExport().catch(e=>feedback(e.message));if(currentPage==='queue'){renderQueue();loadDiagnostics().catch(e=>feedback(e.message))}if(currentPage==='logs')renderLogs()}
 function applyTheme(v){if(v==='system')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=v;try{localStorage.setItem('epg-theme',v)}catch{}}
 let theme='system';try{theme=localStorage.getItem('epg-theme')||'system'}catch{}$('theme').value=theme;applyTheme(theme);$('theme').onchange=e=>applyTheme(e.target.value);
 $('menu').onclick=()=>{const compact=document.body.classList.toggle('compact');$('menu').setAttribute('aria-expanded',String(!compact))};
 function sourceTitle(id){return sourceData.find(s=>s.id===id)?.title||id}
-function sourceLine(name,st){const row=el('div',undefined,'source-line');row.append(el('span',name),el('span',(st.running?'Сбор · ':'')+fmt(st.success)+' сохранено · '+fmt(st.reused)+' кэш · '+fmt(st.errors)+' ошибок','muted'));return row}
-function renderSources(){for(const s of sourceData){const st=status.sources?.[s.id]||s.status||{};const card=[...document.querySelectorAll('[data-source]')].find(x=>x.dataset.source===s.id);if(card){const live=card.querySelector('.live-source');live.replaceChildren(sourceLine(st.running?'Сбор данных':'Последний запуск',st),el('p','Выбрано '+fmt(st.channels)+' · пропущено '+fmt(st.skipped)+' · последний запуск: '+(st.last_run||'—'),'muted'));const b=card.querySelector('form[action^="/update/"] button');if(s.config.auto_picons&&st.picons_saved!==undefined)live.append(el('p','Пиконы: '+fmt(st.picons_saved)+' новых · '+fmt(st.picons_existing)+' уже есть · '+fmt(st.picons_missing)+' не найдены · '+fmt(st.picons_deferred)+' отложены · '+fmt(st.picons_errors)+' ошибок'+(st.picons_blocked?' · CDN остановлен':''),'muted'));if(b)b.disabled=!!status.running||!!status.picons_running||!s.config.enabled;const cat=card.querySelector('[data-catalogue-action="refresh"]');if(cat)cat.disabled=!!status.running||!!status.picons_running||!s.config.enabled||cat.dataset.busy==='1'}}}
+function renderSources(){
+    for(const s of sourceData){
+        const st=status.sources?.[s.id]||s.status||{}, rec=status.recovery?.[s.id];
+        const card=[...document.querySelectorAll('[data-source]')].find(x=>x.dataset.source===s.id);
+        if(!card)continue;
+        const live=card.querySelector('.live-source'), metrics=el('dl',undefined,'source-status-list');
+        const stateLabel=!dashboardConnected?'Нет связи':!s.config.enabled?'Выключен':st.running?'Сбор данных':rec?.blocked?'Защитная остановка':rec?.retry_at?'Ожидает повтор':status.paused?'Приостановлен':'Ожидание';
+        card.querySelector('.source-state').textContent=stateLabel;
+        const values=[['Последний запуск',dateLabel(st.last_run)],['Интервал',s.config.interval_hours+' ч'],['Дней вперёд',s.config.days_forward]];
+        if(rec?.retry_at)values.push(['Повтор',dateLabel(rec.retry_at)]);
+        for(const [label,value] of values)metrics.append(el('dt',label),el('dd',value));
+        live.replaceChildren(metrics);
+        if(rec?.reason)live.append(el('p',rec.reason,'source-recovery-note'));
+        const busy=!dashboardConnected||!!status.running||!!status.picons_running||!s.config.enabled;
+        const b=card.querySelector('form[action^="/update/"] button');
+        if(b)b.disabled=busy;
+        const cat=card.querySelector('[data-catalogue-action="refresh"]');
+        if(cat)cat.disabled=busy||cat.dataset.busy==='1';
+    }
+}
 function renderSystem(s){const d=$('system-info');d.replaceChildren();for(const [k,v] of [['Версия',s.version],['Хранилище SQLite',size(s.database_bytes)],['Размер файловой системы',size(s.disk_total)],['Свободно',size(s.disk_free)],['Минимальный резерв',s.min_free_mb+' МиБ']])d.append(el('dt',k),el('dd',v));$('free-space').textContent=size(s.disk_free);$('disk-progress').value=s.disk_total?100*(1-s.disk_free/s.disk_total):0;$('disk-label').textContent='Занято '+Math.round($('disk-progress').value)+'% · всего '+size(s.disk_total)}
 const diagnosticLabels={running:'В процессе',complete:'Полностью собран',cached:'Из кэша',partial:'Частично собран',region_unavailable:'Недоступен в регионе',not_published:'Нет опубликованного расписания',unavailable:'Недоступные дни',error:'Ошибка',interrupted:'Остановлен',unknown:'Причина неизвестна'};
 const dayLabels={saved:'Сохранено',cached:'Из кэша',region_unavailable:'Региональный отказ',not_requested:'Не запрашивался',not_published:'Нет расписания',unavailable:'Недоступен',error:'Ошибка',stopped:'Остановка'};
@@ -132,12 +150,14 @@ async function refresh(){
         dashboardConnected=false;
         $('run-state').textContent='Нет связи';$('start').disabled=true;$('stop').disabled=true;
         $('overview-connection').hidden=false;
-        $('overview-connection').textContent='Нет связи с сервером. '+(lastDashboard?'Показаны последние полученные данные. ':'')+'Повторное подключение автоматически.';
+        $('overview-connection').textContent='Нет связи с сервером. '+(lastDashboard?'Показаны последние полученные данные. ':'')+'Повторное подключение автоматически.';renderSources();
     }finally{refreshing=false}
 }
-function showSource(){const chosen=$('source-picker').value;if(chosen)try{sessionStorage.setItem('epg-source-module',chosen)}catch{};document.querySelectorAll('[data-source]').forEach(card=>card.hidden=!!chosen&&card.dataset.source!==chosen);for(const b of $('source-module-list').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.module===chosen));if(currentPage==='sources')updateFoldToolbar()}
+function showSource(){const chosen=$('source-picker').value;if(chosen)try{sessionStorage.setItem('epg-source-module',chosen)}catch{};document.querySelectorAll('[data-source]').forEach(card=>card.hidden=!!chosen&&card.dataset.source!==chosen);for(const b of $('source-module-list').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.module===chosen));if(currentPage==='sources'){updateFoldToolbar();const panel=[...document.querySelectorAll('[data-catalogue]')].find(p=>p.dataset.catalogue===chosen);if(panel)catalogueSummary(panel)}}
 function renderModuleList(){const root=$('source-module-list');root.replaceChildren();for(const s of sourceData){const b=el('button',undefined,'secondary module-button');b.type='button';b.dataset.module=s.id;b.append(el('span',s.title),el('small',(s.config.enabled?'Включён':'Выключен')+' · '+s.config.interval_hours+' ч · '+(s.config.inherit_interval?'общий интервал':'свой интервал')+' · '+s.config.days_forward+' дн. вперёд'));root.append(b)}}
 $('source-picker').onchange=showSource;
+document.querySelectorAll('[data-source-queue]').forEach(a=>a.onclick=()=>selectQueueSource(a.dataset.sourceQueue));
+document.querySelectorAll('[data-source-log]').forEach(a=>a.onclick=()=>{$('log-source').value=a.dataset.sourceLog;renderLogs()});
 $('source-module-list').addEventListener('click',e=>{const b=e.target.closest('button[data-module]');if(!b)return;$('source-picker').value=b.dataset.module;showSource()});
 try{const remembered=sessionStorage.getItem('epg-source-module');if([...$('source-picker').options].some(o=>o.value===remembered))$('source-picker').value=remembered}catch{}
 showSource();
@@ -268,27 +288,35 @@ $('export-selection-reload').onclick=()=>{if(!exportDirty||confirm('Отмени
 $('export-selection-save').onclick=async()=>{if(exportSelectionBusy||!exportDirty)return;exportSelectionBusy=true;renderExportSelection();try{const d=await (await api('/api/export/selection',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({selection:exportDraft})})).json();exportSelectionData=d;exportDraft=JSON.parse(JSON.stringify(d.selection));exportDirty=false;options($('export-source-filter'),d.sources.map(s=>[s.id,s.title]),true);$('export-selection-message').textContent='Состав сохранён. XMLTV и XMLTV.GZ обновлены.';renderExport(await json('/api/export'));feedback('Состав EPG сохранён')}catch(e){feedback(e.message)}finally{exportSelectionBusy=false;renderExportSelection()}};
 
 async function catalogueSummary(panel){
+    if(panel.dataset.loading==='1')return;
+    panel.dataset.loading='1';
     try{
         const data=await json('/api/catalogues/'+encodeURIComponent(panel.dataset.catalogue)+'?summary=true');
-        panel.querySelector('.catalogue-status').textContent=fmt(data.count)+' каналов · названия '+fmt(data.verified_names)+' · логотипы '+fmt(data.logos)+' · '+(data.updated_at?new Date(data.updated_at).toLocaleString():'каталог ещё не загружен')+' · '+(data.origin||'—')+' · регион '+(data.scope.region||'—')+' · '+data.scope.timezone;
+        panel.querySelector('[data-catalogue-count]').textContent=fmt(data.count);
+        panel.querySelector('[data-catalogue-names]').textContent=fmt(data.verified_names);
+        panel.querySelector('[data-catalogue-logos]').textContent=fmt(data.logos);
+        const origin={bundled:'Встроенный каталог',discovery:'Обнаружение',grouped:'Групповой ответ',import:'Импорт'};
+        panel.querySelector('.catalogue-status').textContent=(origin[data.origin]||data.origin||'Нет снимка')+' · '+dateLabel(data.updated_at)+' · '+(data.scope.region?'Регион '+data.scope.region+' · ':'')+data.scope.timezone;
     }catch(e){panel.querySelector('.catalogue-status').textContent=e.message}
+    finally{delete panel.dataset.loading}
 }
 for(const panel of document.querySelectorAll('[data-catalogue]')){
-    panel.addEventListener('toggle',()=>{if(panel.open)catalogueSummary(panel)});
-    if(panel.open)catalogueSummary(panel);
+    const dialog=panel.querySelector('dialog'),err=panel.querySelector('.catalogue-editor-error');
+    const editorError=message=>{if(err){err.textContent=message;err.hidden=!message}};
+    if(dialog)dialog.addEventListener('cancel',e=>{e.preventDefault();if(!dialog.querySelector('[data-catalogue-action="save"]').disabled&&confirm('Закрыть редактор? Несохранённые изменения будут потеряны.'))dialog.close()});
     const fileInput=panel.querySelector('.catalogue-file');
-    if(fileInput)fileInput.onchange=async()=>{try{const file=fileInput.files[0];if(!file)return;if(file.size>2*1024*1024)throw Error('Максимальный размер файла 2 МиБ');const data=JSON.parse(await file.text());panel.querySelector('.catalogue-json').value=JSON.stringify(data,null,2)}catch(e){feedback(e.message)}finally{fileInput.value=''}};
+    if(fileInput)fileInput.onchange=async()=>{try{const file=fileInput.files[0];if(!file)return;if(file.size>2*1024*1024)throw Error('Максимальный размер файла 2 МиБ');const data=JSON.parse(await file.text());panel.querySelector('.catalogue-json').value=JSON.stringify(data,null,2);editorError('')}catch(e){editorError(e.message)}finally{fileInput.value=''}};
     panel.addEventListener('click',async e=>{
         const button=e.target.closest('button[data-catalogue-action]');if(!button)return;
         const path='/api/catalogues/'+encodeURIComponent(panel.dataset.catalogue),action=button.dataset.catalogueAction,editor=panel.querySelector('.catalogue-editor'),area=panel.querySelector('.catalogue-json');
-        if(action==='close'){if(confirm('Закрыть редактор каталога? Несохранённые изменения будут потеряны.'))editor.hidden=true;return}
+        if(action==='close'){if(!dialog.querySelector('[data-catalogue-action="save"]').disabled&&confirm('Закрыть редактор каталога? Несохранённые изменения будут потеряны.'))dialog.close();return}
         button.disabled=true;button.dataset.busy='1';
         try{
             if(action==='edit'){
-                if(!editor.hidden)return;
-                const d=await json(path);area.value=JSON.stringify(d,null,2);editor.hidden=false;area.focus();
+                if(dialog.open)return;
+                const d=await json(path);area.value=JSON.stringify(d,null,2);editorError('');dialog.showModal();area.focus();
             }else if(action==='refresh'){
-                if(editor&&!editor.hidden)throw Error('Сначала сохраните или закройте редактор каталога');
+                if(dialog?.open)throw Error('Сначала сохраните или закройте редактор каталога');
                 panel.querySelector('.catalogue-status').textContent='Обновление каталога…';
                 const d=await (await api(path+'/refresh',{method:'POST'})).json();
                 feedback('Каталог обновлён: '+fmt(d.count)+' каналов');
@@ -296,10 +324,10 @@ for(const panel of document.querySelectorAll('[data-catalogue]')){
                 const data=JSON.parse(area.value);
                 if(!confirm('Заменить каталог кандидатов? Расписания и пиконы останутся в базе.'))return;
                 const d=await (await api(path,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).json();
-                editor.hidden=true;feedback('Каталог сохранён: '+fmt(d.count)+' каналов');
+                dialog.close();feedback('Каталог сохранён: '+fmt(d.count)+' каналов');
             }
             await catalogueSummary(panel);await refresh();
-        }catch(e){feedback(e.message);await catalogueSummary(panel)}
+        }catch(e){if(dialog?.open)editorError(e.message);else feedback(e.message);await catalogueSummary(panel)}
         finally{delete button.dataset.busy;button.disabled=false;renderSources()}
     });
 }
