@@ -25,6 +25,18 @@ class ExportCache:
         self.db=None
         self.key=None
         self.compressed=None
+        self.last_generation=None
+
+    def info(self,prepare):
+        # Never block the dashboard behind a large export build.
+        if not self.lock.acquire(blocking=False):
+            return {'cache_state':'busy','last_generation':self.last_generation}
+        try:
+            context,_=prepare()
+            current=self.compressed is not None and self.key==(context,self.revision())
+            return {'cache_state':'ready' if current else 'empty','last_generation':self.last_generation}
+        finally:
+            self.lock.release()
 
     def close(self):
         with self.lock:
@@ -79,8 +91,10 @@ class ExportCache:
                 retained=stable and len(packed)<=self.max_bytes
                 if retained:
                     self.key,self.compressed=key,packed
+                elapsed=time.monotonic()-before
+                self.last_generation={'xml_bytes':len(raw),'gzip_bytes':len(packed),'seconds':round(elapsed,3)}
                 log.info('XMLTV generated: xml=%d gzip=%d elapsed=%.2fs cached=%s',
-                         len(raw),len(packed),time.monotonic()-before,retained)
+                         len(raw),len(packed),elapsed,retained)
         if compressed:
             return packed
         return raw if raw is not None else gzip.decompress(packed)

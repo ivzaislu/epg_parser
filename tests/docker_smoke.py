@@ -71,6 +71,17 @@ assert b"/api/dashboard" in get("/static/app.js")
 dashboard=json.loads(get("/api/dashboard"))
 assert dashboard["channels"]==2 and dashboard["programmes"]>0
 assert dashboard["system"]["disk_total"]>0
+assert dashboard["channels_with_schedule"]==2
+assert 0<dashboard["described"]<=dashboard["programmes"]
+assert dashboard["archive_days"]==7
+assert dashboard["system"]["uptime_seconds"]>=0
+assert dashboard["export"]["gzip_url"]==BASE+"/epg.xml.gz"
+assert dashboard["export"]["last_generation"]["gzip_bytes"]>0
+assert dashboard["export"]["cache_state"]=="ready"
+assert {s["id"] for s in dashboard["sources"]}=={"demo","yandex","tricolor"}
+assert "экспериментальный модуль".encode() not in home
+for id in ("total-desc","archive-limit","overview-connection","overview-cache-state","overview-events"):
+    assert ('id="'+id+'"').encode() in home
 assert json.loads(get("/api/system"))["min_free_mb"]==500
 from datetime import datetime
 day=programmes[0]["start"][:10]

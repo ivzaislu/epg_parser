@@ -13,6 +13,7 @@ from core.store import Store, archive_cutoff
 from core.export_selection import current_selection, validate_selection, included
 from core.export_cache import ExportCache
 from core.recovery import Recovery
+from core.overview import Overview
 from core.quality import Quality
 from core.progress import Progress, collection_scope
 from core.diagnostics import new_result, mark as mark_day, finish as finish_diagnostic
@@ -45,6 +46,7 @@ regions=Regions(store)
 catalogues=Catalogues(store)
 picons=Picons(store,DATA/'picons')
 export_cache=ExportCache(store.path,picons.root)
+overview=Overview(store,DATA)
 if not TEST_MODE:
     remove_demo_data(store,picons)
 # Retire obsolete settings without deleting previously collected data.
@@ -1132,16 +1134,50 @@ def system_info():
             'min_free_mb':int(settings().get('min_free_mb',500))}
 
 @app.get('/api/dashboard')
-def dashboard():
-    allowed=enabled()
-    cutoff=archive_cutoff(settings().get('archive_days',7))
-    with store.db() as c:
-        ch=c.execute('SELECT id,source FROM channels').fetchall()
-        counts=c.execute('SELECT p.channel,COUNT(DISTINCT p.start) FROM programmes p WHERE p.start>=? OR p.stop>? GROUP BY p.channel',(cutoff,cutoff)).fetchall()
-    ids={cid for cid,source in ch if source in allowed}
-    return {'channels':len(ids),'programmes':sum(n for cid,n in counts if cid in ids),
-            'status':{**state,'paused':paused.is_set(),'stopping':cancel.is_set() and state['running'],'picons_running':picon_state['running']},
-            'system':system_info()}
+def dashboard(request: Request):
+    cfg=settings()
+    allowed={name for name in REGISTRY if cfg['sources'][name].get('enabled')}
+    days=cfg.get('archive_days',7)
+    now=datetime.now(timezone.utc)
+    sample=overview.statistics(days,now)
+    ids={cid for cid,source in sample['channels'] if source in allowed}
+    counts={cid:(n,desc,first,last) for cid,n,desc,first,last in sample['counts']}
+    rows=[counts[cid] for cid in ids if cid in counts]
+    pending=recovery.all()
+    sources=[]
+    for name,(module,meta) in REGISTRY.items():
+        sc=cfg['sources'][name]
+        st=state['sources'].get(name,{})
+        rec=pending.get(name)
+        saved={cid for cid,source in sample['channels'] if source==name and cid in counts}
+        catalogue=catalogues.get(name,sc)
+        if not catalogue['channels']:
+            catalogue=bundled_snapshot(module,sc) or {'channels':[]}
+        candidates={name+'.'+str(ch['id']) for ch in catalogue['channels']}
+        next_run=None
+        if name in allowed and not paused.is_set() and not st.get('running'):
+            if rec:
+                next_run=rec['retry_at'] if not rec['blocked'] else None
+            else:
+                last=st.get('last_run')
+                next_run=(datetime.fromisoformat(last)+timedelta(hours=sc['interval_hours'])).isoformat() if last else now.isoformat()
+        sources.append({'id':name,'title':meta['title'],'enabled':name in allowed,
+                        'channels_with_schedule':len(saved),
+                        'catalogue_channels':len(candidates) if candidates else None,
+                        'covered_catalogue_channels':len(saved & candidates) if candidates else None,
+                        'last_run':st.get('last_run'),'next_run':next_run,'recovery':rec})
+    export=export_info(request)
+    export.update(export_cache.info(lambda: prepare_export(request)))
+    system=system_info()
+    system.update(overview.process(),picon_bytes=sample['picon_bytes'],backup_bytes=sample['backup_bytes'])
+    return {'channels':len(ids),'channels_with_schedule':len(rows),
+            'programmes':sum(row[0] for row in rows),'described':sum(row[1] for row in rows),
+            'first_start':min((row[2] for row in rows),default=None),
+            'last_start':max((row[3] for row in rows),default=None),
+            'archive_days':days,'sampled_at':sample['sampled_at'],'sources':sources,
+            'status':{**state,'paused':paused.is_set(),'stopping':cancel.is_set() and state['running'],
+                      'picons_running':picon_state['running'],'recovery':pending},
+            'system':system,'export':export}
 
 @app.get('/api/guide')
 def guide(day: date, ids: str):
