@@ -122,7 +122,7 @@ def preview(channel_groups,config,now=None,*,db=None):
             plans.append({'ids':list(ids),'groups':[{'id':i,'revision':groups[i]['revision']} for i in ids],
                           'keep':keep,'priority':order,'name':groups[keep]['name'],
                           'percent':s['percent'],'matched':s['matched'],'exact_percent':s['exact_percent'],
-                          'format_matches':s['format_matches'],'reason':item['reason'],'fingerprint':item.get('fingerprint'),
+                          'format_matches':s['format_matches'],'detail_matches':s.get('detail_matches',0),'parts_left':s.get('parts_left',0),'parts_right':s.get('parts_right',0),'reason':item['reason'],'fingerprint':item.get('fingerprint'),
                           'extension':extension,'auto':auto})
     plans.sort(key=lambda p:(not p['auto'],-p['percent'],p['keep']))
     selected=plans[:MAX_BATCH]

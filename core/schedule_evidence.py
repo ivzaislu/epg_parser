@@ -6,6 +6,8 @@ separately. Shift evidence never permits automatic merging.
 """
 import re
 from collections import Counter, defaultdict
+from bisect import bisect_left
+from functools import lru_cache
 from datetime import datetime, timezone
 from statistics import median
 import unicodedata
@@ -15,7 +17,7 @@ MIN_EVENTS=8
 MIN_SPAN=6*3600
 
 
-def title_key(value):
+def surface_key(value):
     value=unicodedata.normalize('NFKC',value or '').casefold().replace('ё','е')
     # Strip only explicit presentation prefixes; never remove a season,
     # episode, year, age rating or a substantive suffix from a title.
@@ -28,8 +30,67 @@ def title_key(value):
     return value
 
 
+# Only standalone metadata components are reordered. Years, arbitrary
+# numbers, film subtitles and other substantive text are not removed.
+SEASON=re.compile(r'^(?:сезон\s+(\d{1,4})|(\d{1,4})(?:\s*-\s*(?:й|ый|ой))?\s+сезон)$')
+EPISODE=re.compile(r'^(?:серия\s+(\d{1,4})|(\d{1,4})(?:\s*-\s*(?:я|ая|ья))?\s+серия)$')
+
+
+@lru_cache(maxsize=16384)
+def title_parts(value):
+    name=surface_key(value)
+    segments=re.split(r'[.,]\s+',name)
+    content=[]; season=None; episode=None
+    for segment in segments:
+        token=segment.strip().rstrip(' .')
+        matched=False
+        for pattern,kind in ((SEASON,'season'),(EPISODE,'episode')):
+            m=pattern.fullmatch(token)
+            if not m: continue
+            number=int(m.group(1) or m.group(2))
+            if kind=='season':
+                if season is not None and season!=number: return name,None,None
+                season=number
+            else:
+                if episode is not None and episode!=number: return name,None,None
+                episode=number
+            matched=True
+            break
+        if not matched: content.append(segment)
+    if not content or (season is None and episode is None): return name,None,None
+    # Strip metadata delimiters only in a parsed title. Keep all other text.
+    return '. '.join(content).strip(' .'),season,episode
+
+
+def title_key(value):
+    base,season,episode=title_parts(value)
+    return base+(' | сезон '+str(season) if season is not None else '')+(' | серия '+str(episode) if episode is not None else '')
+
+
+def title_relation(a,b):
+    """exact: equivalent explicit identity; detail: missing extra metadata;
+    episode: explicit contradiction; None: no evidence of a matching title.
+    Additional detail is useful for review, but cannot alone enable auto-merge.
+    """
+    x,s,e=title_parts(a)
+    y,t,f=title_parts(b)
+    if not x or not y: return None
+    if x==y:
+        if (s is not None and t is not None and s!=t) or (e is not None and f is not None and e!=f):
+            return 'episode'
+        return 'exact' if (s,e)==(t,f) else 'detail'
+    # Match only an explicit dot-delimited extension, never a substring or
+    # bare word prefix (e.g. 'Новости' vs 'Новости спорта').
+    if x.startswith(y+'. ') or y.startswith(x+'. '):
+        if (s is not None and t is not None and s!=t) or (e is not None and f is not None and e!=f):
+            return 'episode'
+        return 'detail'
+    return None
+
+
 def metadata_conflict(a,b):
     # Rows are (start, strict title key, original title, stop, episode, subtitle).
+    if title_relation(a[2],b[2])=='episode': return 'episode'
     for i,reason in ((4,'episode'),(5,'subtitle')):
         if a[i] and b[i] and title_key(a[i])!=title_key(b[i]):
             return reason
@@ -43,11 +104,53 @@ def duration(a):
 def duration_ok(a,b):
     x,y=duration(a),duration(b)
     if x is None or y is None: return None
-    return abs(x-y)<=max(120,min(300,0.10*max(x,y)))
+    # Small shifts of both boundaries may change duration by more than five
+    # minutes even when the same broadcast is present in both schedules.
+    return (abs(x-y)<=max(120,min(300,0.10*max(x,y))) or
+            (abs(a[0]-b[0])<=TOLERANCE and abs(a[3]-b[3])<=TOLERANCE))
 
 
 def stamp(t):
     return datetime.fromtimestamp(t,timezone.utc).isoformat()
+
+
+def collapse_parts(rows,other):
+    """Recombine adjacent identical-title parts only when a single opposing
+    record independently confirms both outer boundaries. Preserve metadata;
+    never collapse differing episodes or subtitles. No raw-data mutation.
+    """
+    starts=[r[0] for r in other]
+    result=[]; removed=0; i=0
+    while i<len(rows):
+        first=rows[i]; best=i
+        if duration(first) is not None:
+            pos=bisect_left(starts,first[0]-TOLERANCE)
+            opponents=[]
+            while pos<len(other) and starts[pos]<=first[0]+TOLERANCE:
+                r=other[pos]
+                if (duration(r) is not None and title_relation(first[2],r[2])=='exact'
+                        and not metadata_conflict(first,r)):
+                    opponents.append(r)
+                pos+=1
+            if opponents:
+                prev=first
+                for j in range(i+1,min(i+8,len(rows))):
+                    cur=rows[j]
+                    if (duration(cur) is None or abs(cur[0]-prev[3])>60 or
+                        title_relation(first[2],cur[2])!='exact' or
+                        any(surface_key(first[k])!=surface_key(cur[k]) for k in (4,5))):
+                        break
+                    if any(abs(cur[3]-r[3])<=TOLERANCE and not metadata_conflict(cur,r)
+                           and r[3]>first[3]+TOLERANCE for r in opponents):
+                        best=j
+                        break
+                    prev=cur
+        if best>i:
+            result.append((*first[:3],rows[best][3],*first[4:]))
+            removed+=best-i
+        else: result.append(first)
+        i=best+1
+    return result,removed
 
 
 def matching(left,right,offset=0):
@@ -60,17 +163,16 @@ def matching(left,right,offset=0):
     # discrepancy must not by itself create an unmatched programme.
     a=[r for r in left if begin-TOLERANCE<=r[0]<=end+TOLERANCE]
     b=[r for r in right if begin-TOLERANCE<=r[0]-offset<=end+TOLERANCE]
-    names=[title_key(r[2]) for r in b]
     pairs=[]
     cursor=0
     for i,row in enumerate(a):
         t=row[0]+offset
         while cursor<len(b) and b[cursor][0]<t-TOLERANCE: cursor+=1
         k=cursor;best=None;rank=None
-        name=title_key(row[2])
         while k<len(b) and b[k][0]<=t+TOLERANCE:
-            if name and names[k]==name:
-                score=(metadata_conflict(row,b[k]) is not None,abs(t-b[k][0]))
+            relation=title_relation(row[2],b[k][2])
+            if relation:
+                score=(metadata_conflict(row,b[k]) is not None,relation!='exact',abs(t-b[k][0]))
                 if rank is None or score<rank: best,rank=k,score
             k+=1
         if best is not None:
@@ -103,7 +205,7 @@ def detect_shift(left,right,direct):
     for offset in sorted(votes,key=lambda k:(-len(votes[k]),abs(k),k))[:3]:
         if len(votes[offset])<8: continue
         x,y,pairs,span=matching(left,right,offset)
-        good=[(i,j) for i,j in pairs if not metadata_conflict(x[i],y[j])]
+        good=[(i,j) for i,j in pairs if title_relation(x[i][2],y[j][2])=='exact' and not metadata_conflict(x[i],y[j])]
         if span<24*3600 or len(good)<20: continue
         score=100*len(good)/max(len(x),len(y))
         distinct=len({title_key(x[i][2]) for i,j in good})
@@ -114,26 +216,31 @@ def detect_shift(left,right,direct):
 
 
 def analyse(left,right,exact):
+    raw_left,raw_right=len(left),len(right)
+    left,parts_left=collapse_parts(left,right)
+    right,parts_right=collapse_parts(right,left)
     a,b,pairs,span=matching(left,right)
     seen_a=set();seen_b=set();good=[];conflicts=[];examples=[]
-    format_matches=duration_known=duration_agree=0
+    format_matches=detail_matches=duration_known=duration_agree=0
     for i,j in pairs:
         x,y=a[i],b[j]
         seen_a.add(i);seen_b.add(j)
         conflict=metadata_conflict(x,y)
         d=duration_ok(x,y)
+        detail=title_relation(x[2],y[2])=='detail'
         if conflict:
             conflicts.append(conflict)
         else:
             good.append((i,j))
-            if x[1]!=y[1]: format_matches+=1
+            if detail: detail_matches+=1
+            elif x[1]!=y[1]: format_matches+=1
             if d is not None:
                 duration_known+=1
                 duration_agree+=int(d)
                 if not d: conflicts.append('duration')
-        if (conflict or d is False or x[1]!=y[1]) and len(examples)<12:
+        if (conflict or d is False or detail or x[1]!=y[1]) and len(examples)<12:
             examples.append({'left':x[2],'right':y[2],'left_start':stamp(x[0]),'right_start':stamp(y[0]),
-                             'kind':conflict or ('duration' if d is False else 'format')})
+                             'kind':conflict or ('duration' if d is False else 'detail' if detail else 'format')})
     unmatched_a=[r for i,r in enumerate(a) if i not in seen_a]
     unmatched_b=[r for j,r in enumerate(b) if j not in seen_b]
     for side,rows in (('left',unmatched_a),('right',unmatched_b)):
@@ -160,7 +267,9 @@ def analyse(left,right,exact):
     return {**exact,'status':status,'exact_percent':exact['percent'],'percent':percent,
             'matched':len(good),'left_count':len(a),'right_count':len(b),
             'overlap_hours':round(span/3600,1),'distinct':distinct,
-            'format_matches':format_matches,'duration_known':duration_known,
+            'format_matches':format_matches,'detail_matches':detail_matches,
+            'parts_left':parts_left,'parts_right':parts_right,'raw_left_count':raw_left,'raw_right_count':raw_right,
+            'duration_known':duration_known,
             'duration_agree':duration_agree,'conflicts':dict(Counter(conflicts)),
             'unmatched_left':len(unmatched_a),'unmatched_right':len(unmatched_b),
             'median_start_delta_seconds':round(median(offsets),1) if offsets else None,
@@ -173,7 +282,7 @@ def safe_for_auto(s):
     # itself a contradiction, but at least 80% need matching known duration.
     return (s['status']=='strong' and s['percent'] is not None and s['percent']>=98
             and s['matched']>=20 and s['distinct']>=8 and s['overlap_hours']>=24
-            and not s['shift'] and not s['conflicts']
+            and not s['shift'] and not s['conflicts'] and not s.get('detail_matches',0)
             and not s['unmatched_left'] and not s['unmatched_right']
             and s['duration_known']*5>=s['matched']*4
             and s['duration_agree']==s['duration_known'])

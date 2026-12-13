@@ -56,3 +56,62 @@ class ScheduleEvidenceTests(unittest.TestCase):
         s=evidence(rows(),rows(offset=60))
         self.assertEqual(s['percent'],100)
         self.assertTrue(safe_for_auto(s))
+
+
+    def test_real_provider_episode_formats(self):
+        for a,b in [
+            ('Физрук. Сезон 2, Серия 1','Физрук. Сезон 2. 1-я серия'),
+            ('Экстремальный вызов. Серия 1','Экстремальный вызов. 1-я серия'),
+            ('61-я серия. Утренняя гимнастика','Утренняя гимнастика. 61-я серия'),
+            ('4-я серия. Летние Экстремальные игры X Games-2025','Летние Экстремальные игры X Games-2025. 4-я серия'),
+        ]:
+            self.assertEqual(title_key(a),title_key(b))
+        self.assertNotEqual(title_key('Физрук. Сезон 2, Серия 1'),title_key('Физрук. Сезон 3, Серия 1'))
+        a,b=rows(),rows()
+        for i in range(48):
+            x=f'Физрук. Сезон 2, Серия {i+1}'
+            y=f'Физрук. Сезон 2. {i+1}-я серия'
+            a[i]=(a[i][0],normalized(x),x,*a[i][3:])
+            b[i]=(b[i][0],normalized(y),y,*b[i][3:])
+        s=evidence(a,b)
+        self.assertEqual(s['percent'],100)
+        self.assertEqual(s['format_matches'],48)
+        self.assertTrue(safe_for_auto(s))
+
+    def test_extra_details_and_explicit_episode_contradiction(self):
+        a,b=rows(),rows()
+        for i,x,y in [(10,'Экстремальная кухня','Экстремальная кухня. Айван'),
+                      (11,'20-ка','20-ка. "Марокко", 7-я серия'),
+                      (12,'Физрук. Сезон 2, Серия 1','Физрук. Сезон 2. 2-я серия')]:
+            a[i]=(a[i][0],normalized(x),x,*a[i][3:])
+            b[i]=(b[i][0],normalized(y),y,*b[i][3:])
+        s=evidence(a,b)
+        self.assertEqual(s['detail_matches'],2)
+        self.assertEqual(s['conflicts'],{'episode':1})
+        self.assertFalse(safe_for_auto(s))
+
+    def test_split_films_and_small_boundary_differences(self):
+        a,b=rows(),rows()
+        split=[]
+        for r in a:
+            t=r[0]
+            split.extend([(*r[:3],t+1800,*r[4:]),(t+1800,*r[1:])])
+        s=evidence(split,b)
+        self.assertEqual(s['parts_left'],48)
+        self.assertEqual(s['percent'],100)
+        self.assertEqual(s['unmatched_left'],0)
+        self.assertTrue(safe_for_auto(s))
+        # The beginning and ending can move in opposite directions by 4 min.
+        a,b=rows(),rows()
+        r=b[10]
+        b[10]=(r[0]+240,*r[1:3],r[3]-240,*r[4:])
+        s=evidence(a,b)
+        self.assertEqual(s['duration_agree'],48)
+        self.assertTrue(safe_for_auto(s))
+
+    def test_different_episodes_never_collapsed(self):
+        from core.schedule_evidence import collapse_parts
+        a=[(0,'','Физрук. 1-я серия',1800,'',''),
+           (1800,'','Физрук. 2-я серия',3600,'','')]
+        b=[(0,'','Физрук. 1-я серия',3600,'','')]
+        self.assertEqual(collapse_parts(a,b),(a,0))
