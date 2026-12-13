@@ -199,6 +199,60 @@
       "region": "74",
       "timezone": "Asia/Yakutsk",
       "url": "https://tv.yandex.ru/channel/yakutiya24-1330"
+    },
+    {
+      "id": "1646",
+      "region": "10",
+      "timezone": "Europe/Moscow",
+      "url": "https://tv.yandex.ru/channel/pervyy-oblastnoy-1646"
+    },
+    {
+      "id": "1645",
+      "region": "64",
+      "timezone": "Asia/Novokuznetsk",
+      "url": "https://tv.yandex.ru/channel/kuzbass-pervyy-1645"
+    },
+    {
+      "id": "1555",
+      "region": "10675",
+      "timezone": "Europe/Moscow",
+      "url": "https://tv.yandex.ru/channel/41-telekanal-1555"
+    },
+    {
+      "id": "1432",
+      "region": "11121",
+      "timezone": "Europe/Moscow",
+      "url": "https://tv.yandex.ru/channel/luch-almetevsk-1432"
+    },
+    {
+      "id": "1472",
+      "region": "1091",
+      "timezone": "Asia/Yekaterinburg",
+      "url": "https://tv.yandex.ru/channel/megapolis-hd-1472"
+    },
+    {
+      "id": "1325",
+      "region": "959",
+      "timezone": "Europe/Simferopol",
+      "url": "https://tv.yandex.ru/channel/nezavisimoe-televidenie-sevastopolya-nts-1325"
+    },
+    {
+      "id": "1254",
+      "region": "35",
+      "timezone": "Europe/Moscow",
+      "url": "https://tv.yandex.ru/channel/krasnodar-on-layn-1254"
+    },
+    {
+      "id": "1193",
+      "region": "57",
+      "timezone": "Asia/Yekaterinburg",
+      "url": "https://tv.yandex.ru/channel/ugra-travel-1193"
+    },
+    {
+      "id": "1186",
+      "region": "1092",
+      "timezone": "Europe/Moscow",
+      "url": "https://tv.yandex.ru/channel/ntrk-ingushetiya-1186"
     }
   ]
 }

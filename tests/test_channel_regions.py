@@ -12,7 +12,7 @@ class RegionTests(unittest.TestCase):
     def test_city_directory(self):
         by_code={c['region']:c for c in CITIES}
         self.assertEqual(len(by_code),len(CITIES))
-        self.assertEqual(len(CITIES),70)
+        self.assertEqual(len(CITIES),74)
         for city in CITIES:
             self.assertTrue(city['region'].isdecimal())
             ZoneInfo(city['timezone'])
@@ -21,7 +21,22 @@ class RegionTests(unittest.TestCase):
         self.assertEqual(by_code['22']['timezone'],'Europe/Kaliningrad')
 
     def test_verified_defaults_require_refusal_and_preserve_existing(self):
-        self.assertEqual(len(VERIFIED_REGIONS),33)
+        self.assertEqual(len(VERIFIED_REGIONS),42)
+        for cid,region,zone in [
+            ('1646','10','Europe/Moscow'),
+            ('1645','64','Asia/Novokuznetsk'),
+            ('1555','10675','Europe/Moscow'),
+            ('1432','11121','Europe/Moscow'),
+            ('1472','1091','Asia/Yekaterinburg'),
+            ('1325','959','Europe/Simferopol'),
+            ('1254','35','Europe/Moscow'),
+            ('1193','57','Asia/Yekaterinburg'),
+            ('1186','1092','Europe/Moscow'),
+        ]:
+            self.assertEqual(VERIFIED_REGIONS[cid]['region'],region)
+            self.assertEqual(VERIFIED_REGIONS[cid]['timezone'],zone)
+        for cid in ('1385','1255','1135'):
+            self.assertNotIn(cid,VERIFIED_REGIONS)
         self.assertEqual(VERIFIED_REGIONS['1602']['region'],'163')
         self.assertEqual(VERIFIED_REGIONS['1262']['timezone'],'Asia/Bishkek')
         self.assertEqual(VERIFIED_REGIONS['1384']['region'],'11436')

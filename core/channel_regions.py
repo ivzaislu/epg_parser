@@ -78,6 +78,10 @@ CITIES=[
     {'name':'Симферополь','region':'146','timezone':'Europe/Simferopol'},
     {'name':'Астана','region':'163','timezone':'Asia/Almaty'},
     {'name':'Бишкек','region':'10309','timezone':'Asia/Bishkek'},
+    {'name':'Борисоглебск','region':'10675','timezone':'Europe/Moscow'},
+    {'name':'Альметьевск','region':'11121','timezone':'Europe/Moscow'},
+    {'name':'Севастополь','region':'959','timezone':'Europe/Simferopol'},
+    {'name':'Ханты-Мансийск','region':'57','timezone':'Asia/Yekaterinburg'},
 ]
 PATH=re.compile(r'^/(?:(\d{1,8})/)?channel/([a-zA-Z0-9_-]+)-(\d+)/?$')
 
