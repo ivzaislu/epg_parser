@@ -21,8 +21,17 @@ class RegionTests(unittest.TestCase):
         self.assertEqual(by_code['22']['timezone'],'Europe/Kaliningrad')
 
     def test_verified_defaults_require_refusal_and_preserve_existing(self):
-        self.assertEqual(len(VERIFIED_REGIONS),47)
+        self.assertEqual(len(VERIFIED_REGIONS),56)
         for cid,region,zone in [
+            ('1520','54','Asia/Yekaterinburg'),
+            ('1521','54','Asia/Yekaterinburg'),
+            ('1522','54','Asia/Yekaterinburg'),
+            ('1523','65','Asia/Novosibirsk'),
+            ('1524','65','Asia/Novosibirsk'),
+            ('1525','65','Asia/Novosibirsk'),
+            ('1517','75','Asia/Vladivostok'),
+            ('1518','75','Asia/Vladivostok'),
+            ('1519','75','Asia/Vladivostok'),
             ('1261','11080','Europe/Moscow'),
             ('1198','63','Asia/Irkutsk'),
             ('1158','63','Asia/Irkutsk'),

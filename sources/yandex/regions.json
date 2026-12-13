@@ -283,6 +283,60 @@
       "region": "172",
       "timezone": "Asia/Yekaterinburg",
       "url": "https://tv.yandex.ru/channel/utv-1116"
+    },
+    {
+      "id": "1520",
+      "region": "54",
+      "timezone": "Asia/Yekaterinburg",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-1520"
+    },
+    {
+      "id": "1521",
+      "region": "54",
+      "timezone": "Asia/Yekaterinburg",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-action-1521"
+    },
+    {
+      "id": "1522",
+      "region": "54",
+      "timezone": "Asia/Yekaterinburg",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-russkoe-1522"
+    },
+    {
+      "id": "1523",
+      "region": "65",
+      "timezone": "Asia/Novosibirsk",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-1523"
+    },
+    {
+      "id": "1524",
+      "region": "65",
+      "timezone": "Asia/Novosibirsk",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-action-1524"
+    },
+    {
+      "id": "1525",
+      "region": "65",
+      "timezone": "Asia/Novosibirsk",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-russkoe-1525"
+    },
+    {
+      "id": "1517",
+      "region": "75",
+      "timezone": "Asia/Vladivostok",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-1517"
+    },
+    {
+      "id": "1518",
+      "region": "75",
+      "timezone": "Asia/Vladivostok",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-action-1518"
+    },
+    {
+      "id": "1519",
+      "region": "75",
+      "timezone": "Asia/Vladivostok",
+      "url": "https://tv.yandex.ru/channel/viju-tv1000-russkoe-1519"
     }
   ]
 }
