@@ -397,6 +397,8 @@ async function loadBatch(){
     try{
         const [plan,history]=await Promise.all([json('/api/channel-groups/merge-plan'),json('/api/channel-groups/merge-history')]);
         batchPlans=plan.plans;
+        const last=plan.periodic_last;
+        $('channel-batch-periodic').textContent='Автообъединение после сбора: '+(plan.periodic_enabled?'включено':'выключено')+(last?' · последняя проверка '+last.finished_at.slice(0,16).replace('T',' ')+' UTC · объединений '+fmt(last.merged)+' · расширений '+fmt(last.extensions):' · ещё не запускалось');
         $('channel-batch-status').textContent=fmt(plan.plans.length)+' операций · '+fmt(plan.plans.filter(p=>p.extension).length)+' расширений групп · '+fmt(plan.plans.filter(p=>p.auto).length)+' строгих'+(plan.truncated?' · Результат ограничен; повторите после обработки.':'');
         const ex=$('channel-batch-exclusions');ex.replaceChildren();
         for(const ids of plan.exclusions){const row=el('div',undefined,'channel-priority-row'),b=el('button','Вернуть в поиск','secondary');b.type='button';b.onclick=async()=>{if(batchBusy)return;try{await setMergeExclusion(ids,false);await loadBatch()}catch(e){$('channel-batch-status').textContent=e.message}};row.append(el('div',ids.join(' / ')),b);ex.append(row)}

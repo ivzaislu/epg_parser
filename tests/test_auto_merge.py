@@ -6,7 +6,7 @@ from core.store import Store
 from core.models import Channel,Programme
 from core.channel_groups import ChannelGroups,Conflict
 from core.progress import collection_scope
-from core.auto_merge import preview,apply
+from core.auto_merge import preview,apply,run_periodic,periodic_status
 
 
 class AutoMergeTests(unittest.TestCase):
@@ -107,3 +107,32 @@ class AutoMergeTests(unittest.TestCase):
     def test_verified_hd_name_can_pass_strict_evidence(self):
         self.put('tricolor','2','Same HD')
         self.assertTrue(self.plan()[0]['auto'])
+
+
+    def test_periodic_is_opt_in_and_persists_cooldown(self):
+        self.assertEqual(run_periodic(self.groups,self.config,self.now)['status'],'disabled')
+        self.assertIsNone(periodic_status(self.groups))
+        self.config['auto_channel_merge']=True
+        result=run_periodic(self.groups,self.config,self.now)
+        self.assertEqual(result['merged'],1)
+        self.assertEqual(periodic_status(ChannelGroups(self.store))['merged'],1)
+        self.assertEqual(run_periodic(self.groups,self.config,self.now+timedelta(hours=1))['status'],'cooldown')
+        self.groups.undo_merge(self.groups.merge_history()[0]['id'])
+        self.assertEqual(self.plan(),[])
+        self.assertEqual(run_periodic(self.groups,self.config,self.now+timedelta(hours=6))['merged'],0)
+
+    def test_periodic_cancellation_leaves_no_changes(self):
+        self.config['auto_channel_merge']=True
+        checks=iter([False,True])
+        self.assertEqual(run_periodic(self.groups,self.config,self.now,cancelled=lambda:next(checks))['status'],'cancelled')
+        self.assertIsNone(periodic_status(self.groups))
+        self.assertEqual(len(self.groups.all()),2)
+
+    def test_periodic_keeps_unexplained_pairs_for_review(self):
+        self.config['auto_channel_merge']=True
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET title='Regional news' WHERE channel='tricolor.2' AND start=(SELECT MIN(start) FROM programmes WHERE channel='tricolor.2')")
+        result=run_periodic(self.groups,self.config,self.now)
+        self.assertEqual(result['merged'],0)
+        self.assertEqual(result['review'],1)
+        self.assertEqual(len(self.groups.all()),2)

@@ -7,6 +7,7 @@ are intentionally unchanged.
 import unicodedata
 import json
 from datetime import datetime, timezone
+from itertools import combinations
 
 
 class Conflict(ValueError):
@@ -64,12 +65,16 @@ class ChannelGroups:
                 id INTEGER PRIMARY KEY AUTOINCREMENT, group_id TEXT NOT NULL, revision INTEGER NOT NULL,
                 mode TEXT NOT NULL, members TEXT NOT NULL, created_at TEXT NOT NULL, undone_at TEXT);
             CREATE TABLE IF NOT EXISTS logical_merge_exclusions (
-                left_id TEXT NOT NULL, right_id TEXT NOT NULL, PRIMARY KEY(left_id,right_id));''')
+                left_id TEXT NOT NULL, right_id TEXT NOT NULL, PRIMARY KEY(left_id,right_id));
+            CREATE TABLE IF NOT EXISTS logical_auto_run (
+                id INTEGER PRIMARY KEY CHECK(id=1), finished_at TEXT NOT NULL, payload TEXT NOT NULL);''')
             db.execute('BEGIN IMMEDIATE')
             if 'priority' not in {r[1] for r in db.execute('PRAGMA table_info(logical_members)')}:
                 db.execute('ALTER TABLE logical_members ADD COLUMN priority INTEGER NOT NULL DEFAULT 0')
             if 'previous' not in {r[1] for r in db.execute('PRAGMA table_info(logical_merge_log)')}:
                 db.execute('ALTER TABLE logical_merge_log ADD COLUMN previous TEXT')
+            if 'generated_aliases' not in {r[1] for r in db.execute('PRAGMA table_info(logical_member_profiles)')}:
+                db.execute("ALTER TABLE logical_member_profiles ADD COLUMN generated_aliases TEXT NOT NULL DEFAULT '[]'")
 
     @staticmethod
     def _raw(db):
@@ -178,6 +183,26 @@ class ChannelGroups:
                 values.setdefault(key(value),value)
         return clean_list(list(values.values()))
 
+    @classmethod
+    def _merged_aliases(cls,groups):
+        """Keep all explicit aliases plus distinct names of absorbed channels.
+        Track generated names separately so split never invents manual aliases.
+        The current group name and previously removed names are not re-added.
+        """
+        values={key(v):v for v in cls._union(groups,'aliases')}
+        canonical=key(groups[0]['name'])
+        generated={}
+        for i,g in enumerate(groups):
+            if i==0 and len(g['members'])>1: continue
+            names=[g['name']]+[m['name'] for m in g['members']]
+            for name in names:
+                if not name or key(name)==canonical or key(name) in values: continue
+                try: name=clean(name,160)
+                except ValueError: continue
+                values[key(name)]=name
+                generated.setdefault(g['id'],[]).append(name)
+        return clean_list(list(values.values())),generated
+
     def merge(self,data):
         """Merge explicitly confirmed singletons, preserving an anchor ID."""
         with self.store.db() as db:
@@ -213,7 +238,7 @@ class ChannelGroups:
         if any(m['source']=='demo' for m in members) and not all(m['source']=='demo' for m in members):
             raise ValueError('Демонстрационные и реальные каналы нельзя объединять')
         order=self._priority(data['priority'],members)
-        aliases=self._union(groups,'aliases')
+        aliases,generated=self._merged_aliases(groups)
         tvg_ids=self._union(groups,'tvg_ids')
         revision=max(requested.values())+1
         anchor=groups[0]
@@ -221,9 +246,9 @@ class ChannelGroups:
         db.execute('INSERT INTO logical_channels VALUES (?,?,?,?)',(keep,anchor['name'],order[0],revision))
         db.executemany('INSERT INTO logical_members(raw_id,logical_id,priority) VALUES (?,?,?)',
                        [(rid,keep,i) for i,rid in enumerate(order)])
-        db.executemany('INSERT INTO logical_member_profiles VALUES (?,?,?,?,?)',
+        db.executemany('INSERT INTO logical_member_profiles(raw_id,logical_id,custom_name,aliases,tvg_ids,generated_aliases) VALUES (?,?,?,?,?,?)',
                        [(g['id'],keep,g['custom_name'],json.dumps(g['aliases'],ensure_ascii=False),
-                         json.dumps(g['tvg_ids'],ensure_ascii=False)) for g in groups])
+                         json.dumps(g['tvg_ids'],ensure_ascii=False),json.dumps(generated.get(g['id'],[]),ensure_ascii=False)) for g in groups])
         self._write_aliases(db,keep,aliases,tvg_ids)
         db.execute('INSERT INTO logical_merge_log(group_id,revision,mode,members,created_at) VALUES (?,?,?,?,?)',
                    (keep,revision,mode,json.dumps(order),datetime.now(timezone.utc).isoformat()))
@@ -243,7 +268,7 @@ class ChannelGroups:
             raise ValueError('Демонстрационные и реальные каналы нельзя объединять')
         if mode!='manual' and any(tuple(sorted((m,rid))) in set(self.exclusions(db)) for m in old_order):
             raise Conflict('Пара исключена из объединения')
-        aliases=self._union([group,new],'aliases')
+        aliases,generated=self._merged_aliases([group,new])
         tvg_ids=self._union([group,new],'tvg_ids')
         previous={'group_aliases':group['aliases'],'group_tvg_ids':group['tvg_ids'],
                   'new':{k:new[k] for k in ('id','custom_name','aliases','tvg_ids')}}
@@ -252,9 +277,9 @@ class ChannelGroups:
         db.execute('UPDATE logical_channels SET revision=? WHERE id=?',(revision,gid))
         db.execute('INSERT INTO logical_members(raw_id,logical_id,priority) VALUES (?,?,?)',
                    (rid,gid,len(old_order)))
-        db.execute('INSERT INTO logical_member_profiles VALUES (?,?,?,?,?)',
+        db.execute('INSERT INTO logical_member_profiles(raw_id,logical_id,custom_name,aliases,tvg_ids,generated_aliases) VALUES (?,?,?,?,?,?)',
                    (rid,gid,new['custom_name'],json.dumps(new['aliases'],ensure_ascii=False),
-                    json.dumps(new['tvg_ids'],ensure_ascii=False)))
+                    json.dumps(new['tvg_ids'],ensure_ascii=False),json.dumps(generated.get(rid,[]),ensure_ascii=False)))
         db.execute('DELETE FROM logical_aliases WHERE logical_id=?',(gid,))
         self._write_aliases(db,gid,aliases,tvg_ids)
         db.execute('INSERT INTO logical_merge_log(group_id,revision,mode,members,created_at,previous) VALUES (?,?,?,?,?,?)',
@@ -311,10 +336,12 @@ class ChannelGroups:
             profiles={rid:(name,json.loads(aliases),json.loads(tvg_ids))
                       for rid,name,aliases,tvg_ids in db.execute(
                           'SELECT raw_id,custom_name,aliases,tvg_ids FROM logical_member_profiles WHERE logical_id=?',(gid,))}
+            generated={key(v) for row in db.execute('SELECT generated_aliases FROM logical_member_profiles WHERE logical_id=?',(gid,)) for v in json.loads(row[0])}
             allocation={rid:{'aliases':[],'tvg_ids':[]} for rid in ids}
             for field,index in [('aliases',1),('tvg_ids',2)]:
                 for value in group[field]:
                     owners=[rid for rid in ids if key(value) in {key(v) for v in profiles.get(rid,('',[],[]))[index]}]
+                    if not owners and field=='aliases' and key(value) in generated: continue
                     for rid in owners or [gid]:
                         allocation[rid][field].append(value)
             revision=group['revision']+1
@@ -333,6 +360,7 @@ class ChannelGroups:
                 self._write_aliases(db,rid,allocation[rid]['aliases'],allocation[rid]['tvg_ids'])
             db.execute('UPDATE logical_merge_log SET undone_at=? WHERE group_id=? AND undone_at IS NULL',
                        (datetime.now(timezone.utc).isoformat(),gid))
+            db.executemany('INSERT OR IGNORE INTO logical_merge_exclusions VALUES (?,?)',combinations(sorted(ids),2))
             return [g for g in self._list(db,raw) if g['id'] in ids]
 
     def exclusions(self,db=None):

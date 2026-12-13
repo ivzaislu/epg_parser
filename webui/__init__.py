@@ -19,4 +19,5 @@ def render_home(version, panels, reserve, config, modules):
         archive_days=int(config['archive_days']),days_forward=int(config['days_forward']),interval_hours=int(config['interval_hours']),
         group_collection_checked='checked' if config.get('group_collection') is True else '',
         group_routing_checked='checked' if config.get('group_routing',True) is True else '',
+        auto_channel_merge_checked='checked' if config.get('auto_channel_merge') is True else '',
         module_buttons=''.join(buttons),module_options=''.join(options))

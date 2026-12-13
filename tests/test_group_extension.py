@@ -71,6 +71,7 @@ class ExtensionTests(unittest.TestCase):
         self.assertFalse(plan['auto'])
         merged=apply(self.groups,self.cfg,self.request('batch'),self.now)[0]
         self.assertEqual(merged['tvg_ids'],['playlist-id'])
+        self.assertIn('Custom',merged['aliases'])
         self.groups.undo_merge(self.groups.merge_history()[0]['id'])
         rows={g['id']:g for g in self.groups.all()}
         self.assertEqual(rows['yandex.1']['tvg_ids'],[])

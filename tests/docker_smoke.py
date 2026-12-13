@@ -53,6 +53,8 @@ assert b'id="channel-merge-dialog"' in get("/")
 assert b'id="channel-duplicates-dialog"' in get("/")
 assert b'name="group_collection"' in get("/")
 assert b'name="group_collection" checked' not in get("/")
+assert b'name="auto_channel_merge"' in get("/")
+assert b'name="auto_channel_merge" checked' not in get("/")
 duplicate_result=json.loads(get('/api/channel-groups/duplicates'))
 assert isinstance(duplicate_result['items'],list) and duplicate_result['tolerance_minutes']==5
 assert len(json.loads(get('/api/channel-groups'))['channels'])==2

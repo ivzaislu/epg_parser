@@ -113,7 +113,7 @@ def preview(channel_groups,config,now=None,*,db=None):
                 keep=next((i for i in ids if groups[i]['custom_name'] or groups[i]['tvg_ids'] or groups[i]['aliases']),order[0])
                 auto=strict_eligible(item,groups,config,assignments,db,now)
             try:
-                channel_groups._union([groups[keep],b if keep==a['id'] else a],'aliases')
+                channel_groups._merged_aliases([groups[keep],b if keep==a['id'] else a])
                 channel_groups._union([groups[keep],b if keep==a['id'] else a],'tvg_ids')
             except ValueError: continue
             s=item['schedule']
@@ -152,3 +152,49 @@ def apply(channel_groups,config,data,now=None):
             seen.update(ids)
             validated.append(p)
         return [channel_groups._merge(db,{k:p[k] for k in ('groups','keep','priority')},data['mode']) for p in validated]
+
+
+AUTO_INTERVAL_HOURS=6
+
+
+def periodic_status(channel_groups,db=None):
+    if db is None:
+        with channel_groups.store.db() as conn: return periodic_status(channel_groups,conn)
+    row=db.execute('SELECT finished_at,payload FROM logical_auto_run WHERE id=1').fetchone()
+    return {'finished_at':row[0],**json.loads(row[1])} if row else None
+
+
+class PeriodicCancelled(Exception):
+    pass
+
+
+def run_periodic(channel_groups,config,now=None,*,cancelled=lambda:False):
+    """One bounded batch per six hours after a completed collection.
+    No source requests; no writes if disabled, too soon or cancelled.
+    All decisions and the durable last-run marker share one transaction.
+    """
+    if config.get('auto_channel_merge') is not True: return {'status':'disabled'}
+    if cancelled(): return {'status':'cancelled'}
+    now=(now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    try:
+        with channel_groups.store.db() as db:
+            db.execute('PRAGMA foreign_keys=ON')
+            db.execute('BEGIN IMMEDIATE')
+            previous=periodic_status(channel_groups,db)
+            if previous and now<datetime.fromisoformat(previous['finished_at'])+timedelta(hours=AUTO_INTERVAL_HOURS):
+                return {'status':'cooldown'}
+            report=preview(channel_groups,config,now,db=db)
+            selected=[p for p in report['plans'] if p['auto']]
+            for p in selected:
+                if cancelled(): raise PeriodicCancelled()
+                channel_groups._merge(db,{k:p[k] for k in ('groups','keep','priority')},'auto')
+            if cancelled(): raise PeriodicCancelled()
+            result={'status':'completed','merged':len(selected),
+                    'extensions':sum(p['extension'] for p in selected),
+                    'review':sum(not p['auto'] for p in report['plans']),
+                    'truncated':report['truncated']}
+            db.execute('INSERT INTO logical_auto_run VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET finished_at=excluded.finished_at,payload=excluded.payload',
+                       (now.isoformat(),json.dumps(result)))
+            return result
+    except PeriodicCancelled:
+        return {'status':'cancelled'}

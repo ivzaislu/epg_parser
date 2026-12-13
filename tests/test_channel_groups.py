@@ -134,3 +134,17 @@ class ChannelGroupTests(unittest.TestCase):
         self.assertEqual(len(split),2)
         for group in split:
             self.assertGreater(group['revision'],merged['revision'])
+
+
+    def test_alternate_names_become_aliases_without_tvg_id_or_split_pollution(self):
+        y='yandex.29';t='tricolor.18_2x2'
+        self.groups.update(y,self.data(name='2x2',aliases=['Original'],tvg_ids=[]))
+        self.groups.update(t,self.data(name='2x2 HD',aliases=['Another'],tvg_ids=[]))
+        merged=self.groups.merge(self.merge_payload())
+        self.assertEqual(set(merged['aliases']),{'Original','Another','2x2 HD'})
+        self.assertEqual(merged['tvg_ids'],[])
+        self.groups.split(y,{'revision':merged['revision']})
+        self.assertEqual(self.get(y)['aliases'],['Original'])
+        self.assertEqual(self.get(t)['aliases'],['Another'])
+        self.assertEqual(self.get(t)['name'],'2x2 HD')
+        self.assertIn(tuple(sorted((y,t))),self.groups.exclusions())

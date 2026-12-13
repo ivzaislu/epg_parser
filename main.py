@@ -12,7 +12,7 @@ from webui import render_home
 from core.store import Store, archive_cutoff
 from core.channel_groups import ChannelGroups, Conflict as ChannelGroupConflict
 from core.channel_duplicates import scan as scan_channel_duplicates
-from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge
+from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge, run_periodic, periodic_status
 from core.group_collection import GroupCollection
 from core.group_routing import GroupRouter, routing_enabled
 from core.export_selection import current_selection, validate_selection, included
@@ -193,6 +193,7 @@ def collect(names,target=None,manual=False):
         if c.get('group_collection') is True and not target and not (manual and len(names)==1):
             group_policy=GroupCollection(channel_groups.all(),c,REGISTRY,current_selection(c,REGISTRY))
             names=group_policy.order_sources(names)
+        auto_merge_ready=False
         for name in names:
             if halted(): break
             cfg=c['sources'].get(name,{})
@@ -417,17 +418,40 @@ def collect(names,target=None,manual=False):
                 except (sqlite3.DatabaseError,OSError) as exc:
                     paused.set(); message(f'История не сохранена: {exc}',stat)
                     raise
+                if completed and stat['success']>0 and not target: auto_merge_ready=True
                 if target: state['sources'][name]=previous
                 log.info('%s: использовано свежих расписаний из SQLite %d',name,stat['reused'])
                 log.info('%s: нет опубликованного расписания %d, недоступных отдельных дней %d',name,stat['missing_schedule_days'],stat['unavailable_schedule_days'])
                 log.info('%s: сохранено %d/%d, пропущено %d, ошибок %d; каналы с данными %d, полные %d, пропущенные %d',name,stat['success'],stat['expected'],stat['skipped'],stat['errors'],stat['channels_with_data'],stat['completed_channels'],stat['skipped_channels'])
         if not halted(): store.prune(settings().get('archive_days',7))
+        if auto_merge_ready and not halted() and not paused.is_set():
+            after_collection_auto_merge()
     except (sqlite3.DatabaseError,OSError,StorageFailure) as exc:
         paused.set(); state['errors']+=1; message(f'Сбор приостановлен: {exc}')
     except Exception as exc:
         state['errors']+=1; message(str(exc))
     finally:
         state.update(running=False,current=None,last_run=datetime.now().astimezone().isoformat(timespec='seconds')); lock.release()
+def after_collection_auto_merge():
+    cfg=settings()
+    if cfg.get('auto_channel_merge') is not True or halted() or paused.is_set(): return
+    if recovery.all(): return
+    if not duplicate_scan_lock.acquire(blocking=False): return
+    try:
+        disk_guard(cfg)
+        # Recheck the switch and source settings before committing, without
+        # holding the configuration lock across the entire scan.
+        result=run_periodic(channel_groups,cfg,cancelled=lambda:halted() or paused.is_set() or settings()!=cfg)
+        if result['status']=='completed':
+            message(f"Автообъединение: {result['merged']} операций, расширений {result['extensions']}, на проверку {result['review']}")
+    except (sqlite3.DatabaseError,OSError,StorageFailure):
+        raise
+    except Exception as exc:
+        log.exception('Автообъединение: %s',exc)
+        message(f'Автообъединение не выполнено: {exc}')
+    finally:
+        duplicate_scan_lock.release()
+
 def launch(names=None, manual=False,target=None):
     if not lock.acquire(blocking=False): return False
     if paused.is_set() and not manual:
@@ -528,7 +552,10 @@ def channel_duplicates(q: str=''):
 @app.get('/api/channel-groups/merge-plan')
 def channel_merge_plan():
     if not duplicate_scan_lock.acquire(blocking=False): raise HTTPException(409,'Поиск уже выполняется')
-    try: return preview_auto_merge(channel_groups,settings())
+    try:
+        cfg=settings()
+        return {**preview_auto_merge(channel_groups,cfg),'periodic_enabled':cfg.get('auto_channel_merge') is True,
+                'periodic_last':periodic_status(channel_groups)}
     finally: duplicate_scan_lock.release()
 
 @app.get('/api/channel-groups/merge-history')
@@ -1363,7 +1390,7 @@ async def configure_common(request: Request):
         if len(raw)>1024: raise ValueError()
         form=parse_qs(raw.decode())
         values={}
-        for flag in ('group_collection','group_routing'):
+        for flag in ('group_collection','group_routing','auto_channel_merge'):
             if flag+'_present' in form:
                 if form[flag+'_present']!=['1'] or form.get(flag,[]) not in ([],['on']): raise ValueError()
                 values[flag]=flag in form
