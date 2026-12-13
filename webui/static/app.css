@@ -90,3 +90,25 @@ dialog.catalogue-editor::backdrop{background:rgba(0,0,0,.5)}
 .channel-editor-fields input,.channel-editor-fields textarea{width:100%;font:inherit;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:8px;resize:vertical;font-weight:400}
 #channel-editor-error{color:var(--warning);overflow-wrap:anywhere}
 @media(max-width:480px){.channel-library-metrics div{padding:8px}.channel-library-metrics b{font-size:18px}}
+
+/* Logical channel membership and ordered source priorities. */
+.channel-library-metrics{grid-template-columns:repeat(4,minmax(0,180px))}
+.channel-selection-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+.channel-selection-bar span{margin-right:auto;font-size:13px;font-weight:600}
+.channel-library-table table{min-width:760px}
+.channel-library-table td:nth-child(1){width:34px}
+.channel-library-table td:nth-child(2){width:76px}
+.channel-library-table td:nth-child(3){width:auto}
+.channel-library-table td:nth-child(4){width:25%}
+.channel-library-table td:nth-child(5){width:17%}
+.channel-library-table td:nth-child(6){width:160px}
+.channel-priority-row{display:flex;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid var(--border)}
+.channel-priority-row>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.channel-priority-row small{display:block}
+.channel-priority-row button{padding:5px 10px}
+.channel-merge-row{padding:7px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+#channel-merge-list{max-height:30vh;overflow:auto}
+#channel-merge-error{color:var(--warning);overflow-wrap:anywhere}
+#channel-merge-dialog .actions{margin-top:16px}
+#channel-merge-dialog select{width:100%;min-width:0}
+@media(max-width:600px){.channel-library-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}

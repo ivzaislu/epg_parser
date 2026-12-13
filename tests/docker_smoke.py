@@ -49,6 +49,21 @@ assert saved['members'][0]['name']==original_name
 assert next(c for c in json.loads(get('/api/channels')) if c['id']=='demo.1')['name']==original_name
 assert ET.fromstring(get('/epg.xml')).find("channel[@id='demo.1']/display-name").text==original_name
 assert b'id="channel-editor"' in get("/")
+assert b'id="channel-merge-dialog"' in get("/")
+assert b'id="fold-channels"' not in get("/")
+def group_post(path,payload):
+    with urlopen(Request(BASE+path,data=json.dumps(payload).encode(),
+                         method='POST',headers={'Content-Type':'application/json'}),timeout=5) as response:
+        return json.load(response)
+merged=group_post('/api/channel-groups/merge',{'groups':[{'id':'demo.1','revision':1},{'id':'demo.2','revision':0}],
+                  'keep':'demo.1','priority':['demo.2','demo.1']})
+assert merged['id']=='demo.1' and merged['primary']=='demo.2' and len(merged['members'])==2
+assert len(json.loads(get('/api/channel-groups'))['channels'])==1
+assert len(ET.fromstring(get('/epg.xml')).findall('channel'))==2
+restored=group_post('/api/channel-groups/demo.1/split',{'revision':merged['revision']})
+assert len(restored['channels'])==2
+assert next(g for g in restored['channels'] if g['id']=='demo.1')['tvg_ids']==['demo-playlist-id']
+assert len(json.loads(get('/api/channels')))==2
 assert b'name="images"' in get("/")
 assert ET.fromstring(gzip.decompress(get("/epg.xml.gz"))).tag == "tv"
 sources=json.loads(get("/api/sources"))
@@ -170,7 +185,7 @@ assert b'id="queue-tab-yandex" role="tab" aria-selected="true"' in get('/')
 assert b'id="queue-tab-tricolor" role="tab" aria-selected="false"' in get('/')
 assert b'id="diagnostic-source"' not in get('/')
 assert b'queueSource' in get('/static/app.js')
-for fold in ('queue-current','queue-diagnostics','channels','picons','picon-processing','export','guide','logs','settings-common'):
+for fold in ('queue-current','queue-diagnostics','picons','picon-processing','export','guide','logs','settings-common'):
     assert ('id="fold-'+fold+'"').encode() in get('/')
 for pager in ('channels-pager','picons-pager','export-pager'):
     assert ('id="'+pager+'"').encode() in get('/')

@@ -71,7 +71,7 @@ class ChannelGroupTests(unittest.TestCase):
     def test_model_supports_multiple_members_without_merging_raw_data(self):
         with self.store.db() as db:
             db.execute("INSERT INTO logical_channels VALUES ('yandex.29','2x2','yandex.29',1)")
-            db.executemany("INSERT INTO logical_members VALUES (?,'yandex.29')",
+            db.executemany("INSERT INTO logical_members(raw_id,logical_id) VALUES (?,'yandex.29')",
                            [('yandex.29',),('tricolor.18_2x2',)])
         groups=self.groups.all()
         self.assertEqual(len(groups),1)
@@ -81,3 +81,56 @@ class ChannelGroupTests(unittest.TestCase):
         saved=self.groups.update('yandex.29',self.data(revision=1))
         self.assertEqual(len(saved['members']),2)
         self.assertEqual(saved['primary'],'yandex.29')
+
+    def merge_payload(self,keep='yandex.29',priority=None):
+        ids=['yandex.29','tricolor.18_2x2']
+        return {'groups':[{'id':i,'revision':self.get(i)['revision']} for i in ids],
+                'keep':keep,'priority':priority or ids}
+
+    def test_merge_priority_split_and_raw_compatibility(self):
+        y='yandex.29'; t='tricolor.18_2x2'
+        self.groups.update(y,self.data(name='Яндекс 2x2',aliases=['Shared','Y'],tvg_ids=['y-id']))
+        self.groups.update(t,self.data(name='Триколор 2x2',aliases=['shared','T'],tvg_ids=['t-id']))
+        xml=self.store.xml({'yandex','tricolor'},now=self.now)
+        before=self.store.snapshot(now=self.now)
+        merged=self.groups.merge(self.merge_payload(priority=[t,y]))
+        self.assertEqual(len(self.groups.all()),1)
+        self.assertEqual(merged['id'],y)
+        self.assertEqual(merged['primary'],t)
+        self.assertEqual(merged['name'],'Яндекс 2x2')
+        self.assertEqual([m['id'] for m in merged['members']],[t,y])
+        self.assertEqual(set(merged['tvg_ids']),{'y-id','t-id'})
+        self.assertEqual(self.store.snapshot(now=self.now),before)
+        self.assertEqual(self.store.xml({'yandex','tricolor'},now=self.now),xml)
+        edited=self.groups.update(y,self.data(name='New name',aliases=['Shared','T','new'],
+                                 tvg_ids=['t-id','new-id'],revision=merged['revision'],priority=[y,t]))
+        self.assertEqual([m['id'] for m in edited['members']],[y,t])
+        self.groups=ChannelGroups(self.store)
+        self.assertEqual(self.get(y)['primary'],y)
+        self.groups.split(y,{'revision':edited['revision']})
+        self.assertEqual(self.get(y)['name'],'New name')
+        self.assertEqual(self.get(t)['name'],'Триколор 2x2')
+        self.assertEqual(set(self.get(y)['aliases']),{'Shared','new'})
+        self.assertEqual(set(self.get(t)['aliases']),{'Shared','T'})
+        self.assertEqual(self.get(y)['tvg_ids'],['new-id'])
+        self.assertEqual(self.get(t)['tvg_ids'],['t-id'])
+        self.assertEqual(self.store.snapshot(now=self.now),before)
+
+    def test_merge_rejects_stale_and_invalid_priority_without_mutation(self):
+        payload=self.merge_payload()
+        self.groups.update('yandex.29',self.data())
+        before=self.groups.all()
+        with self.assertRaises(Conflict): self.groups.merge(payload)
+        payload=self.merge_payload(priority=['yandex.29','yandex.29'])
+        with self.assertRaises(ValueError): self.groups.merge(payload)
+        self.assertEqual(self.groups.all(),before)
+
+    def test_split_rejects_stale_revision(self):
+        merged=self.groups.merge(self.merge_payload())
+        with self.assertRaises(Conflict):
+            self.groups.split(merged['id'],{'revision':0})
+        self.assertEqual(len(self.groups.all()),1)
+        split=self.groups.split(merged['id'],{'revision':merged['revision']})
+        self.assertEqual(len(split),2)
+        for group in split:
+            self.assertGreater(group['revision'],merged['revision'])

@@ -505,6 +505,32 @@ async def edit_channel_group(group_id: str,request: Request):
     except KeyError: raise HTTPException(404,'Канал не найден')
     except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
 
+async def channel_group_body(request):
+    body=await request.body()
+    if len(body)>65536: raise HTTPException(400,'Слишком большой запрос')
+    try: return json.loads(body)
+    except (ValueError,TypeError) as exc: raise HTTPException(400,'Некорректный JSON') from exc
+
+@app.post('/api/channel-groups/merge')
+async def merge_channel_groups(request: Request):
+    data=await channel_group_body(request)
+    try:
+        group=await run_in_threadpool(channel_groups.merge,data)
+        return channel_group_view(group,enabled())
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+
+@app.post('/api/channel-groups/{group_id}/split')
+async def split_channel_group(group_id: str,request: Request):
+    data=await channel_group_body(request)
+    try:
+        groups=await run_in_threadpool(channel_groups.split,group_id,data)
+        allowed=enabled()
+        return {'channels':[channel_group_view(g,allowed) for g in groups]}
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except KeyError: raise HTTPException(404,'Канал не найден')
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+
 def export_picon(base,cid):
     path,_=picons.get(cid)
     if not path: return ''

@@ -1,10 +1,11 @@
 """Independent user-owned channel identities. Raw schedules and IDs are untouched.
 
 Unconfigured channels are virtual singletons. Only explicit edits write rows.
-The schema supports multiple members; membership editing and routing are later
-stages. This release intentionally does not alter collection or XMLTV output.
+Membership and priorities are user-managed. Collection and XMLTV routing
+are intentionally unchanged.
 """
 import unicodedata
+import json
 
 
 class Conflict(ValueError):
@@ -54,7 +55,13 @@ class ChannelGroups:
                 value TEXT NOT NULL, normalized TEXT NOT NULL,
                 PRIMARY KEY(logical_id,kind,normalized));
             CREATE UNIQUE INDEX IF NOT EXISTS logical_tvg_alias_unique
-                ON logical_aliases(normalized) WHERE kind='tvg_id';''')
+                ON logical_aliases(normalized) WHERE kind='tvg_id';
+            CREATE TABLE IF NOT EXISTS logical_member_profiles (
+                raw_id TEXT PRIMARY KEY, logical_id TEXT NOT NULL REFERENCES logical_channels(id) ON DELETE CASCADE,
+                custom_name TEXT NOT NULL, aliases TEXT NOT NULL, tvg_ids TEXT NOT NULL);''')
+            db.execute('BEGIN IMMEDIATE')
+            if 'priority' not in {r[1] for r in db.execute('PRAGMA table_info(logical_members)')}:
+                db.execute('ALTER TABLE logical_members ADD COLUMN priority INTEGER NOT NULL DEFAULT 0')
 
     @staticmethod
     def _raw(db):
@@ -64,6 +71,7 @@ class ChannelGroups:
 
     @staticmethod
     def _view(group_id,custom,primary,revision,members,aliases):
+        members=sorted(members,key=lambda m:m['id']!=primary)
         original=next((m for m in members if m['id']==primary),None)
         return {'id':group_id,'custom_name':custom,
                 'name':custom or (original['name'] if original else primary),
@@ -73,7 +81,7 @@ class ChannelGroups:
     def _list(self,db,raw=None):
         if raw is None: raw=self._raw(db)
         grouped={}; assigned=set()
-        for rid,gid in db.execute('SELECT raw_id,logical_id FROM logical_members ORDER BY raw_id'):
+        for rid,gid in db.execute('SELECT raw_id,logical_id FROM logical_members ORDER BY priority,raw_id'):
             assigned.add(rid)
             member=raw.get(rid,{'id':rid,'source':rid.split('.')[0],
                                 'name':rid,'logo':'','name_verified':False,'missing':True})
@@ -94,7 +102,7 @@ class ChannelGroups:
             return self._list(db)
 
     def update(self,group_id,data,reserved_sources=()):
-        if not isinstance(data,dict) or set(data)!={'name','aliases','tvg_ids','revision'}:
+        if not isinstance(data,dict) or set(data) not in ({'name','aliases','tvg_ids','revision'},{'name','aliases','tvg_ids','revision','priority'}):
             raise ValueError('Некорректные поля редактора')
         revision=data['revision']
         if type(revision) is not int or revision<0:
@@ -112,6 +120,7 @@ class ChannelGroups:
                 raise KeyError(group_id)
             if revision!=group['revision']:
                 raise Conflict('Запись уже изменилась. Откройте редактор заново.')
+            priority=self._priority(data.get('priority',[m['id'] for m in group['members']]),group['members'])
             prefixes={key(s)+'.' for s in reserved_sources}|{key(m['source'])+'.' for m in raw.values()}|{'tv.'}
             existing={key(rid) for rid in raw}|{key(r['id']) for r in rows}
             for alias in tvg_ids:
@@ -122,11 +131,127 @@ class ChannelGroups:
                     raise Conflict('Алиас tvg-id уже принадлежит другому каналу: '+alias)
             if revision==0:
                 db.execute('INSERT INTO logical_channels VALUES (?,?,?,?)',(group_id,name,group['primary'],1))
-                db.execute('INSERT INTO logical_members VALUES (?,?)',(group['primary'],group_id))
+                db.execute('INSERT INTO logical_members(raw_id,logical_id) VALUES (?,?)',(group['primary'],group_id))
             else:
                 db.execute('UPDATE logical_channels SET custom_name=?,revision=revision+1 WHERE id=?',(name,group_id))
+            db.execute('UPDATE logical_channels SET primary_member=? WHERE id=?',(priority[0],group_id))
+            self._set_priority(db,group_id,priority)
             db.execute('DELETE FROM logical_aliases WHERE logical_id=?',(group_id,))
             db.executemany('INSERT INTO logical_aliases VALUES (?,?,?,?)',
                            [(group_id,kind,value,key(value)) for kind,values in
                             (('name',aliases),('tvg_id',tvg_ids)) for value in values])
             return next(r for r in self._list(db,raw) if r['id']==group_id)
+
+    @staticmethod
+    def _priority(order,members):
+        expected={m['id'] for m in members}
+        if (not isinstance(order,list) or not order or
+            any(not isinstance(x,str) for x in order) or
+            len(order)!=len(expected) or set(order)!=expected):
+            raise ValueError('Укажите порядок всех участников ровно один раз')
+        return order
+
+    @staticmethod
+    def _set_priority(db,gid,order):
+        db.executemany('UPDATE logical_members SET priority=? WHERE logical_id=? AND raw_id=?',
+                       [(i,gid,rid) for i,rid in enumerate(order)])
+
+    @staticmethod
+    def _write_aliases(db,gid,aliases,tvg_ids):
+        db.executemany('INSERT INTO logical_aliases VALUES (?,?,?,?)',
+                       [(gid,kind,value,key(value)) for kind,values in
+                        (('name',aliases),('tvg_id',tvg_ids)) for value in values])
+
+    @staticmethod
+    def _union(groups,field):
+        values={}
+        for g in groups:
+            for value in g[field]:
+                values.setdefault(key(value),value)
+        return clean_list(list(values.values()))
+
+    def merge(self,data):
+        """Merge explicitly confirmed singletons, preserving an anchor ID."""
+        if not isinstance(data,dict) or set(data)!={'groups','keep','priority'}:
+            raise ValueError('Некорректные поля объединения')
+        selected=data['groups']; keep=data['keep']
+        if not isinstance(selected,list) or not 2<=len(selected)<=50 or not isinstance(keep,str):
+            raise ValueError('Выберите от 2 до 50 одиночных каналов')
+        if any(not isinstance(x,dict) or set(x)!={'id','revision'} or
+               not isinstance(x['id'],str) or type(x['revision']) is not int or x['revision']<0
+               for x in selected):
+            raise ValueError('Некорректные версии каналов')
+        requested={x['id']:x['revision'] for x in selected}
+        if len(requested)!=len(selected) or keep not in requested:
+            raise ValueError('Выберите сохраняемый ID из списка')
+        with self.store.db() as db:
+            db.execute('PRAGMA foreign_keys=ON')
+            db.execute('BEGIN IMMEDIATE')
+            raw=self._raw(db)
+            rows={g['id']:g for g in self._list(db,raw)}
+            if any(gid not in rows or rows[gid]['revision']!=rev for gid,rev in requested.items()):
+                raise Conflict('Состав или версии каналов изменились. Обновите список.')
+            groups=[rows[keep]]+[rows[gid] for gid in requested if gid!=keep]
+            if any(len(g['members'])!=1 or g['id']!=g['members'][0]['id'] or
+                   g['members'][0].get('missing') for g in groups):
+                raise ValueError('Выберите одиночные каналы; существующую группу сначала разъедините')
+            members=[g['members'][0] for g in groups]
+            if any(m['source']=='demo' for m in members) and not all(m['source']=='demo' for m in members):
+                raise ValueError('Демонстрационные и реальные каналы нельзя объединять')
+            order=self._priority(data['priority'],members)
+            aliases=self._union(groups,'aliases')
+            tvg_ids=self._union(groups,'tvg_ids')
+            revision=max(requested.values())+1
+            anchor=groups[0]
+            db.executemany('DELETE FROM logical_channels WHERE id=?',[(g['id'],) for g in groups])
+            db.execute('INSERT INTO logical_channels VALUES (?,?,?,?)',(keep,anchor['name'],order[0],revision))
+            db.executemany('INSERT INTO logical_members(raw_id,logical_id,priority) VALUES (?,?,?)',
+                           [(rid,keep,i) for i,rid in enumerate(order)])
+            db.executemany('INSERT INTO logical_member_profiles VALUES (?,?,?,?,?)',
+                           [(g['id'],keep,g['custom_name'],json.dumps(g['aliases'],ensure_ascii=False),
+                             json.dumps(g['tvg_ids'],ensure_ascii=False)) for g in groups])
+            self._write_aliases(db,keep,aliases,tvg_ids)
+            return next(g for g in self._list(db,raw) if g['id']==keep)
+
+    def split(self,gid,data):
+        """Restore separate IDs; existing aliases return to their original owners.
+        New aliases and the current group name remain with the retained ID.
+        Removed aliases are not resurrected.
+        """
+        if not isinstance(data,dict) or set(data)!={'revision'} or type(data['revision']) is not int:
+            raise ValueError('Некорректная версия записи')
+        with self.store.db() as db:
+            db.execute('PRAGMA foreign_keys=ON')
+            db.execute('BEGIN IMMEDIATE')
+            raw=self._raw(db)
+            group=next((g for g in self._list(db,raw) if g['id']==gid),None)
+            if group is None: raise KeyError(gid)
+            if group['revision']!=data['revision']:
+                raise Conflict('Группа изменилась. Обновите список.')
+            ids=[m['id'] for m in group['members']]
+            if len(ids)<2 or gid not in ids:
+                raise ValueError('Нет группы для разъединения')
+            profiles={rid:(name,json.loads(aliases),json.loads(tvg_ids))
+                      for rid,name,aliases,tvg_ids in db.execute(
+                          'SELECT raw_id,custom_name,aliases,tvg_ids FROM logical_member_profiles WHERE logical_id=?',(gid,))}
+            allocation={rid:{'aliases':[],'tvg_ids':[]} for rid in ids}
+            for field,index in [('aliases',1),('tvg_ids',2)]:
+                for value in group[field]:
+                    owners=[rid for rid in ids if key(value) in {key(v) for v in profiles.get(rid,('',[],[]))[index]}]
+                    for rid in owners or [gid]:
+                        allocation[rid][field].append(value)
+            revision=group['revision']+1
+            db.execute('DELETE FROM logical_channels WHERE id=?',(gid,))
+            for rid in ids:
+                original=profiles.get(rid,('',[],[]))[0]
+                # Restore the original automatic-name setting when the group
+                # label was not changed after merging.
+                name=original
+                if rid==gid:
+                    merged_name=original or raw.get(rid,{}).get('name',rid)
+                    name=group['custom_name']
+                    if not original and name==merged_name: name=''
+                db.execute('INSERT INTO logical_channels VALUES (?,?,?,?)',(rid,name,rid,revision))
+                db.execute('INSERT INTO logical_members(raw_id,logical_id) VALUES (?,?)',(rid,rid))
+                self._write_aliases(db,rid,allocation[rid]['aliases'],allocation[rid]['tvg_ids'])
+            return [g for g in self._list(db,raw) if g['id'] in ids]

@@ -7,6 +7,7 @@ const titles={overview:'Обзор',sources:'Источники',channels:'Те�
 let currentPage='overview', channelData=[], sourceData=[], status={}, guideRequest=0, refreshing=false;
 let exportSelectionData=null,exportDraft={},exportDirty=false,exportSelectionBusy=false;
 let libraryData=[],librarySeq=0,editingChannel=null,channelEditorBusy=false;
+const channelSelection=new Set();let editingPriority=[],mergeDraft=[],mergeBusy=false;
 let dashboardConnected=false,lastDashboard=null;
 // UI state helpers; the page window is independent of the full filtered dataset.
 const listPages=new Map();
@@ -168,33 +169,41 @@ function renderChannels(){
     $('channels-total').textContent=fmt(libraryData.length);
     $('channels-raw-total').textContent=fmt(libraryData.reduce((n,g)=>n+g.members.length,0));
     $('channels-alias-total').textContent=fmt(libraryData.reduce((n,g)=>n+g.aliases.length+g.tvg_ids.length,0));
+    $('channels-merged-total').textContent=fmt(libraryData.filter(g=>g.members.length>1).length);
     const primary=g=>g.members.find(m=>m.id===g.primary);
     const matches=g=>(!source||g.members.some(m=>m.source===source))&&
-        (!filter||(filter==='custom'?g.revision>0:filter==='alias'?g.aliases.length+g.tvg_ids.length>0:!primary(g)?.name_verified))&&
+        (!filter||(filter==='merged'?g.members.length>1:filter==='single'?g.members.length===1:filter==='custom'?g.revision>0:filter==='alias'?g.aliases.length+g.tvg_ids.length>0:!primary(g)?.name_verified))&&
         [g.name,g.id,...g.aliases,...g.tvg_ids,...g.members.flatMap(m=>[m.name,m.id])].join(' ').toLowerCase().includes(q);
     const sortKey=g=>sort==='source'?(primary(g)?.source||''):g[sort];
     const rows=libraryData.filter(matches).sort((a,b)=>sortKey(a).localeCompare(sortKey(b),'ru',{numeric:true})||a.id.localeCompare(b.id));
     $('channel-count').textContent=fmt(rows.length)+' из '+fmt(libraryData.length)+' каналов';
     const body=$('channel-rows');body.replaceChildren();
-    for(const g of paginate('channels',rows,$('channels-pager'),renderChannels)){
+    const pageRows=paginate('channels',rows,$('channels-pager'),renderChannels);
+    const selectable=pageRows.filter(canSelectChannel);
+    const pickAll=$('channel-select-page');pickAll.disabled=!selectable.length;pickAll.checked=selectable.length>0&&selectable.every(g=>channelSelection.has(g.id));pickAll.indeterminate=!pickAll.checked&&selectable.some(g=>channelSelection.has(g.id));
+    pickAll.onchange=()=>{for(const g of selectable){if(pickAll.checked){if(channelSelection.size<50)channelSelection.add(g.id)}else channelSelection.delete(g.id)}renderChannels()};
+    updateChannelSelection();
+    for(const g of pageRows){
         const member=primary(g),tr=el('tr'),pic=el('td'),name=el('td'),src=el('td'),aliases=el('td'),actions=el('td');
+        const selection=el('td'),check=document.createElement('input');check.type='checkbox';check.checked=channelSelection.has(g.id);check.disabled=!canSelectChannel(g);check.setAttribute('aria-label','Выбрать '+g.name);
+        check.onchange=()=>{if(check.checked){if(channelSelection.size<50)channelSelection.add(g.id)}else channelSelection.delete(g.id);renderChannels()};selection.append(check);
         pic.append(piconImg(member));
         name.append(el('b',g.name),el('small',g.id,'channel-raw-id'));
         if(g.custom_name&&member&&g.custom_name!==member.name)name.append(el('small','У поставщика: '+member.name));
         else if(member&&!member.name_verified)name.append(el('small','Название не подтверждено'));
-        for(const m of g.members){src.append(el('div',sourceTitle(m.source)+(m.id===g.primary&&g.members.length>1?' · основной':'')),el('small',m.id+(m.enabled?'':' · выключен')))}
+        for(const [i,m] of g.members.entries()){src.append(el('div',sourceTitle(m.source)+(g.members.length>1?(i===0?' · основной':' · резерв '+i):'')),el('small',m.id+(m.enabled?'':' · выключен')))}
         const total=g.aliases.length+g.tvg_ids.length;
         aliases.append(el('span',total?fmt(total):'—'));
         if(total)aliases.append(el('small',[...g.aliases,...g.tvg_ids].slice(0,2).join(', ')+(total>2?' …':'')));
         const edit=el('button','Редактировать','secondary');edit.type='button';edit.onclick=()=>openChannelEditor(g);actions.append(edit);
         if(member?.enabled&&!member.missing){const a=el('a','Программа');a.href='#guide';a.onclick=()=>{openFold('fold-guide');$('guide-search').value='';filterGuideChannels();$('guide-channel').value=member.id;$('guide-mode').value='list';renderGuide()};actions.append(a)}
         actions.className='channel-library-actions';
-        tr.append(pic,name,src,aliases,actions);body.append(tr)
+        tr.append(selection,pic,name,src,aliases,actions);body.append(tr)
     }
 }
 async function loadChannelLibrary(){
     const seq=++librarySeq;
-    try{const d=await json('/api/channel-groups');if(seq!==librarySeq)return;libraryData=d.channels;renderChannels()}
+    try{const d=await json('/api/channel-groups');if(seq!==librarySeq)return;libraryData=d.channels;for(const id of channelSelection){if(!libraryData.some(g=>g.id===id&&canSelectChannel(g)))channelSelection.delete(id)}renderChannels()}
     catch(e){if(seq===librarySeq)$('channel-count').textContent='Не удалось загрузить список: '+e.message;throw e}
 }
 function channelEditorError(message){const out=$('channel-editor-error');out.textContent=message;out.hidden=!message}
@@ -205,14 +214,14 @@ function openChannelEditor(group){
     $('channel-editor-name').placeholder=group.members.find(m=>m.id===group.primary)?.name||group.name;
     $('channel-editor-aliases').value=group.aliases.join('\n');
     $('channel-editor-tvg').value=group.tvg_ids.join('\n');
-    const members=$('channel-editor-members');members.replaceChildren();
-    for(const m of group.members)members.append(el('div',sourceTitle(m.source)+' · '+m.id+' · '+m.name,'muted'));
+    editingPriority=group.members.map(m=>m.id);renderChannelPriority();
+    $('channel-priority-hint').hidden=group.members.length<2;$('channel-editor-split').hidden=group.members.length<2;
     $('channel-editor').showModal();
 }
 function closeChannelEditor(){
     if(channelEditorBusy)return;
     const g=editingChannel;
-    const dirty=g&&($('channel-editor-name').value!==g.custom_name||$('channel-editor-aliases').value!==g.aliases.join('\n')||$('channel-editor-tvg').value!==g.tvg_ids.join('\n'));
+    const dirty=g&&($('channel-editor-name').value!==g.custom_name||$('channel-editor-aliases').value!==g.aliases.join('\n')||$('channel-editor-tvg').value!==g.tvg_ids.join('\n')||editingPriority.join('\n')!==g.members.map(m=>m.id).join('\n'));
     if(!dirty||confirm('Закрыть редактор без сохранения?')){$('channel-editor').close();editingChannel=null}
 }
 $('channel-editor-close').onclick=closeChannelEditor;
@@ -220,7 +229,7 @@ $('channel-editor').addEventListener('cancel',e=>{e.preventDefault();closeChanne
 $('channel-editor-save').onclick=async()=>{
     if(!editingChannel||channelEditorBusy)return;
     const values=id=>$(id).value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-    const g=editingChannel,data={name:$('channel-editor-name').value,aliases:values('channel-editor-aliases'),tvg_ids:values('channel-editor-tvg'),revision:g.revision};
+    const g=editingChannel,data={name:$('channel-editor-name').value,aliases:values('channel-editor-aliases'),tvg_ids:values('channel-editor-tvg'),revision:g.revision,priority:editingPriority.slice()};
     channelEditorBusy=true;channelEditorError('');
     $('channel-editor-save').disabled=true;$('channel-editor-close').disabled=true;
     for(const id of ['channel-editor-name','channel-editor-aliases','channel-editor-tvg'])$(id).disabled=true;
@@ -228,9 +237,67 @@ $('channel-editor-save').onclick=async()=>{
         const saved=await (await api('/api/channel-groups/'+encodeURIComponent(g.id),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).json();
         editingChannel=null;$('channel-editor').close();
         libraryData=libraryData.map(row=>row.id===saved.id?saved:row);renderChannels();
-        feedback('Название и алиасы сохранены');await loadChannelLibrary();
+        feedback('Настройки телеканала сохранены');await loadChannelLibrary();
     }catch(e){if($('channel-editor').open)channelEditorError(e.message);else feedback(e.message)}
     finally{channelEditorBusy=false;$('channel-editor-save').disabled=false;$('channel-editor-close').disabled=false;for(const id of ['channel-editor-name','channel-editor-aliases','channel-editor-tvg'])$(id).disabled=false}
+};
+function canSelectChannel(g){return g.members.length===1&&g.id===g.members[0].id&&!g.members[0].missing}
+function updateChannelSelection(){
+    $('channel-selected-count').textContent='Выбрано: '+fmt(channelSelection.size)+' / 50';
+    $('channel-merge-open').disabled=channelSelection.size<2;
+    $('channel-selection-clear').disabled=!channelSelection.size;
+}
+$('channel-selection-clear').onclick=()=>{channelSelection.clear();renderChannels()};
+function renderChannelPriority(){
+    const root=$('channel-editor-members');root.replaceChildren();
+    if(!editingChannel)return;
+    for(const [i,id] of editingPriority.entries()){
+        const m=editingChannel.members.find(x=>x.id===id),row=el('div',undefined,'channel-priority-row'),info=el('div');
+        info.append(el('b',sourceTitle(m.source)+(i===0?' · основной':' · резерв '+i)),el('small',m.id+' · '+m.name+(m.enabled?'':' · выключен')));
+        row.append(info);
+        for(const [delta,label] of [[-1,'↑'],[1,'↓']]){
+            const b=el('button',label,'secondary');b.type='button';b.disabled=i+delta<0||i+delta>=editingPriority.length||channelEditorBusy;
+            b.setAttribute('aria-label',delta<0?'Повысить приоритет':'Понизить приоритет');
+            b.onclick=()=>{if(channelEditorBusy)return;[editingPriority[i],editingPriority[i+delta]]=[editingPriority[i+delta],editingPriority[i]];renderChannelPriority()};row.append(b);
+        }
+        root.append(row)
+    }
+}
+$('channel-editor-split').onclick=async()=>{
+    if(!editingChannel||channelEditorBusy||!confirm('Разъединить все каналы? Несохранённые изменения редактора будут отброшены. Исходные данные сохранятся.'))return;
+    const g=editingChannel;channelEditorBusy=true;channelEditorError('');
+    $('channel-editor-split').disabled=true;$('channel-editor-save').disabled=true;$('channel-editor-close').disabled=true;
+    try{
+        const result=await (await api('/api/channel-groups/'+encodeURIComponent(g.id)+'/split',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:g.revision})})).json();
+        libraryData=libraryData.filter(x=>x.id!==g.id).concat(result.channels);editingChannel=null;$('channel-editor').close();renderChannels();feedback('Каналы разъединены');await loadChannelLibrary();
+    }catch(e){if($('channel-editor').open)channelEditorError(e.message);else feedback(e.message)}
+    finally{channelEditorBusy=false;$('channel-editor-split').disabled=false;$('channel-editor-save').disabled=false;$('channel-editor-close').disabled=false}
+};
+function mergeError(message){const out=$('channel-merge-error');out.textContent=message;out.hidden=!message}
+$('channel-merge-open').onclick=()=>{
+    mergeDraft=[...channelSelection].map(id=>libraryData.find(g=>g.id===id)).filter(g=>g&&canSelectChannel(g));
+    if(mergeDraft.length<2)return;
+    const root=$('channel-merge-list');root.replaceChildren();
+    for(const g of mergeDraft)root.append(el('div',g.name+' · '+g.id,'channel-merge-row'));
+    for(const id of ['channel-merge-keep','channel-merge-primary']){
+        const select=$(id);select.replaceChildren();
+        for(const g of mergeDraft){const o=el('option',g.name+' · '+g.id);o.value=g.id;select.append(o)}
+    }
+    mergeError('');$('channel-merge-dialog').showModal()
+};
+$('channel-merge-close').onclick=()=>{if(!mergeBusy)$('channel-merge-dialog').close()};
+$('channel-merge-dialog').addEventListener('cancel',e=>{if(mergeBusy)e.preventDefault()});
+$('channel-merge-save').onclick=async()=>{
+    if(mergeBusy)return;
+    const primary=$('channel-merge-primary').value,keep=$('channel-merge-keep').value,ids=mergeDraft.map(g=>g.id);
+    const data={groups:mergeDraft.map(g=>({id:g.id,revision:g.revision})),keep,priority:[primary,...ids.filter(id=>id!==primary)]};
+    mergeBusy=true;mergeError('');
+    for(const id of ['channel-merge-save','channel-merge-close','channel-merge-keep','channel-merge-primary'])$(id).disabled=true;
+    try{
+        const group=await (await api('/api/channel-groups/merge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).json();
+        libraryData=libraryData.filter(g=>!ids.includes(g.id)).concat(group);channelSelection.clear();$('channel-merge-dialog').close();renderChannels();feedback('Каналы объединены');await loadChannelLibrary();
+    }catch(e){if($('channel-merge-dialog').open)mergeError(e.message);else feedback(e.message)}
+    finally{mergeBusy=false;for(const id of ['channel-merge-save','channel-merge-close','channel-merge-keep','channel-merge-primary'])$(id).disabled=false}
 };
 $('channel-library-refresh').onclick=()=>loadChannels().catch(e=>feedback(e.message));
 function filterGuideChannels(){const select=$('guide-channel'),selected=select.value,q=$('guide-search').value.toLowerCase();const rows=channelData.filter(c=>c.id===selected||(c.name+' '+c.id).toLowerCase().includes(q));options(select,rows.map(c=>[c.id,c.name+' · '+c.source]),false)}
