@@ -117,9 +117,9 @@ def auto_blocker(item,groups,config,assignments,db,now,*,extension=False):
             except (TypeError,ValueError): return 'invalid_stamp'
         if len(days)<2: return 'stale_data'
         fresh.append(days)
+    days=contiguous(fresh[0]&fresh[1])
+    if len(days)<2: return 'fresh_overlap'
     if archive:
-        days=contiguous(fresh[0]&fresh[1])
-        if len(days)<2: return 'fresh_overlap'
         x,y=(read_events(db,m['id'],start,end,details=True,days=days) for m in (ma,mb))
         proof=analyse(x,y,compare([r[:3] for r in x],[r[:3] for r in y]),window_end=end.timestamp())
         if not qualifies(proof): return 'fresh_overlap'
@@ -315,10 +315,9 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
                 if len(a['members'])!=1 or len(b['members'])!=1: continue
                 item=next(iter(items.values()))
                 if identity_blocker(item,groups,config,assignments): continue
-                # A nonmatching name does not justify recording weak
-                # schedules as positive evidence.
-                if names_relation(a['members'][0],b['members'][0])=='different' and not pair_evidence.strong_content(item['schedule']):
-                    continue
+                # Observe even when current content weakens. observe() itself
+                # only records a strongly confirmed day and must be able to
+                # invalidate earlier support when a fresh day contradicts it.
                 obs,added=pair_evidence.observe(db,(a,b),config,now)
                 new_observations+=int(added)
     if not report['truncated']:
@@ -422,7 +421,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
     blockers.update(r['reason'] for r in review)
     return {'plans':selected,'total':len(plans),'new_observations':new_observations,'blockers':dict(blockers),'truncated':report['truncated'] or len(plans)>MAX_BATCH,
             'scan_truncated':report['truncated'],'review':review,'candidate_count':len(edges),
-            'refuted_competitors':len(rejected),'shifted_competitors':len(shifted),'component_plans':sum(len(p['ids'])>2 for p in selected),'combination_plans':sum(bool(p.get('combination')) for p in selected),
+            'refuted_competitors':len(rejected),'shifted_competitors':len(shifted),'corrected_competitors':len(corrected_edges),'component_plans':sum(len(p['ids'])>2 for p in selected),'combination_plans':sum(bool(p.get('combination')) for p in selected),
             'exclusions':[list(x) for x in channel_groups.exclusions(db)]}
 
 

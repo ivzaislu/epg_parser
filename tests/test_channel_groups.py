@@ -242,3 +242,15 @@ class ChannelGroupTests(unittest.TestCase):
                            'keep':cid,'priority':[cid,'tricolor.18_2x2']})
         with self.assertRaises(ValueError):
             self.groups.update(cid,self.data(revision=3,time_offset_minutes=-180))
+
+
+    def test_offset_update_returns_current_value_and_rolls_back_invalid_alias(self):
+        cid='yandex.29'
+        saved=self.groups.update(cid,self.data(time_offset_minutes=180))
+        self.assertEqual(saved,self.get(cid))
+        with self.assertRaises(Conflict):
+            self.groups.update(cid,self.data(revision=1,tvg_ids=['tricolor.18_2x2'],time_offset_minutes=-180))
+        self.assertEqual(self.get(cid),saved)
+        saved=self.groups.update(cid,self.data(revision=1,time_offset_minutes=0))
+        self.assertNotIn('time_offset_minutes',saved['members'][0])
+        self.assertEqual(saved,self.get(cid))

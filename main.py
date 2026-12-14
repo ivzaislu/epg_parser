@@ -436,27 +436,38 @@ def collect(names,target=None,manual=False):
         if auto_merge_ready and not halted() and not paused.is_set():
             after_collection_group_audit()
             after_collection_auto_merge()
+        elif not target and settings().get('auto_channel_merge') is True:
+            note_auto_merge_attempt('cancelled' if halted() or paused.is_set() else 'no_new_data')
     except (sqlite3.DatabaseError,OSError,StorageFailure) as exc:
         paused.set(); state['errors']+=1; message(f'Сбор приостановлен: {exc}')
     except Exception as exc:
         state['errors']+=1; message(str(exc))
     finally:
         state.update(running=False,current=None,last_run=datetime.now().astimezone().isoformat(timespec='seconds')); lock.release()
+def note_auto_merge_attempt(status):
+    # Runtime-only diagnostic; last successful run is persisted separately.
+    state['auto_merge_attempt']={'status':status,'at':datetime.now(timezone.utc).isoformat()}
+
+
 def after_collection_auto_merge():
     cfg=settings()
-    if cfg.get('auto_channel_merge') is not True or halted() or paused.is_set(): return
-    if recovery.all(): return
-    if not duplicate_scan_lock.acquire(blocking=False): return
+    if cfg.get('auto_channel_merge') is not True: return note_auto_merge_attempt('disabled')
+    if halted() or paused.is_set(): return note_auto_merge_attempt('cancelled')
+    if recovery.all(): return note_auto_merge_attempt('recovery')
+    if not duplicate_scan_lock.acquire(blocking=False): return note_auto_merge_attempt('busy')
     try:
         disk_guard(cfg)
         # Recheck the switch and source settings before committing, without
         # holding the configuration lock across the entire scan.
         result=run_periodic(channel_groups,cfg,cancelled=lambda:halted() or paused.is_set() or settings()!=cfg)
+        note_auto_merge_attempt(result['status'])
         if result['status']=='completed':
-            message(f"Автообъединение: {result['merged']} операций, расширений {result['extensions']}, на проверку {result['review']}")
+            message(f"Автообъединение: {result['merged']} операций, расширений {result['extensions']}, на проверку {result['review']}, новых наблюдений {result['new_observations']}")
     except (sqlite3.DatabaseError,OSError,StorageFailure):
+        note_auto_merge_attempt('error')
         raise
     except Exception as exc:
+        note_auto_merge_attempt('error')
         log.exception('Автообъединение: %s',exc)
         message(f'Автообъединение не выполнено: {exc}')
     finally:
@@ -608,7 +619,7 @@ def channel_merge_plan():
     try:
         cfg=settings()
         return {**preview_auto_merge(channel_groups,cfg),'periodic_enabled':cfg.get('auto_channel_merge') is True,
-                'periodic_last':periodic_status(channel_groups)}
+                'periodic_last':periodic_status(channel_groups),'periodic_attempt':state.get('auto_merge_attempt')}
     finally: duplicate_scan_lock.release()
 
 @app.get('/api/channel-groups/merge-history')

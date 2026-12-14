@@ -561,13 +561,16 @@ async function loadBatch(){
         const [plan,history]=await Promise.all([json('/api/channel-groups/merge-plan'),json('/api/channel-groups/merge-history')]);
         batchPlans=plan.plans;batchReview=plan.review||[];resetListPage('channel-batch-review');
         const last=plan.periodic_last;
-        $('channel-batch-periodic').textContent='Автообъединение после сбора: '+(plan.periodic_enabled?'включено':'выключено')+(last?' · последняя проверка '+last.finished_at.slice(0,16).replace('T',' ')+' UTC · объединений '+fmt(last.merged)+' · расширений '+fmt(last.extensions):' · ещё не запускалось');
+        const attempt=plan.periodic_attempt;
+        const attemptLabels={no_new_data:'Нет новых успешно собранных расписаний',cancelled:'Сбор или проверка остановлены',recovery:'Ожидание восстановления источников',busy:'Занят поиск дубликатов',cooldown:'Интервал 6 часов ещё не прошёл',disabled:'Режим выключен',error:'Ошибка проверки (см. журнал)',completed:'Проверка завершена'};
+        $('channel-batch-periodic').textContent='Автообъединение после сбора: '+(plan.periodic_enabled?'включено':'выключено')+(last?' · последняя проверка '+last.finished_at.slice(0,16).replace('T',' ')+' UTC · объединений '+fmt(last.merged)+' · расширений '+fmt(last.extensions)+' · новых наблюдений '+fmt(last.new_observations||0):' · ещё не завершалась')+(attempt&&attempt.status!=='completed'?' · '+(attemptLabels[attempt.status]||attempt.status)+' ('+attempt.at.slice(0,16).replace('T',' ')+' UTC)':'');
         $('channel-batch-status').textContent=fmt(plan.plans.length)+' операций · '+fmt(plan.plans.filter(p=>p.extension).length)+' расширений групп · '+fmt(plan.plans.filter(p=>p.auto).length)+' строгих'+' · '+fmt(batchReview.length)+' вне пакета'+(plan.scan_truncated?' · Поиск неполный, автоматический пакет заблокирован.':plan.truncated?' · Лимит пакета, повторите после обработки.':'');
         const ex=$('channel-batch-exclusions');ex.replaceChildren();
         if(plan.component_plans)$('channel-batch-status').textContent+=' · Операций из 3 и более записей: '+fmt(plan.component_plans);
         if(plan.combination_plans)$('channel-batch-status').textContent+=' · Объединений групп: '+fmt(plan.combination_plans);
         if(plan.refuted_competitors)$('channel-batch-status').textContent+=' · Разные расписания не блокируют: '+fmt(plan.refuted_competitors);
         if(plan.shifted_competitors)$('channel-batch-status').textContent+=' · Сдвинутые расписания не блокируют: '+fmt(plan.shifted_competitors);
+        if(plan.corrected_competitors)$('channel-batch-status').textContent+=' · Каналы с поправкой не блокируют: '+fmt(plan.corrected_competitors);
         if(plan.blockers&&Object.keys(plan.blockers).length)$('channel-batch-status').textContent+=' · Причины: '+Object.entries(plan.blockers).map(([k,n])=>(autoBlockerLabels[k]||reviewReasons[k]||k)+' '+fmt(n)).join('; ');
         for(const ids of plan.exclusions){const row=el('div',undefined,'channel-priority-row'),b=el('button','Вернуть в поиск','secondary');b.type='button';b.onclick=async()=>{if(batchBusy)return;try{await setMergeExclusion(ids,false);await loadBatch()}catch(e){$('channel-batch-status').textContent=e.message}};row.append(el('div',ids.join(' / ')),b);ex.append(row)}
         if(!plan.exclusions.length)ex.append(el('small','Нет исключений'));

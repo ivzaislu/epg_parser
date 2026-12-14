@@ -175,7 +175,8 @@ class ChannelGroups:
             db.executemany('INSERT INTO logical_aliases VALUES (?,?,?,?)',
                            [(group_id,kind,value,key(value)) for kind,values in
                             (('name',aliases),('tvg_id',tvg_ids)) for value in values])
-            return next(r for r in self._list(db,raw) if r['id']==group_id)
+            # Re-read raw member metadata after writing the offset in this transaction.
+            return next(r for r in self._list(db) if r['id']==group_id)
 
     @staticmethod
     def _priority(order,members):

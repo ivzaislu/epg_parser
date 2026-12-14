@@ -465,3 +465,31 @@ class AutoMergeTests(unittest.TestCase):
         self.assertTrue(report['plans'][0]['auto'])
         self.assertEqual(len(report['review']),2)
         self.assertTrue(all(r['reason']=='time_correction' and not r['manual'] for r in report['review']))
+
+
+    def test_preview_and_periodic_agree_and_never_change_raw_schedules(self):
+        self.put_shifted_alternative()
+        self.config['auto_channel_merge']=True
+        self.groups.update('tricolor.3',{'name':'','aliases':[],'tvg_ids':[],'revision':0,'time_offset_minutes':-180})
+        raw=self.store.snapshot(now=self.now)
+        shown=preview(self.groups,self.config,self.now)
+        accepted=[p for p in shown['plans'] if p['auto']]
+        self.assertEqual(len(accepted),1)
+        self.assertEqual(shown['corrected_competitors'],2)
+        with self.store.db() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM logical_pair_evidence').fetchone()[0],0)
+        self.assertEqual(run_periodic(self.groups,self.config,self.now)['merged'],len(accepted))
+        self.assertEqual(self.store.snapshot(now=self.now),raw)
+        self.groups.undo_merge(self.groups.merge_history()[0]['id'])
+        self.assertFalse(self.plan())
+        self.assertEqual(self.store.snapshot(now=self.now),raw)
+
+    def test_freshness_requires_common_consecutive_days_even_without_stale_rows(self):
+        # The programme times still agree, but the cached day labels on one
+        # side are inconsistent with the other's two-day collection.
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET day=date(day,'-2 days') WHERE channel='yandex.1'")
+            db.execute("UPDATE schedule_updates SET day=date(day,'-2 days') WHERE channel='yandex.1'")
+        p=self.plan()[0]
+        self.assertFalse(p['auto'])
+        self.assertEqual(p['auto_blocker'],'fresh_overlap')
