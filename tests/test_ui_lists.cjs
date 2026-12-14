@@ -37,7 +37,7 @@ assert.equal(candidates.length,5);
 const duplicateStart=source.indexOf('function renderDuplicates(');
 const duplicateEnd=source.indexOf('async function scanDuplicates(',duplicateStart);
 const duplicateRender=source.slice(duplicateStart,duplicateEnd);
-assert(duplicateRender.includes("if($('channel-duplicates-dialog').open)openChannelMerge(pair)"));
+assert(duplicateRender.includes("if(!$('channel-duplicates-dialog').hidden)openChannelMerge(pair)"));
 assert(!duplicateRender.includes("$('channel-duplicates-dialog').close()"));
 assert(!duplicateRender.includes('await scanDuplicates()'));
 const saveStart=source.indexOf("$('channel-merge-save').onclick=async()=>{");
@@ -47,3 +47,41 @@ assert(mergeSave.includes('consumeDuplicateCandidates(ids,null,position'));
 assert(!mergeSave.includes('resetListPage'));
 assert(!mergeSave.includes('scanDuplicates'));
 console.log('Duplicate review session tests passed');
+
+const html=fs.readFileSync('webui/index.html','utf8');
+for(const view of ['duplicates','alias','audit','batch']){
+    assert(html.includes('<section hidden id="channel-'+view+'-dialog"'));
+    assert(!html.includes('<dialog id="channel-'+view+'-dialog"'));
+}
+assert(html.includes('<section hidden id="channel-editor"'));
+assert(html.includes('<dialog id="channel-merge-dialog"'));
+const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
+assert.equal(new Set(ids).size,ids.length);
+const switchStart=source.indexOf('function switchChannelWorkspace(');
+const switchEnd=source.indexOf("$('channel-list-open').onclick",switchStart);
+const switchSource=source.slice(switchStart,switchEnd);
+const panels={list:'channel-list-panel',duplicates:'channel-duplicates-dialog',batch:'channel-batch-dialog',alias:'channel-alias-dialog',conflicts:'channel-alias-dialog',audit:'channel-audit-dialog'};
+const nodes=Object.fromEntries([...new Set(Object.values(panels)), 'channel-editor'].map(id=>[id,{hidden:id!=='channel-list-panel'}]));
+const buttons=Object.keys(panels).map(workspace=>({dataset:{workspace},setAttribute(k,v){this[k]=v}}));
+nodes['channel-workspace-tabs']={querySelectorAll:()=>buttons};
+let y=120;
+const context={channelWorkspaces:panels,channelWorkspace:'list',channelPositions:new Map(),$:id=>nodes[id],
+    channelEditorBusy:false,mergeBusy:false,duplicateBusy:false,batchBusy:false,aliasBusy:false,auditBusy:false,
+    closeChannelEditor:()=>{},window:{get scrollY(){return y},scrollTo:(x,v)=>{y=v}}};
+const switchView=vm.runInNewContext(switchSource+';switchChannelWorkspace',context);
+assert.equal(switchView('alias'),true);
+assert.equal(nodes['channel-list-panel'].hidden,true);
+assert.equal(nodes['channel-alias-dialog'].hidden,false);
+assert.equal(buttons.find(b=>b.dataset.workspace==='alias')['aria-pressed'],'true');
+y=350;
+assert.equal(switchView('list'),true);
+assert.equal(y,120);
+assert.equal(switchView('alias'),true);
+assert.equal(y,350);
+context.aliasBusy=true;
+assert.equal(switchView('audit'),false);
+context.aliasBusy=false;
+nodes['channel-editor'].hidden=false;
+assert.equal(switchView('audit'),false);
+assert.equal(nodes['channel-alias-dialog'].hidden,false);
+console.log('Workspace navigation tests passed');
