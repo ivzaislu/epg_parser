@@ -350,11 +350,26 @@ function consumeDuplicateCandidates(ids,pair,position,message){
     }
 }
 const duplicateLabels={strong:'Высокое совпадение',uncertain:'Частичное совпадение',insufficient:'Недостаточно данных',different:'Расписания различаются'};
+function appendShiftEvidence(node,shift,left,right){
+    if(!shift||!shift.minutes)return;
+    const label=g=>g.name?g.name+' · '+g.id:g.id;
+    const earlier=shift.minutes>0?left:right,later=shift.minutes>0?right:left;
+    node.append(el('b','Сдвиг: '+fmt(Math.abs(shift.minutes))+' мин','duplicate-warning'),
+        el('small','Раньше: '+label(earlier)),
+        el('small','Позже: '+label(later)),
+        el('small','После совмещения: '+fmt(shift.percent)+'% · '+fmt(shift.matched)+' передач'),
+        el('small','Какой источник соответствует эфиру — не установлено.'));
+    if(shift.examples?.length){
+        const d=el('details');d.append(el('summary','Примеры сдвига (UTC)'));
+        for(const x of shift.examples)d.append(el('div',left.id+': '+x.left_start.slice(0,16).replace('T',' ')+' '+x.left+' / '+right.id+': '+x.right_start.slice(0,16).replace('T',' ')+' '+x.right));
+        node.append(d)
+    }
+}
 function renderDuplicates(){
     const body=$('channel-duplicates-rows');body.replaceChildren();
     if(!duplicateData)return;
     const filter=$('channel-duplicates-filter').value;
-    const items=duplicateData.items.filter(x=>!filter||x.schedule.status===filter);
+    const items=duplicateData.items.filter(x=>!filter||(filter==='shift'?Boolean(x.schedule.shift):x.schedule.status===filter));
     for(const item of paginate('channel-duplicates',items,$('channel-duplicates-pager'),renderDuplicates)){
         const tr=el('tr'),names=el('td'),comparison=el('td'),actions=el('td'),s=item.schedule;
         for(const g of [item.left,item.right]){
@@ -380,7 +395,7 @@ function renderDuplicates(){
         if(s.duration_explained?.boundary)comparison.append(el('small','Обрезано на границе окна сравнения: '+fmt(s.duration_explained.boundary)));
         if(s.duration_explained?.adjacent)comparison.append(el('small','Окончание подтверждено соседними передачами: '+fmt(s.duration_explained.adjacent)));
         if(s.unmatched_left||s.unmatched_right){comparison.append(el('small','Не совпало: '+fmt(s.unmatched_left)+' / '+fmt(s.unmatched_right)));if(s.missing_intervals_only)comparison.append(el('small','Несопоставленные записи находятся в пробелах расписания · '+fmt(Math.round(s.unmatched_seconds/60))+' мин'));}
-        if(s.shift)comparison.append(el('b','Возможный сдвиг Т2 относительно Т1: '+(s.shift.minutes>0?'+':'')+s.shift.minutes+' мин ('+fmt(s.shift.percent)+'%)','duplicate-warning'));
+        if(s.shift)appendShiftEvidence(comparison,s.shift,item.left,item.right);
         const reasonLabels={episode:'Номер серии / сезона',subtitle:'Подзаголовок',duration:'Длительность',duration_boundary:'Обрезка на границе окна',duration_adjacent:'Расхождение окончания между совпавшими передачами',format:'Оформление названия',detail:'Дополнительные сведения',episode_detail:'Совпавшая серия с подзаголовком',reordered:'Переставленные части названия',unmatched:'Нет соответствия'};
         if(Object.keys(s.conflicts||{}).length)comparison.append(el('small',Object.entries(s.conflicts).map(([k,n])=>(reasonLabels[k]||k)+': '+n).join(' · '),'duplicate-warning'));
         if(s.differences?.length){const d=el('details');d.append(el('summary','Причины различий (UTC)'));for(const x of s.differences)d.append(el('div',(reasonLabels[x.kind]||x.kind)+': '+(x.left_start?.slice(11,16)||'—')+' '+(x.left||'—')+' / '+(x.right_start?.slice(11,16)||'—')+' '+(x.right||'—')+(x.kind.startsWith('duration')?' · окончания '+(x.left_stop?.slice(11,16)||'—')+' / '+(x.right_stop?.slice(11,16)||'—')+' · разница '+fmt(Math.round((x.duration_delta_seconds||0)/60))+' мин':'')));comparison.append(d)}
@@ -463,7 +478,7 @@ const reviewReasons={scan_limit:'Поиск достиг лимита',batch_lim
 function renderBatchReview(){
     const body=$('channel-batch-review-rows');body.replaceChildren();
     const q=$('channel-batch-review-query').value.trim().toLowerCase(),filter=$('channel-batch-review-filter').value;
-    const rows=batchReview.filter(r=>(!filter||(filter==='name'?r.match_reason==='name':r.status===filter))&&
+    const rows=batchReview.filter(r=>(!filter||(filter==='name'?r.match_reason==='name':filter==='shift'?Boolean(r.shift):r.status===filter))&&
         r.groups.map(g=>g.name+' '+g.id).concat(r.raw_ids).join(' ').toLowerCase().includes(q));
     $('channel-batch-review-count').textContent=fmt(rows.length)+' из '+fmt(batchReview.length)+' пар вне пакета';
     for(const r of paginate('channel-batch-review',rows,$('channel-batch-review-pager'),renderBatchReview)){
@@ -471,6 +486,7 @@ function renderBatchReview(){
         for(const g of r.groups)names.append(el('b',g.name),el('small',g.id));
         names.append(el('small',r.match_reason==='name'?'Совпадение имени / алиаса':r.match_reason==='quality'?'Вариант HD / SD':'По расписанию'));
         why.append(el('b',reviewReasons[r.reason]||r.reason),el('small',duplicateLabels[r.status]+' · '+(r.percent===null?'—':fmt(r.percent)+'%')+' · '+fmt(r.overlap_hours)+' ч'));
+        if(r.shift)appendShiftEvidence(why,r.shift,r.shift_left,r.shift_right);
         if(r.manual){
             const b=el('button','Проверить и объединить','secondary');b.type='button';b.disabled=batchBusy;
             b.onclick=async()=>{if(batchBusy||mergeBusy)return;batchBusy=true;b.disabled=true;
@@ -557,7 +573,7 @@ function renderGroupAudit(){
             if(p.days.length)block.append(el('small','Свежие дни: '+p.days.join(', ')));
             status.append(block);
             const why=el('div',undefined,'channel-audit-pair');why.append(el('small',p.reserve),el('div',auditReasons[p.reason]||p.reason));
-            if(s?.shift)why.append(el('small','Сдвиг: '+s.shift.minutes+' мин'));
+            if(s?.shift)appendShiftEvidence(why,s.shift,{id:p.primary},{id:p.reserve});
             if(s?.differences?.length){const d=el('details');d.append(el('summary','Примеры различий (UTC)'));for(const x of s.differences.slice(0,6))d.append(el('div',(x.left_start?.slice(0,16).replace('T',' ')||'—')+' '+(x.left||'—')+' / '+(x.right_start?.slice(0,16).replace('T',' ')||'—')+' '+(x.right||'—')));why.append(d)}
             reason.append(why)
         }

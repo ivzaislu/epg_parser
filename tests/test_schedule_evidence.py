@@ -296,3 +296,19 @@ class ScheduleEvidenceTests(unittest.TestCase):
         from core.schedule_evidence import title_relation
         self.assertEqual(title_relation('Олли: Веселый грузовичок. Серия 39','Олли - весёлый грузовичок. 39-я серия - "Сервис и суп"'),'episode_detail')
         self.assertEqual(title_relation('Олли: Веселый грузовичок. Серия 39','Олли - весёлый грузовичок. 40-я серия - "Стирка-Мэн"'),'episode')
+
+
+    def test_shift_direction_and_examples_are_relative(self):
+        for offset in (-7200,-3600,3600,7200):
+            s=evidence(rows(),rows(offset=offset))
+            shift=s['shift']
+            self.assertEqual(shift['minutes'],offset//60)
+            self.assertEqual(shift['percent'],100)
+            self.assertGreaterEqual(shift['overlap_hours'],24)
+            self.assertTrue(shift['examples'])
+            from datetime import datetime
+            for example in shift['examples']:
+                delta=datetime.fromisoformat(example['right_start'])-datetime.fromisoformat(example['left_start'])
+                self.assertEqual(delta.total_seconds(),offset)
+                self.assertEqual(example['left'],example['right'])
+            self.assertFalse(safe_for_auto(s,contextual=True))

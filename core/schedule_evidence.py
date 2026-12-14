@@ -354,7 +354,13 @@ def detect_shift(left,right,direct):
         score=100*len(good)/max(len(x),len(y))
         distinct=len({title_key(x[i][2]) for i,j in good})
         if distinct<8 or score<85 or score<(direct or 0)+15: continue
-        candidate={'minutes':offset//60,'percent':round(score,1),'matched':len(good)}
+        # A positive value means the right-hand schedule is later.
+        # Neither side is established as the reference to real broadcast time.
+        candidate={'minutes':offset//60,'percent':round(score,1),'matched':len(good),
+                   'overlap_hours':round(span/3600,1),'distinct':distinct,
+                   'examples':[{'left_start':stamp(x[i][0]),'right_start':stamp(y[j][0]),
+                                'left':x[i][2],'right':y[j][2]}
+                               for i,j in good[:5]]}
         if best is None or candidate['percent']>best['percent']: best=candidate
     return best
 

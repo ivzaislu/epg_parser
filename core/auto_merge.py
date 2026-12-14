@@ -192,6 +192,7 @@ def preview(channel_groups,config,now=None,*,db=None):
         review.append({'ids':list(ids),'groups':[{'id':g['id'],'name':g['name'],'revision':g['revision']} for g in (a,b)],
                        'raw_ids':list(pair_id(item)), 'reason':reason,'match_reason':item['reason'],
                        'status':s['status'],'percent':s['percent'],'matched':s['matched'],'overlap_hours':s['overlap_hours'],
+                       'shift':s['shift'],'shift_left':item['left'],'shift_right':item['right'],
                        'manual':all(len(g['members'])==1 and not g['members'][0].get('missing') for g in (a,b))
                                 and not any(i in held for i in ids) and s['status']!='different'})
     review.sort(key=lambda r:(r['match_reason']!='name',ranks[r['status']],-(r['percent'] or 0),r['ids']))
