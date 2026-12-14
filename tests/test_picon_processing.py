@@ -183,7 +183,7 @@ class ProcessingTests(unittest.TestCase):
 
     def test_inner_profile_compatibility_and_disabled_background(self):
         from core.picon_processing import is_current
-        old={k:v for k,v in profile().items() if k!='remove_inner_background'}
+        old={k:v for k,v in profile().items() if k not in ('remove_inner_background','edge_matte')}
         self.assertTrue(is_current({'profile':old,'algorithm_version':2},profile()))
         self.assertFalse(is_current({'profile':old,'algorithm_version':2},profile({'remove_inner_background':True})))
         self.assertFalse(is_current({'profile':None,'algorithm_version':2},profile()))
@@ -198,3 +198,71 @@ class ProcessingTests(unittest.TestCase):
         raw,meta=process(png(img),{**settings,'remove_background':False})
         self.assertEqual(Image.open(io.BytesIO(raw)).getpixel((50,30)),(255,255,255,255))
         self.assertFalse(meta['bg_removed'])
+
+    def test_explicit_matte_repairs_existing_alpha_without_changing_shape(self):
+        from core.picon_processing import repair_transparent_edges
+        fg=(220,180,40)
+        for mode,bg in (('black',0),('white',255)):
+            with self.subTest(mode=mode):
+                img=Image.new('RGBA',(30,20),(0,0,0,0))
+                draw=ImageDraw.Draw(img)
+                draw.rectangle((8,5,21,14),fill=(*fg,255))
+                for x,a in ((7,64),(22,128)):
+                    mixed=tuple(round(bg+(v-bg)*a/255) for v in fg)
+                    draw.line((x,5,x,14),fill=(*mixed,a))
+                out,count=repair_transparent_edges(img,mode)
+                self.assertGreater(count,0)
+                self.assertEqual(out.getchannel('A').tobytes(),img.getchannel('A').tobytes())
+                self.assertEqual(out.getpixel((10,10)),(*fg,255))
+                for x in (7,22):
+                    self.assertLessEqual(max(abs(u-v) for u,v in zip(out.getpixel((x,10))[:3],fg)),2)
+
+    def test_matte_does_not_change_clean_or_uniform_alpha(self):
+        from core.picon_processing import repair_transparent_edges
+        img=Image.new('RGBA',(20,20),(0,0,0,0))
+        draw=ImageDraw.Draw(img)
+        draw.rectangle((6,6,13,13),fill=(40,60,80,255))
+        draw.line((5,6,5,13),fill=(40,60,80,128))
+        out,count=repair_transparent_edges(img,'black')
+        self.assertEqual(count,0)
+        self.assertEqual(out.tobytes(),img.tobytes())
+        uniform=Image.new('RGBA',(20,20),(60,60,60,128))
+        self.assertEqual(repair_transparent_edges(uniform,'black')[0].tobytes(),uniform.tobytes())
+
+    def test_explicit_black_matte_recovers_thin_ring_like_lines(self):
+        from core.picon_processing import clear_background
+        img=Image.new('RGBA',(80,60),'black')
+        draw=ImageDraw.Draw(img)
+        draw.rectangle((30,20,49,39),fill=(255,200,40,255))
+        draw.line((10,10,69,10),fill=(100,100,100,255))
+        draw.line((10,49,69,49),fill=(200,200,200,255))
+        old,_=clear_background(img,18)
+        out,removed=clear_background(img,18,edge_matte='black')
+        self.assertTrue(removed)
+        self.assertEqual(old.getpixel((20,10)),(100,100,100,255))
+        self.assertEqual(out.getpixel((20,10)),(255,255,255,100))
+        self.assertEqual(out.getpixel((20,49)),(255,255,255,200))
+        self.assertEqual(out.getpixel((40,30)),(255,200,40,255))
+        self.assertEqual(out.getpixel((0,0))[3],0)
+        wrong,_=clear_background(img,18,edge_matte='white')
+        self.assertEqual(wrong.tobytes(),old.tobytes())
+
+    def test_matte_profile_compatibility_and_opt_in(self):
+        from core.picon_processing import is_current
+        old={k:v for k,v in profile().items() if k!='edge_matte'}
+        self.assertTrue(is_current({'profile':old,'algorithm_version':3},profile()))
+        self.assertFalse(is_current({'profile':old,'algorithm_version':3},profile({'edge_matte':'black'})))
+        for value in (True,'auto',None,[]):
+            with self.assertRaises(ValueError): profile({'edge_matte':value})
+        img=Image.new('RGBA',(100,60),(0,0,0,0))
+        draw=ImageDraw.Draw(img)
+        draw.rectangle((30,20,69,39),fill=(220,180,40,255))
+        draw.line((29,20,29,39),fill=(110,90,20,128))
+        opts={'width':100,'height':60,'padding':0,'crop':False,'remove_background':False}
+        raw,_=process(png(img),opts)
+        self.assertEqual(Image.open(io.BytesIO(raw)).getpixel((29,30)),(110,90,20,128))
+        raw,meta=process(png(img),{**opts,'edge_matte':'black'})
+        self.assertGreater(meta['repaired_edge_pixels'],0)
+        pixel=Image.open(io.BytesIO(raw)).getpixel((29,30))
+        self.assertEqual(pixel[3],128)
+        self.assertLessEqual(max(abs(u-v) for u,v in zip(pixel[:3],(220,180,40))),2)

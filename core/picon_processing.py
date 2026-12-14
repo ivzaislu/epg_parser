@@ -4,10 +4,10 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps, Unidentifie
 
 MAX_BYTES=2*1024*1024
 MAX_PIXELS=4_000_000
-PROCESSING_VERSION=3
+PROCESSING_VERSION=4
 SIZES={(100,60),(220,132),(400,240),(256,256),(512,512)}
 DEFAULT={'width':400,'height':240,'padding':6,'threshold':18,
-         'remove_background':True,'remove_inner_background':False,'crop':True,'upscale':False}
+         'remove_background':True,'remove_inner_background':False,'edge_matte':'off','crop':True,'upscale':False}
 
 def profile(value=None):
     if value is None: return dict(DEFAULT)
@@ -20,6 +20,8 @@ def profile(value=None):
         raise ValueError('Invalid dimensions, padding or threshold')
     for key in ('remove_background','remove_inner_background','crop','upscale'):
         if type(p[key]) is not bool: raise ValueError('Invalid '+key)
+    if p['edge_matte'] not in ('off','black','white'):
+        raise ValueError('Invalid edge_matte')
     return p
 
 def is_current(meta,settings):
@@ -31,7 +33,9 @@ def is_current(meta,settings):
     version=meta.get('algorithm_version')
     # Version 2 produced exactly the same exterior matte when inner
     # cleaning was off. Do not mark the entire collection obsolete again.
-    return version==PROCESSING_VERSION or (version==2 and not settings.get('remove_inner_background',False))
+    if version==PROCESSING_VERSION: return True
+    if settings.get('edge_matte','off')!='off': return False
+    return version==3 or (version==2 and not settings.get('remove_inner_background',False))
 
 
 def decode(data):
@@ -114,7 +118,85 @@ def refine_edges(rgb,alpha,background,threshold):
     return result
 
 
-def clear_background(img,threshold,*,remove_inner_background=False):
+def matte_colour(mode):
+    return (0,0,0) if mode=='black' else (255,255,255)
+
+
+def recover_flat_edge(c,bg,noise):
+    """Minimum feasible alpha for C = a*F + (1-a)*B, B black/white.
+
+    Without an opaque foreground sample, this is a heuristic, not a
+    unique solution. Only used in the explicit matte correction mode.
+    """
+    distance=max(abs(c[k]-bg[k]) for k in range(3))
+    if distance<=noise or distance==255: return None
+    a=distance/255
+    return tuple(max(0,min(255,round(bg[k]+(c[k]-bg[k])/a))) for k in range(3))+(distance,)
+
+
+def recover_unresolved_edges(rgb,binary,refined,bg,threshold):
+    # Only in the narrow boundary band; do not touch resolved mattes
+    # or flat interior colours. In particular retain fine strokes for
+    # which the usual two inward foreground samples do not exist.
+    band=ImageChops.multiply(binary.filter(ImageFilter.MaxFilter(5)),
+                             ImageChops.invert(binary).filter(ImageFilter.MaxFilter(5)))
+    result=refined.copy(); src=rgb.load(); old=refined.load(); out=result.load()
+    noise=max(1,threshold//5)
+    w=rgb.width
+    for i,enabled in enumerate(band.tobytes()):
+        if not enabled: continue
+        x,y=i%w,i//w
+        if old[x,y][3] not in (0,255): continue
+        # The input may be close to the ideal matte rather than exact.
+        # Avoid making full-contrast foreground translucent.
+        recovered=recover_flat_edge(src[x,y],bg,noise)
+        if recovered is not None: out[x,y]=recovered
+    return result
+
+
+def repair_transparent_edges(img,mode):
+    """Explicit old-matte correction for PNGs with existing alpha.
+
+    Keep alpha and opaque/fully transparent pixels unchanged. Reject
+    inverse colours outside the RGB gamut and already clean edges
+    supported by an opaque neighbour. Alpha cannot be reconstructed
+    uniquely from an already damaged image.
+    """
+    bg=matte_colour(mode)
+    alpha=img.getchannel('A')
+    if alpha.getextrema()[0]==255: return img,0
+    partial=alpha.point(lambda x:255 if 0<x<255 else 0)
+    # Restrict correction to edges near lower alpha, not uniform
+    # semitransparent regions of the logo.
+    low=alpha.filter(ImageFilter.MinFilter(5)).load()
+    src=img.load(); result=img.copy(); out=result.load()
+    w,h=img.size; changed=0
+    for i,enabled in enumerate(partial.tobytes()):
+        if not enabled: continue
+        x,y=i%w,i//w
+        c=src[x,y]; a=c[3]
+        if low[x,y]>=a: continue
+        recovered=tuple(round(bg[k]+(c[k]-bg[k])*255/a) for k in range(3))
+        if any(v < -2 or v > 257 for v in recovered): continue
+        recovered=tuple(max(0,min(255,v)) for v in recovered)
+        if max(abs(c[k]-recovered[k]) for k in range(3))<5: continue
+        # If nearby high-alpha colour agrees with the current RGB,
+        # this looks like a correctly stored straight-alpha edge.
+        clean=False
+        for dx,dy in _DIRECTIONS:
+            for step in (1,2):
+                nx,ny=x+dx*step,y+dy*step
+                if not (0<=nx<w and 0<=ny<h): break
+                sample=src[nx,ny]
+                if sample[3]>=250 and max(abs(sample[k]-c[k]) for k in range(3))<=6:
+                    clean=True;break
+            if clean: break
+        if clean: continue
+        out[x,y]=(*recovered,a);changed+=1
+    return result,changed
+
+
+def clear_background(img,threshold,*,remove_inner_background=False,edge_matte='off'):
     # Existing transparency is intentional; don't remove opaque logo elements.
     w,h=img.size
     alpha=img.getchannel('A')
@@ -148,7 +230,14 @@ def clear_background(img,threshold,*,remove_inner_background=False):
         candidate=ImageChops.subtract(new_alpha,inner)
         if candidate.histogram()[255]>=minimum:
             new_alpha=candidate
-    return refine_edges(rgb,new_alpha,color,threshold),True
+    refined=refine_edges(rgb,new_alpha,color,threshold)
+    if edge_matte in ('black','white'):
+        bg=matte_colour(edge_matte)
+        # Do not apply a black/white heuristic to unrelated measured
+        # background colours. A wrong user selection leaves v3 intact.
+        if max(abs(a-b) for a,b in zip(color,bg))<=8:
+            refined=recover_unresolved_edges(rgb,new_alpha,refined,bg,threshold)
+    return refined,True
 
 def process(data,settings=None,restore=False):
     p=profile(settings)
@@ -156,9 +245,13 @@ def process(data,settings=None,restore=False):
     if restore:
         return encode(img),{'width':img.width,'height':img.height,'bg_removed':False,
                             'profile':None,'restored':True,'algorithm_version':PROCESSING_VERSION}
-    removed=False
+    removed=False; repaired=0
+    had_alpha=img.getchannel('A').getextrema()[0]<255
     if p['remove_background']:
-        img,removed=clear_background(img,p['threshold'],remove_inner_background=p['remove_inner_background'])
+        img,removed=clear_background(img,p['threshold'],remove_inner_background=p['remove_inner_background'],
+                                     edge_matte=p['edge_matte'])
+    if had_alpha and p['edge_matte']!='off':
+        img,repaired=repair_transparent_edges(img,p['edge_matte'])
     if p['crop']:
         box=img.getchannel('A').getbbox()
         if box: img=img.crop(box)
@@ -170,7 +263,8 @@ def process(data,settings=None,restore=False):
     if target!=img.size: img=img.resize(target,Image.Resampling.LANCZOS)
     canvas=Image.new('RGBA',(w,h),(0,0,0,0))
     canvas.paste(img,((w-img.width)//2,(h-img.height)//2))
-    return encode(canvas),{'width':w,'height':h,'bg_removed':removed,'profile':p,'restored':False,'algorithm_version':PROCESSING_VERSION}
+    return encode(canvas),{'width':w,'height':h,'bg_removed':removed,'profile':p,'restored':False,'algorithm_version':PROCESSING_VERSION,
+                           'repaired_edge_pixels':repaired}
 
 def preview_original(data):
     img=decode(data)
