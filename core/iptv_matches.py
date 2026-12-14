@@ -129,7 +129,7 @@ class PlaylistMatches:
         db.execute('INSERT OR REPLACE INTO iptv_matches VALUES (?,?,?,?,?,?)',
                    (pid,i,gid,json.dumps(members),mode,datetime.now(timezone.utc).isoformat()))
 
-    def automatic(self,pid):
+    def automatic(self,pid,*,include_names=False):
         with self.store.db() as db:
             db.execute('PRAGMA foreign_keys=ON')
             db.execute('BEGIN IMMEDIATE')
@@ -138,9 +138,9 @@ class PlaylistMatches:
                 i=row['index']
                 if i in saved: continue
                 q=suggest(index,row,cache)
-                if q['automatic']:
+                if q['automatic'] or (include_names and q['status']=='suggested' and not q['truncated']):
                     gid=q['selected']
-                    self._write(db,pid,i,gid,self._members(index,gid),'auto')
+                    self._write(db,pid,i,gid,self._members(index,gid),'auto' if q['automatic'] else 'manual')
                     count+=1
         return {'added':count}
 

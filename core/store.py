@@ -125,13 +125,22 @@ class Store:
         with self.db() as c:
             c.execute('BEGIN')
             ch=c.execute('SELECT id,source,name,logo FROM channels ORDER BY id').fetchall()
-            if on_channels is not None: on_channels(c,ch)
+            targets=on_channels(c,ch) if on_channels is not None else None
             cutoff=archive_cutoff(archive_days,now)
             offsets=dict(c.execute('SELECT channel,minutes FROM channel_time_offsets')) if corrected else {}
             # Read enough retained raw data for positive corrections at
             # the archive boundary. Never extend raw archive retention.
             earliest=(datetime.fromisoformat(cutoff)-timedelta(minutes=max([0,*offsets.values()]))).isoformat()
-            rows=c.execute('SELECT channel,start,stop,title,description,category,day,subtitle,episode,rating,image FROM programmes WHERE start>=? OR stop>? ORDER BY channel,start,day DESC',(earliest,earliest)).fetchall()
+            query='SELECT channel,start,stop,title,description,category,day,subtitle,episode,rating,image FROM programmes WHERE (start>=? OR stop>?)'
+            order=' ORDER BY channel,start,day DESC'
+            if targets is None:
+                rows=c.execute(query+order,(earliest,earliest)).fetchall()
+            else:
+                ids=sorted(targets);rows=[]
+                for i in range(0,len(ids),500):
+                    part=ids[i:i+500]
+                    rows.extend(c.execute(query+' AND channel IN ('+','.join('?' for _ in part)+')'+order,
+                                          (earliest,earliest,*part)).fetchall())
             if earliest!=cutoff:
                 rows=[r for r in rows if r[0] in offsets or r[1]>=cutoff or (r[2] and r[2]>cutoff)]
             if router is not None:
@@ -171,30 +180,35 @@ class Store:
             allowed.update(c[0] for c in channels if c[1] in enabled and (channel_filter is None or channel_filter(c[0],c[1])))
             if alias_export is not None: aliases.update(alias_export(db,channels,allowed))
         channels,rows=self.snapshot(archive_days,now,router=router,corrected=corrected,on_channels=select)
-        root=ET.Element('tv',{'generator-info-name':'Modular EPG'})
-        for cid,source,name,logo in channels:
-            if cid not in allowed: continue
-            icon=(picon_url(cid) if picon_url else '') or (image_url(logo) if remote_channel_icons else '')
-            for output_id,output_name in [(cid,name),*aliases.get(cid,[])]:
-                node=ET.SubElement(root,'channel',id=output_id)
-                ET.SubElement(node,'display-name').text=output_name
-                if icon: ET.SubElement(node,'icon',src=icon)
-        def stamp(s): return datetime.fromisoformat(s).strftime('%Y%m%d%H%M%S +0000')
-        for cid,start,stop,title,desc,cat,subtitle,episode,rating,image in rows:
-            if cid not in allowed: continue
-            # Repeat serialized programme metadata only; the database and
-            # normalized/routed timeline are untouched. No extra collection.
-            attrs={'channel':cid,'start':stamp(start)}
-            if stop: attrs['stop']=stamp(stop)
-            for output_id in [cid,*(v for v,_ in aliases.get(cid,[]))]:
-                attrs['channel']=output_id
-                p=ET.SubElement(root,'programme',attrs)
-                ET.SubElement(p,'title',lang='ru').text=title
-                if subtitle: ET.SubElement(p,'sub-title',lang='ru').text=subtitle
-                if desc: ET.SubElement(p,'desc',lang='ru').text=desc
-                if cat: ET.SubElement(p,'category',lang='ru').text=cat
-                if image: ET.SubElement(p,'icon',src=image)
-                if episode: ET.SubElement(p,'episode-num',system='onscreen').text=episode
-                if rating: ET.SubElement(ET.SubElement(p,'rating'),'value').text=rating
-        ET.indent(root)
-        return ET.tostring(root,encoding='utf-8',xml_declaration=True)
+        outputs={cid:[(cid,name),*aliases.get(cid,[])] for cid,_,name,_ in channels if cid in allowed}
+        return serialize_xml(channels,rows,outputs,picon_url,remote_channel_icons)
+
+
+def serialize_xml(channels,rows,outputs,picon_url=None,remote_channel_icons=True):
+    """Serialize selected raw schedules with a caller-specific output ID map."""
+    root=ET.Element('tv',{'generator-info-name':'Modular EPG'})
+    for cid,source,name,logo in channels:
+        if cid not in outputs: continue
+        icon=(picon_url(cid) if picon_url else '') or (image_url(logo) if remote_channel_icons else '')
+        for output_id,output_names in outputs[cid]:
+            node=ET.SubElement(root,'channel',id=output_id)
+            for label in ([output_names] if isinstance(output_names,str) else output_names):
+                ET.SubElement(node,'display-name').text=label
+            if icon: ET.SubElement(node,'icon',src=icon)
+    def stamp(s): return datetime.fromisoformat(s).strftime('%Y%m%d%H%M%S +0000')
+    for cid,start,stop,title,desc,cat,subtitle,episode,rating,image in rows:
+        if cid not in outputs: continue
+        attrs={'channel':cid,'start':stamp(start)}
+        if stop: attrs['stop']=stamp(stop)
+        for output_id,_ in outputs[cid]:
+            attrs['channel']=output_id
+            p=ET.SubElement(root,'programme',attrs)
+            ET.SubElement(p,'title',lang='ru').text=title
+            if subtitle: ET.SubElement(p,'sub-title',lang='ru').text=subtitle
+            if desc: ET.SubElement(p,'desc',lang='ru').text=desc
+            if cat: ET.SubElement(p,'category',lang='ru').text=cat
+            if image: ET.SubElement(p,'icon',src=image)
+            if episode: ET.SubElement(p,'episode-num',system='onscreen').text=episode
+            if rating: ET.SubElement(ET.SubElement(p,'rating'),'value').text=rating
+    ET.indent(root)
+    return ET.tostring(root,encoding='utf-8',xml_declaration=True)

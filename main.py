@@ -28,7 +28,7 @@ from core.alias_export import AliasExport
 from core.schedule_quality import recommend as recommend_schedule_quality
 from core.iptv_playlists import PlaylistLibrary, parse as parse_playlist, MAX_BYTES as MAX_PLAYLIST_BYTES
 from core.iptv_matches import PlaylistMatches
-from core.iptv_learning import learn as learn_iptv_aliases
+from core.iptv_epg import PlaylistEPG
 from core.recovery import Recovery
 from core.overview import Overview
 from core.quality import Quality
@@ -64,6 +64,7 @@ catalogues=Catalogues(store)
 channel_groups=ChannelGroups(store)
 playlists=PlaylistLibrary(store)
 playlist_matches=PlaylistMatches(channel_groups)
+playlist_epg=PlaylistEPG(playlist_matches)
 picons=Picons(store,DATA/'picons')
 export_cache=ExportCache(store.path,picons.root)
 overview=Overview(store,DATA)
@@ -791,23 +792,48 @@ async def iptv_match_edit(playlist_id: str,request: Request):
     except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
     except StorageFailure as exc: raise HTTPException(503,str(exc))
 
-@app.get('/api/iptv/playlists/{playlist_id}/learning')
-def iptv_learning_preview(playlist_id: str):
-    try: return playlist_json(learn_iptv_aliases(playlist_matches,playlist_id,tuple(REGISTRY)))
+@app.post('/api/iptv/playlists/{playlist_id}/matches/confirm-names')
+def iptv_confirm_names(playlist_id: str):
+    try:
+        disk_guard(settings())
+        return playlist_json(playlist_matches.automatic(playlist_id,include_names=True))
+    except KeyError: raise HTTPException(404,'Плейлист не найден')
+    except StorageFailure as exc: raise HTTPException(503,str(exc))
+
+@app.get('/api/iptv/playlists/{playlist_id}/epg')
+def iptv_epg_report(playlist_id: str,request: Request):
+    try:
+        result=playlist_epg.report(playlist_id,settings(),tuple(REGISTRY))
+        base=export_base(request)+'/epg/iptv/'+playlist_id+'.xml'
+        return playlist_json({**result,'xml_url':base,'gzip_url':base+'.gz'})
     except KeyError: raise HTTPException(404,'Плейлист не найден')
 
-@app.post('/api/iptv/playlists/{playlist_id}/learning')
-async def iptv_learning_apply(playlist_id: str,request: Request):
+@app.put('/api/iptv/playlists/{playlist_id}/epg')
+async def iptv_epg_options(playlist_id: str,request: Request):
     data=await channel_group_body(request)
     try:
-        if not isinstance(data,dict) or set(data)!={'token'} or not isinstance(data['token'],str) or not re.fullmatch(r'[0-9a-f]{64}',data['token']):
-            raise ValueError('Требуется предварительная проверка')
         disk_guard(settings())
-        return playlist_json(await run_in_threadpool(learn_iptv_aliases,playlist_matches,playlist_id,tuple(REGISTRY),token=data['token']))
+        return playlist_json(await run_in_threadpool(playlist_epg.update,playlist_id,data,settings()))
     except KeyError: raise HTTPException(404,'Плейлист не найден')
     except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
     except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
     except StorageFailure as exc: raise HTTPException(503,str(exc))
+
+def prepare_iptv_epg(request,pid):
+    cfg=settings();now=datetime.now(timezone.utc);base=cfg.get('export_base_url','') or str(request.base_url).rstrip('/')
+    # The database revision covers both assignments and per-playlist options.
+    context=('iptv',pid,base,archive_cutoff(0,now),json.dumps(cfg,sort_keys=True),tuple(sorted(REGISTRY)))
+    return context,lambda:playlist_epg.xml(pid,cfg,tuple(REGISTRY),now,lambda cid:export_picon(base,cid))
+
+@app.get('/epg/iptv/{playlist_id}.xml')
+@app.get('/epg/iptv/{playlist_id}.xml.gz')
+def iptv_epg_xml(playlist_id: str,request: Request):
+    compressed=request.url.path.endswith('.gz')
+    try:
+        data=export_cache.get(lambda:prepare_iptv_epg(request,playlist_id),compressed=compressed)
+        return Response(data,media_type='application/gzip' if compressed else 'application/xml',
+                        headers={'Cache-Control':'no-cache'})
+    except KeyError: raise HTTPException(404,'Плейлист не найден')
 
 @app.get('/api/iptv/playlists/{playlist_id}/original')
 def iptv_original(playlist_id: str):

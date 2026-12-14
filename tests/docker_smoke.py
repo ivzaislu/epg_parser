@@ -54,6 +54,15 @@ assert matches['total']==1 and len(matches['rows'])==1
 with urlopen(Request(BASE+path+'/matches/automatic',method='POST'),timeout=5) as response:
     assert 'added' in json.load(response)
 assert get(path+'/original')==m3u
+with urlopen(Request(BASE+path+'/matches',data=json.dumps({'index':1,'action':'bind','group_id':'demo.1','revision':0,'expected':None}).encode(),method='PUT',headers={'Content-Type':'application/json'}),timeout=5) as response:
+    assert json.load(response)['action']=='bind'
+profile=json.loads(get(path+'/epg'))
+assert profile['channels']==1
+profile_path='/epg/iptv/'+saved['id']+'.xml'
+personal=ET.fromstring(get(profile_path))
+assert {n.get('id') for n in personal.findall('channel')}=={'demo.1'}
+assert personal.findall('programme')
+assert ET.tostring(personal)==ET.tostring(ET.fromstring(gzip.decompress(get(profile_path+'.gz'))))
 with urlopen(Request(BASE+path,method='DELETE'),timeout=5) as response:
     assert json.load(response)=={'deleted':saved['id']}
 assert json.loads(get('/api/iptv/playlists'))=={'playlists':[]}
