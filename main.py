@@ -26,6 +26,7 @@ from core.export_selection import current_selection, validate_selection, include
 from core.export_cache import ExportCache
 from core.alias_export import AliasExport
 from core.schedule_quality import recommend as recommend_schedule_quality
+from core.iptv_playlists import PlaylistLibrary, parse as parse_playlist, MAX_BYTES as MAX_PLAYLIST_BYTES
 from core.recovery import Recovery
 from core.overview import Overview
 from core.quality import Quality
@@ -59,6 +60,7 @@ recovery=Recovery(store)
 regions=Regions(store)
 catalogues=Catalogues(store)
 channel_groups=ChannelGroups(store)
+playlists=PlaylistLibrary(store)
 picons=Picons(store,DATA/'picons')
 export_cache=ExportCache(store.path,picons.root)
 overview=Overview(store,DATA)
@@ -730,6 +732,52 @@ def channel_lookup(name: str='',tvg_id: str=''):
     try:
         return lookup_channel(channel_groups,name,tvg_id)
     except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+
+# IPTV files are local data; never fetch URLs from uploaded playlists.
+def playlist_json(data):
+    return JSONResponse(data,headers={'Cache-Control':'no-store'})
+
+@app.get('/api/iptv/playlists')
+def iptv_list():
+    return playlist_json({'playlists':playlists.list()})
+
+@app.post('/api/iptv/import-preview')
+@app.post('/api/iptv/import')
+async def iptv_import(request: Request,name: str='',token: str=''):
+    payload=bytearray()
+    async for chunk in request.stream():
+        if len(payload)+len(chunk)>MAX_PLAYLIST_BYTES: raise HTTPException(413,'Файл больше 4 МиБ')
+        payload.extend(chunk)
+    try:
+        if request.url.path.endswith('/import-preview'):
+            return playlist_json(await run_in_threadpool(parse_playlist,bytes(payload)))
+        if not re.fullmatch(r'[0-9a-f]{64}',token): raise ValueError('Требуется предварительная проверка')
+        disk_guard(settings())
+        return playlist_json(await run_in_threadpool(playlists.save,name,bytes(payload),token))
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+    except StorageFailure as exc: raise HTTPException(503,str(exc))
+
+@app.get('/api/iptv/playlists/{playlist_id}')
+def iptv_detail(playlist_id: str):
+    try: return playlist_json(playlists.detail(playlist_id))
+    except KeyError: raise HTTPException(404,'Плейлист не найден')
+
+@app.get('/api/iptv/playlists/{playlist_id}/original')
+def iptv_original(playlist_id: str):
+    try:
+        return Response(playlists.original(playlist_id),media_type='application/octet-stream',
+            headers={'Cache-Control':'no-store','Content-Disposition':'attachment; filename="playlist.m3u8"',
+                     'X-Content-Type-Options':'nosniff'})
+    except KeyError: raise HTTPException(404,'Плейлист не найден')
+
+@app.delete('/api/iptv/playlists/{playlist_id}')
+def iptv_delete(playlist_id: str):
+    try:
+        disk_guard(settings())
+        return playlist_json(playlists.delete(playlist_id))
+    except KeyError: raise HTTPException(404,'Плейлист не найден')
+    except StorageFailure as exc: raise HTTPException(503,str(exc))
 
 @app.get('/api/channel-groups/aliases/export')
 def channel_alias_export(fmt: str='json'):

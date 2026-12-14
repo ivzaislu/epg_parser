@@ -36,6 +36,24 @@ assert "image" in programmes[0]
 channels=json.loads(get("/api/channels"))
 assert channels and "logo" in channels[0]
 from urllib.request import Request
+assert b'id="iptv"' in get("/")
+assert json.loads(get('/api/iptv/playlists'))=={'playlists':[]}
+m3u=b'#EXTM3U\n#EXTINF:-1 tvg-id="demo.1" group-title="Test",Demo\nhttps://example.invalid/private-token\n'
+def playlist_post(path):
+    with urlopen(Request(BASE+path,data=m3u,method='POST'),timeout=5) as response:
+        assert response.headers.get('Cache-Control')=='no-store'
+        return json.load(response)
+preview=playlist_post('/api/iptv/import-preview')
+assert preview['count']==1 and preview['entries'][0]['tvg_id']=='demo.1'
+assert 'private-token' not in json.dumps(preview)
+saved=playlist_post('/api/iptv/import?name=Smoke&token='+preview['token'])
+path='/api/iptv/playlists/'+saved['id']
+assert json.loads(get(path))['count']==1
+assert get(path+'/original')==m3u
+with urlopen(Request(BASE+path,method='DELETE'),timeout=5) as response:
+    assert json.load(response)=={'deleted':saved['id']}
+assert json.loads(get('/api/iptv/playlists'))=={'playlists':[]}
+assert ET.tostring(ET.fromstring(get('/epg.xml')))==ET.tostring(root)
 groups=json.loads(get('/api/channel-groups'))['channels']
 assert len(groups)==len(channels) and all(g['revision']==0 for g in groups),groups
 group=next(g for g in groups if g['id']=='demo.1')

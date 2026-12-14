@@ -220,3 +220,10 @@ dialog.channel-editor .actions{position:sticky;bottom:-20px;background:var(--pan
 #channel-editor-split{color:var(--warning);border-color:var(--warning)}
 @media(max-width:1150px){.channel-editor-side{max-height:none;scroll-margin-top:calc(var(--topbar-height) + var(--channel-tabs-height,48px) + 12px)}}
 @media(max-width:480px){#channel-workspace-tabs{top:0}}
+
+/* IPTV library is a separate workspace; no nested scrolling or popup editor. */
+#iptv .iptv-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#iptv td small{display:block;color:var(--muted);margin-top:4px}
+#iptv .filters{flex-wrap:wrap}
+#iptv-detail .table-wrap table{min-width:0}
+@media(max-width:850px){#iptv .table-wrap table{min-width:620px}}

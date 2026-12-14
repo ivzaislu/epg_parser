@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const fmt=n=>Number(n||0).toLocaleString('ru-RU');
 const size=n=>n>=1024**3?(n/1024**3).toFixed(1)+' ГиБ':(n/1024**2).toFixed(1)+' МиБ';
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
-const titles={overview:'Обзор',sources:'Источники',channels:'Телеканалы',picons:'Пиконы',guide:'Телепрограмма',queue:'Очередь сбора',logs:'Журнал',export:'Экспорт',settings:'Настройки',system:'Система'};
+const titles={overview:'Обзор',sources:'Источники',channels:'Телеканалы',picons:'Пиконы',guide:'Телепрограмма',queue:'Очередь сбора',logs:'Журнал',iptv:'IPTV-плейлисты',export:'Выдача EPG',settings:'Настройки',system:'Система'};
 let currentPage='overview', channelData=[], sourceData=[], status={}, guideRequest=0, refreshing=false;
 let exportSelectionData=null,exportDraft={},exportDirty=false,exportSelectionBusy=false;
 let libraryData=[],librarySeq=0,editingChannel=null,channelEditorBusy=false;
@@ -91,7 +91,7 @@ function showPage(){
         closeChannelEditor();
         if(!$('channel-editor').hidden){location.hash='channels';return}
     }
-    currentPage=next;for(const id of Object.keys(titles))$(id).hidden=id!==currentPage;document.querySelectorAll('nav a').forEach(a=>{if(a.dataset.page===currentPage)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});$('page-title').textContent=titles[currentPage];updateFoldToolbar();if(currentPage==='sources')showSource();if(currentPage==='channels'||currentPage==='guide')loadChannels().catch(e=>feedback(e.message));if(currentPage==='picons')loadPicons().catch(e=>feedback(e.message));if(currentPage==='export')loadExport().catch(e=>feedback(e.message));if(currentPage==='queue'){renderQueue();loadDiagnostics().catch(e=>feedback(e.message))}if(currentPage==='logs')renderLogs()}
+    currentPage=next;for(const id of Object.keys(titles))$(id).hidden=id!==currentPage;document.querySelectorAll('nav a').forEach(a=>{if(a.dataset.page===currentPage)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});$('page-title').textContent=titles[currentPage];updateFoldToolbar();if(currentPage==='sources')showSource();if(currentPage==='channels'||currentPage==='guide')loadChannels().catch(e=>feedback(e.message));if(currentPage==='picons')loadPicons().catch(e=>feedback(e.message));if(currentPage==='iptv')loadPlaylists().catch(e=>feedback(e.message));if(currentPage==='export')loadExport().catch(e=>feedback(e.message));if(currentPage==='queue'){renderQueue();loadDiagnostics().catch(e=>feedback(e.message))}if(currentPage==='logs')renderLogs()}
 function applyTheme(v){if(v==='system')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=v;try{localStorage.setItem('epg-theme',v)}catch{}}
 let theme='system';try{theme=localStorage.getItem('epg-theme')||'system'}catch{}$('theme').value=theme;applyTheme(theme);$('theme').onchange=e=>applyTheme(e.target.value);
 $('menu').onclick=()=>{const compact=document.body.classList.toggle('compact');$('menu').setAttribute('aria-expanded',String(!compact))};
@@ -977,6 +977,91 @@ function piconImg(c){const wrap=el('span',undefined,'picon-preview');if(c?.picon
 function renderPicons(){const q=$('picon-search').value.toLowerCase(),f=$('picon-filter').value,src=$('picon-list-source').value,body=$('picon-rows');body.replaceChildren();const rows=piconData.filter(c=>(!src||c.source===src||c.id.startsWith(src+'.'))&&(c.name+' '+c.id).toLowerCase().includes(q)&&(!f||(f==='missing'?!c.picon:c.kind===f)));$('picons-fold-count').textContent=fmt(piconData.length)+' каналов';for(const c of paginate('picons',rows,$('picons-pager'),renderPicons)){const tr=el('tr'),pick=el('td'),pic=el('td'),name=el('td'),state=el('td'),actions=el('td');const check=el('input');check.type='checkbox';check.checked=selectedPicons.has(c.id);check.disabled=!c.picon;check.setAttribute('aria-label','Выбрать '+c.name);check.onchange=()=>{if(check.checked)selectedPicons.add(c.id);else selectedPicons.delete(c.id);selectionCount()};pick.append(check);pic.append(piconImg(c));name.append(el('b',c.name),el('div',c.id+(c.name_verified?'':' · название не подтверждено'),'muted'));state.append(el('div',c.kind==='manual'?'Ручной':c.kind==='auto'?'Автоматический':'Нет локального пикона'),el('small',c.result||''));if(c.picon){const m=c.processing||{};state.append(el('div',m.width?m.width+'×'+m.height+(m.bg_removed?' · фон удалён':'')+(c.standard?' · стандарт':' · вне профиля'):'Старый пикон, не обработан','muted'));if(m.legacy_original)state.append(el('small','Исходник — ранее сохранённый PNG'));if(c.background_override)state.append(el('small','Индивидуальный фон: '+c.background_override.preset))}const input=el('input');input.type='file';input.accept='image/png,image/jpeg,image/webp';input.hidden=true;const upload=el('button',c.picon?'Заменить':'Загрузить','secondary');upload.onclick=()=>input.click();input.onchange=async()=>{if(!input.files.length)return;try{const file=input.files[0];if(file.size>2097152)throw Error('Максимум 2 МиБ');await api('/api/picons/'+encodeURIComponent(c.id),{method:'PUT',headers:{'X-EPG-Upload':'1','Content-Type':file.type||'application/octet-stream'},body:file});piconSignature='';await loadPicons();feedback('Пикон сохранён')}catch(e){feedback(e.message)}};actions.append(input,upload);if(c.picon){const preview=el('button','Предпросмотр','secondary');preview.onclick=()=>comparePicon(c);const restore=el('button','Восстановить исходник','secondary');restore.onclick=()=>{if(confirm('Восстановить исходное изображение для '+c.name+'?'))runProcessing('restore',[c.id])};actions.append(preview,restore);const remove=el('button','Удалить','secondary');remove.onclick=async()=>{if(!confirm('Удалить локальный пикон '+c.name+'?'))return;try{await api('/api/picons/'+encodeURIComponent(c.id),{method:'DELETE',headers:{'X-EPG-Upload':'1'}});piconSignature='';await loadPicons()}catch(e){feedback(e.message)}};actions.append(remove)}tr.append(pick,pic,name,state,actions);body.append(tr)}}
 async function loadPicons(){if(piconLoading)return;piconLoading=true;try{const d=await json('/api/picons');$('picon-total').textContent=fmt(d.total);$('picon-local').textContent=fmt(d.local);$('picon-missing').textContent=fmt(d.total-d.local);if(!profileLoaded){applyProfile(d.profile);profileLoaded=true}if(!backgroundLoaded){applyBackground(d.background);backgroundLoaded=true}$('processing-coverage').textContent='По текущему профилю: '+fmt(d.standard)+' / '+fmt(d.local);const j=d.job;$('picon-job').textContent=(j.running?'В работе: ':'')+(j.message||'Нет запусков')+' · '+j.done+'/'+j.selected+' · '+(j.processing?'обработано ':j.names_only?'названий уточнено ':'пиконов сохранено ')+j.saved+' · не найдено '+j.missing+' · ошибок '+j.errors+' · URL распознано '+(j.recognized||0)+' · названий подтверждено '+(j.names_updated||0);$('picon-progress').max=j.selected||1;$('picon-progress').value=j.done;const source=$('picon-source').value,ready=d.download_sources?.[source]||{};$('picon-start').disabled=j.running||!!status.running||!ready.download_ready;$('names-start').disabled=source!=='yandex'||j.running||!!status.running||!ready.source_ready;const readiness=$('picon-download-status');readiness.replaceChildren();if(ready.download_ready){readiness.textContent='Источник включён · автозагрузка '+(ready.auto_picons?'включена':'выключена')}else{readiness.append(document.createTextNode('Источник выключен. Откройте '));const link=el('a','настройки источника');link.href='#sources';link.onclick=()=>{$('source-picker').value=source;showSource()};readiness.append(link)}for(const id of ['profile-save','process-all','process-outdated','process-selected','background-save','background-all','background-selected','background-reset-selected','background-upload'])$(id).disabled=j.running||!!status.running;$('name-coverage').textContent='Подтверждённые названия: '+fmt(d.verified_names)+' / '+fmt(d.total);const sig=JSON.stringify(d.channels);if(sig!==piconSignature){piconData=d.channels;piconSignature=sig;for(const cid of selectedPicons)if(!piconData.some(c=>c.id===cid&&c.picon))selectedPicons.delete(cid);selectionCount();renderPicons()}}finally{piconLoading=false}}
 for(const id of ['picon-search','picon-filter','picon-list-source'])$(id).addEventListener('input',()=>{resetListPage('picons');renderPicons()});$('picon-refresh').onclick=()=>{piconSignature='';loadPicons().catch(e=>feedback(e.message))};$('picon-start').onclick=async()=>{try{await api('/api/picons/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:$('picon-source').value,limit:Number($('picon-limit').value),interval:Number($('picon-interval').value)})});await loadPicons();await refresh()}catch(e){feedback(e.message)}};
+
+let iptvBusy=false,iptvPreview=null,iptvFile=null,iptvView=null,iptvViewId=null;
+const iptvWarnings={missing_id:'Нет tvg-id',missing_name:'Нет названия',relative_address:'Относительный адрес',address_whitespace:'Пробелы в адресе',invalid_metadata:'Некорректные метаданные'};
+function iptvButtons(){
+    $('iptv-preview').disabled=iptvBusy||!$('iptv-file').files.length;
+    $('iptv-save').hidden=!iptvPreview;
+    $('iptv-save').disabled=iptvBusy||!iptvPreview||!$('iptv-name').value.trim();
+    for(const id of ['iptv-file','iptv-name','iptv-refresh'])$(id).disabled=iptvBusy;
+}
+function renderPlaylist(){
+    const body=$('iptv-entries');body.replaceChildren();
+    $('iptv-detail').hidden=!iptvView;
+    if(!iptvView)return;
+    const q=$('iptv-search').value.trim().toLowerCase(),group=$('iptv-group').value,filter=$('iptv-filter').value;
+    const rows=iptvView.entries.filter(r=>(!group||r.group===group)&&(!filter||(filter==='warnings'?r.warnings.length:r.warnings.includes(filter)))&&
+        [r.title,r.tvg_name,r.tvg_id,r.group].join(' ').toLowerCase().includes(q));
+    for(const r of paginate('iptv',rows,$('iptv-pager'),renderPlaylist)){
+        const tr=el('tr'),name=el('td',r.title||r.tvg_name||'Без названия'),info=el('td',r.transport||'Не определён');
+        if(r.tvg_name&&r.tvg_name!==r.title)name.append(el('small',r.tvg_name));
+        if(r.tvg_shift)name.append(el('small','tvg-shift: '+r.tvg_shift));
+        if(r.warnings.length)info.append(el('small',r.warnings.map(x=>iptvWarnings[x]||x).join(' · ')));
+        tr.append(el('td',String(r.index)),name,el('td',r.tvg_id||'—'),el('td',r.group||'—'),info);body.append(tr);
+    }
+}
+function setPlaylistView(data,title,id=null){
+    iptvView=data;iptvViewId=id;
+    $('iptv-detail-title').textContent=title;
+    $('iptv-summary').textContent=fmt(data.count)+' записей · '+fmt(data.groups)+' групп'+Object.entries(data.warnings).map(([k,v])=>' · '+(iptvWarnings[k]||k)+': '+fmt(v)).join('');
+    $('iptv-search').value='';$('iptv-filter').value='';
+    const groups=$('iptv-group');groups.replaceChildren(option('','Все группы'));
+    for(const group of [...new Set(data.entries.map(r=>r.group).filter(Boolean))].sort((a,b)=>a.localeCompare(b)))groups.append(option(group,group));
+    resetListPage('iptv');renderPlaylist();
+}
+async function loadPlaylists(){
+    const data=await json('/api/iptv/playlists'),body=$('iptv-library-rows');
+    body.replaceChildren();$('iptv-library-status').textContent=fmt(data.playlists.length)+' / 20 плейлистов';
+    if(!data.playlists.length){const tr=el('tr'),td=el('td','Библиотека пуста. Импортируйте первый плейлист.');td.colSpan=5;tr.append(td);body.append(tr)}
+    for(const p of data.playlists){
+        const tr=el('tr'),name=el('td',p.name),actions=el('td'),view=el('button','Открыть','secondary'),download=el('a','Оригинал','btn secondary'),remove=el('button','Удалить','secondary');
+        const path='/api/iptv/playlists/'+encodeURIComponent(p.id);
+        view.type=remove.type='button';download.href=path+'/original';download.download='playlist.m3u8';
+        view.onclick=async()=>{if(iptvBusy)return;iptvBusy=true;iptvButtons();try{setPlaylistView(await json(path),p.name,p.id)}catch(e){$('iptv-library-status').textContent=e.message}finally{iptvBusy=false;iptvButtons()}};
+        remove.onclick=async()=>{if(iptvBusy||!confirm('Удалить плейлист «'+p.name+'» из библиотеки? Телеканалы EPG не изменятся.'))return;iptvBusy=true;iptvButtons();try{await api(path,{method:'DELETE'});if(iptvViewId===p.id){iptvView=null;iptvViewId=null;renderPlaylist()}await loadPlaylists()}catch(e){$('iptv-library-status').textContent=e.message}finally{iptvBusy=false;iptvButtons()}};
+        name.append(el('small',dateLabel(p.created_at)));actions.className='iptv-actions';actions.append(view,download,remove);
+        tr.append(name,el('td',fmt(p.count)),el('td',fmt(p.groups)),el('td',fmt(Math.ceil(p.bytes/1024))+' КиБ'),actions);body.append(tr)
+    }
+}
+$('iptv-refresh').onclick=()=>loadPlaylists().catch(e=>$('iptv-library-status').textContent=e.message);
+$('iptv-file').onchange=()=>{
+    iptvPreview=null;iptvFile=null;
+    const file=$('iptv-file').files[0];
+    if(file&&!$('iptv-name').value.trim())$('iptv-name').value=file.name.replace(/\.(m3u8?)$/i,'').slice(0,120);
+    if(!iptvViewId){iptvView=null;renderPlaylist()}
+    $('iptv-import-status').textContent='';iptvButtons()
+};
+$('iptv-name').oninput=iptvButtons;
+$('iptv-preview').onclick=async()=>{
+    if(iptvBusy)return;
+    const file=$('iptv-file').files[0];if(!file)return;
+    if(file.size>4*1024*1024){$('iptv-import-status').textContent='Файл больше 4 МиБ';return}
+    iptvPreview=null;iptvFile=null;iptvBusy=true;iptvButtons();
+    try{
+        const data=await (await api('/api/iptv/import-preview',{method:'POST',body:file})).json();
+        iptvPreview=data;iptvFile=file;
+        setPlaylistView(data,'Предварительный просмотр');
+        $('iptv-import-status').textContent='Проверено '+fmt(data.count)+' записей. Сохраните плейлист, если всё верно.';
+    }catch(e){$('iptv-import-status').textContent=e.message}
+    finally{iptvBusy=false;iptvButtons()}
+};
+$('iptv-save').onclick=async()=>{
+    if(iptvBusy||!iptvPreview||!iptvFile||!$('iptv-name').value.trim())return;
+    if(!confirm('Сохранить оригинал и '+iptvPreview.count+' записей в локальной библиотеке IPTV?'))return;
+    iptvBusy=true;iptvButtons();
+    try{
+        const path='/api/iptv/import?name='+encodeURIComponent($('iptv-name').value.trim())+'&token='+iptvPreview.token;
+        const saved=await (await api(path,{method:'POST',body:iptvFile})).json();
+        const data=iptvPreview;iptvPreview=null;iptvFile=null;$('iptv-file').value='';$('iptv-name').value='';
+        setPlaylistView(data,saved.name,saved.id);
+        $('iptv-import-status').textContent='Сохранено: '+saved.name;await loadPlaylists()
+    }catch(e){$('iptv-import-status').textContent=e.message}
+    finally{iptvBusy=false;iptvButtons()}
+};
+for(const id of ['iptv-search','iptv-group','iptv-filter'])$(id).addEventListener(id==='iptv-search'?'input':'change',()=>{resetListPage('iptv');renderPlaylist()});
+$('iptv-detail-close').onclick=()=>{iptvView=null;iptvViewId=null;renderPlaylist()};
+iptvButtons();
 
 initFoldPanels();
 if(typeof ResizeObserver!=='undefined'){
