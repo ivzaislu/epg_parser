@@ -98,3 +98,38 @@ class StandaloneTests(unittest.TestCase):
         self.config['sources']['yandex']['enabled']=False
         self.assertEqual(demands(self.iptv,self.config,self.config['sources'],self.epg),{})
         self.assertEqual(self.report()['rows'][0]['status'],'source_disabled')
+
+    def test_readable_profile_paths_and_rename(self):
+        self.save([self.entry(self.a)],name='LunaTV')
+        self.assertEqual(self.report()['slug'],'lunatv')
+        for ref in ('lunatv','favorite',self.pid):
+            self.assertEqual(self.epg.xml(ref,self.config,self.config['sources'],self.now)[0],
+                             self.epg.xml(self.pid,self.config,self.config['sources'],self.now)[0])
+        with self.assertRaises(Conflict): self.epg.create('LUNATV')
+        with self.assertRaises(Conflict): self.epg.create('Favorite')
+        self.save([self.entry(self.a,revision=None)],2,name='Luna TV')
+        self.assertEqual(self.report()['slug'],'luna-tv')
+        self.assertEqual(self.epg.report('lunatv',self.config,self.config['sources'],self.now)['id'],self.pid)
+        self.epg.delete(self.pid,3)
+        for ref in ('luna-tv','lunatv','favorite',self.pid):
+            with self.assertRaises(KeyError): self.epg.xml(ref,self.config,self.config['sources'],self.now)
+
+    def test_migration_of_duplicate_names_is_idempotent(self):
+        other=self.epg.create('Other')['id']
+        with self.store.db() as db:
+            db.execute('DROP TABLE standalone_epg_paths')
+            db.execute("UPDATE standalone_epg_profiles SET name='LunaTV'")
+        migrated=StandaloneEPG(self.matches)
+        rows=migrated.list()
+        self.assertEqual({r['slug'] for r in rows},{'lunatv','lunatv-2'})
+        self.assertEqual({r['id'] for r in rows},{self.pid,other})
+        self.assertEqual(StandaloneEPG(self.matches).list(),rows)
+        for row in rows:
+            self.assertEqual(migrated.report(row['slug'],self.config,self.config['sources'],self.now)['id'],row['id'])
+
+    def test_slug_safety(self):
+        from core.standalone_epg import profile_slug
+        self.assertEqual(profile_slug('  Luna / TV  '),'luna-tv')
+        self.assertEqual(profile_slug('Русское ТВ'),'русское-тв')
+        self.assertEqual(profile_slug('..'),'profile')
+        self.assertEqual(profile_slug('a'*32),'profile-'+'a'*32)

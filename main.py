@@ -3,7 +3,7 @@ from pathlib import Path
 from datetime import datetime, timedelta, date, timezone
 from zoneinfo import ZoneInfo
 from contextlib import asynccontextmanager
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlsplit, quote
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, Response, RedirectResponse, JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -813,6 +813,7 @@ async def standalone_create(request: Request):
         if not isinstance(data,dict) or set(data)!={'name'}: raise ValueError('Укажите название')
         disk_guard(settings())
         return playlist_json(await run_in_threadpool(standalone_epg.create,data['name']))
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
     except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
     except StorageFailure as exc: raise HTTPException(503,str(exc))
 
@@ -821,7 +822,7 @@ async def standalone_create(request: Request):
 def standalone_report(profile_id: str,request: Request):
     try:
         result=standalone_epg.report(profile_id,settings(),tuple(REGISTRY))
-        base=export_base(request)+'/epg/profiles/'+profile_id+'.xml'
+        base=export_base(request)+'/epg/profiles/'+quote(result['slug'],safe='')+'.xml'
         return playlist_json({**result,'xml_url':base,'gzip_url':base+'.gz'})
     except KeyError: raise HTTPException(404,'Профиль не найден')
 

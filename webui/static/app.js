@@ -1098,7 +1098,8 @@ async function openStandalone(id,force=false){
         standaloneDirty=false;$('standalone-name').value=p.name;$('standalone-past').value=p.options.archive_days;$('standalone-future').value=p.options.forward_days;
         $('standalone-search').value='';$('standalone-editor').hidden=false;
         const links=$('standalone-links');links.replaceChildren();
-        standaloneLink(links,'XMLTV',p.xml_url,'/epg/profiles/'+id+'.xml');standaloneLink(links,'XMLTV.GZ',p.gzip_url,'/epg/profiles/'+id+'.xml.gz');
+        const path='/epg/profiles/'+encodeURIComponent(p.slug)+'.xml';
+        standaloneLink(links,'XMLTV',p.xml_url,path);standaloneLink(links,'XMLTV.GZ',p.gzip_url,path+'.gz');
         $('standalone-summary').textContent='В сохранённой выдаче: '+fmt(p.channels)+' · '+Object.entries(p.quality.counts).map(([k,v])=>(iptvQualityLabels[k]||k)+': '+fmt(v)).join(' · ')+(p.quality.horizon_counts?' · Вся глубина ('+p.quality.horizon_hours+' ч): '+Object.entries(p.quality.horizon_counts).map(([k,v])=>(iptvQualityLabels[k]||k)+': '+fmt(v)).join(' · '):'');
         renderStandalone();standaloneStatus('');
     }catch(e){standaloneStatus(e.message)}
