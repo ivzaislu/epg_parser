@@ -87,6 +87,24 @@ class ExtensionTests(unittest.TestCase):
         self.put('yandex','1',prefix='Other')
         self.assertEqual(self.plans(),[])
 
-    def test_competing_singleton_blocks_plan(self):
+    def test_fully_matching_singletons_extend_group_together(self):
         self.put('tricolor','4')
+        plans=self.plans()
+        self.assertEqual(len(plans),1)
+        p=plans[0]
+        self.assertTrue(p['auto'])
+        self.assertTrue(p['combination'])
+        self.assertEqual(p['pair_count'],6)
+        self.assertEqual(p['keep'],'yandex.1')
+        self.assertEqual(p['priority'],['tricolor.2','yandex.1','tricolor.4','yandex.3'])
+        merged=apply(self.groups,self.cfg,self.request(),self.now)[0]
+        self.assertEqual(len(merged['members']),4)
+        self.assertEqual(self.groups.merge_history()[0]['mode'],'combine_auto')
+        restored=self.groups.undo_merge(self.groups.merge_history()[0]['id'])
+        self.assertEqual(sorted(len(g['members']) for g in restored),[1,1,2])
+
+    def test_unresolved_competing_singleton_still_blocks_plan(self):
+        self.put('tricolor','4')
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET title='Regional news' WHERE channel='tricolor.4' AND start=(SELECT MIN(start) FROM programmes WHERE channel='tricolor.4')")
         self.assertEqual(self.plans(),[])
