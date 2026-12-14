@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from core.progress import collection_scope,effective_scope
 
 
-def demands(epg,config,known):
+def demands(epg,config,known,standalone=None):
     """Deduplicate actual export targets across profiles in one read snapshot.
 
     Unresolved/held/disabled/conflicting entries are excluded by the existing
@@ -17,12 +17,15 @@ def demands(epg,config,known):
     result={}
     with epg.store.db() as db:
         db.execute('BEGIN')
-        ids=[r[0] for r in db.execute('SELECT id FROM iptv_playlists ORDER BY id')]
-        for pid in ids:
-            report,mapping,_=epg.plan(db,pid,config,known)
-            days=report['options']['forward_days']+1
-            for rid in mapping:
-                result[rid]=max(result.get(rid,0),days)
+        planners=[(epg,'iptv_playlists')]
+        if standalone is not None: planners.append((standalone,'standalone_epg_profiles'))
+        for planner,table in planners:
+            ids=[r[0] for r in db.execute('SELECT id FROM '+table+' ORDER BY id')]
+            for pid in ids:
+                report,mapping,_=planner.plan(db,pid,config,known)
+                days=report['options']['forward_days']+1
+                for rid in mapping:
+                    result[rid]=max(result.get(rid,0),days)
     return result
 
 

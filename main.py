@@ -32,6 +32,7 @@ from core.quality_history import report as quality_history_report
 from core.iptv_playlists import PlaylistLibrary, parse as parse_playlist, MAX_BYTES as MAX_PLAYLIST_BYTES
 from core.iptv_matches import PlaylistMatches
 from core.iptv_epg import PlaylistEPG
+from core.standalone_epg import StandaloneEPG
 from core.recovery import Recovery
 from core.overview import Overview
 from core.quality import Quality
@@ -68,6 +69,7 @@ channel_groups=ChannelGroups(store)
 playlists=PlaylistLibrary(store)
 playlist_matches=PlaylistMatches(channel_groups)
 playlist_epg=PlaylistEPG(playlist_matches)
+standalone_epg=StandaloneEPG(playlist_matches)
 picons=Picons(store,DATA/'picons')
 export_cache=ExportCache(store.path,picons.root)
 overview=Overview(store,DATA)
@@ -211,7 +213,7 @@ def collect(names,target=None,manual=False):
         needed={}
         if not target and (not manual or len(names)>1):
             try:
-                needed=profile_demands(playlist_epg,c,REGISTRY)
+                needed=profile_demands(playlist_epg,c,REGISTRY,standalone_epg)
             except Exception:
                 # A profile failure must not stop ordinary collection.
                 log.exception('EPG profile demand unavailable; retaining normal collection queue')
@@ -798,6 +800,75 @@ def channel_lookup(name: str='',tvg_id: str=''):
 # IPTV files are local data; never fetch URLs from uploaded playlists.
 def playlist_json(data):
     return JSONResponse(data,headers={'Cache-Control':'no-store'})
+
+@app.get('/api/epg/profiles')
+def standalone_list():
+    return playlist_json({'profiles':standalone_epg.list()})
+
+
+@app.post('/api/epg/profiles')
+async def standalone_create(request: Request):
+    data=await channel_group_body(request)
+    try:
+        if not isinstance(data,dict) or set(data)!={'name'}: raise ValueError('Укажите название')
+        disk_guard(settings())
+        return playlist_json(await run_in_threadpool(standalone_epg.create,data['name']))
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+    except StorageFailure as exc: raise HTTPException(503,str(exc))
+
+
+@app.get('/api/epg/profiles/{profile_id}')
+def standalone_report(profile_id: str,request: Request):
+    try:
+        result=standalone_epg.report(profile_id,settings(),tuple(REGISTRY))
+        base=export_base(request)+'/epg/profiles/'+profile_id+'.xml'
+        return playlist_json({**result,'xml_url':base,'gzip_url':base+'.gz'})
+    except KeyError: raise HTTPException(404,'Профиль не найден')
+
+
+@app.put('/api/epg/profiles/{profile_id}')
+async def standalone_update(profile_id: str,request: Request):
+    # Bounded streaming body, sufficient for 500 channel selections.
+    payload=bytearray()
+    async for chunk in request.stream():
+        if len(payload)+len(chunk)>512*1024: raise HTTPException(413,'Слишком большой профиль')
+        payload.extend(chunk)
+    try:
+        data=json.loads(payload)
+        disk_guard(settings())
+        return playlist_json(await run_in_threadpool(standalone_epg.update,profile_id,data,settings()))
+    except KeyError: raise HTTPException(404,'Профиль не найден')
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+    except StorageFailure as exc: raise HTTPException(503,str(exc))
+
+
+@app.delete('/api/epg/profiles/{profile_id}')
+def standalone_delete(profile_id: str,revision: int):
+    try:
+        disk_guard(settings())
+        return playlist_json(standalone_epg.delete(profile_id,revision))
+    except KeyError: raise HTTPException(404,'Профиль не найден')
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except StorageFailure as exc: raise HTTPException(503,str(exc))
+
+
+def prepare_standalone_epg(request,pid):
+    cfg=settings();now=datetime.now(timezone.utc);base=cfg.get('export_base_url','') or str(request.base_url).rstrip('/')
+    context=('standalone',pid,base,archive_cutoff(0,now),json.dumps(cfg,sort_keys=True),tuple(sorted(REGISTRY)))
+    return context,lambda:standalone_epg.xml(pid,cfg,tuple(REGISTRY),now,lambda cid:export_picon(base,cid))
+
+
+@app.get('/epg/profiles/{profile_id}.xml')
+@app.get('/epg/profiles/{profile_id}.xml.gz')
+def standalone_xml(profile_id: str,request: Request):
+    compressed=request.url.path.endswith('.gz')
+    try:
+        data=export_cache.get(lambda:prepare_standalone_epg(request,profile_id),compressed=compressed)
+        return Response(data,media_type='application/gzip' if compressed else 'application/xml',
+                        headers={'Cache-Control':'no-cache'})
+    except KeyError: raise HTTPException(404,'Профиль не найден')
+
 
 @app.get('/api/iptv/playlists')
 def iptv_list():
