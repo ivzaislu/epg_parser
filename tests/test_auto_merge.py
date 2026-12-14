@@ -454,3 +454,14 @@ class AutoMergeTests(unittest.TestCase):
         report=preview(self.groups,self.config,self.now)
         self.assertEqual(report['shifted_competitors'],2)
         self.assertFalse(report['plans'])
+
+
+    def test_corrected_channel_is_visible_but_cannot_merge_or_compete(self):
+        self.put('yandex','3','Same')
+        self.groups.update('yandex.3',{'name':'','aliases':[],'tvg_ids':[],'revision':0,'time_offset_minutes':-180})
+        report=preview(self.groups,self.config,self.now)
+        self.assertEqual(len(report['plans']),1)
+        self.assertEqual(report['plans'][0]['ids'],['tricolor.2','yandex.1'])
+        self.assertTrue(report['plans'][0]['auto'])
+        self.assertEqual(len(report['review']),2)
+        self.assertTrue(all(r['reason']=='time_correction' and not r['manual'] for r in report['review']))

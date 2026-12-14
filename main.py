@@ -1125,7 +1125,7 @@ async def update_picons(request: Request):
 
 def guide_snapshot(cfg,ids):
     router=GroupRouter(channel_groups,cfg,REGISTRY,targets=ids) if routing_enabled(cfg) else None
-    return store.snapshot(cfg.get('archive_days',7),router=router)[1]
+    return store.snapshot(cfg.get('archive_days',7),router=router,corrected=True)[1]
 
 @app.get('/api/programmes')
 def programmes(channel: str):

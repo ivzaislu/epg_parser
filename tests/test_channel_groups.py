@@ -197,3 +197,48 @@ class ChannelGroupTests(unittest.TestCase):
         group=self.groups.merge(data)
         self.assertEqual(len(group['members']),4)
         self.assertEqual(len(self.groups.undo_merge(self.groups.merge_history()[0]['id'])),3)
+
+
+    def test_individual_time_offset_is_reversible_and_raw_unchanged(self):
+        cid='yandex.29'
+        raw=self.store.snapshot(now=self.now)
+        saved=self.groups.update(cid,self.data(name='',aliases=[],tvg_ids=[],time_offset_minutes=-180))
+        self.assertEqual(saved['members'][0]['time_offset_minutes'],-180)
+        self.assertEqual(self.store.snapshot(now=self.now),raw)
+        ch,rows=self.store.snapshot(now=self.now,corrected=True)
+        for row in rows:
+            expected=self.now-timedelta(hours=3) if row[0]==cid else self.now
+            self.assertEqual(datetime.fromisoformat(row[1]),expected)
+            self.assertEqual(datetime.fromisoformat(row[2]),expected+timedelta(hours=1))
+        from xml.etree import ElementTree as ET
+        tree=ET.fromstring(self.store.xml({'yandex','tricolor'},now=self.now))
+        event=next(p for p in tree.findall('programme') if p.get('channel')==cid)
+        self.assertEqual(event.get('start'),(self.now-timedelta(hours=3)).strftime('%Y%m%d%H%M%S +0000'))
+        with self.assertRaises(Conflict):
+            self.groups.merge({'groups':[{'id':cid,'revision':1},{'id':'tricolor.18_2x2','revision':0}],
+                               'keep':cid,'priority':[cid,'tricolor.18_2x2']})
+        # Other edits without the new field preserve the correction.
+        saved=self.groups.update(cid,self.data(name='',aliases=[],tvg_ids=[],revision=1))
+        self.assertEqual(saved['members'][0]['time_offset_minutes'],-180)
+        self.groups.update(cid,self.data(name='',aliases=[],tvg_ids=[],revision=2,time_offset_minutes=0))
+        self.assertEqual(self.store.snapshot(now=self.now,corrected=True),raw)
+
+    def test_offset_validation_and_archive_boundary(self):
+        cid='yandex.29'
+        cutoff=self.now.replace(hour=0,minute=0,second=0,microsecond=0)-timedelta(days=7)
+        self.store.put('yandex',Channel('29','2x2'),(cutoff-timedelta(days=1)).date(),
+                       [Programme(cutoff-timedelta(hours=2),'Previous day',cutoff-timedelta(hours=1))])
+        for bad in (True,721,-721,1.5,'180',None):
+            with self.assertRaises(ValueError):
+                self.groups.update(cid,self.data(time_offset_minutes=bad))
+        self.groups.update(cid,self.data(name='',aliases=[],tvg_ids=[],time_offset_minutes=180))
+        raw=self.store.snapshot(now=self.now)[1]
+        corrected=self.store.snapshot(now=self.now,corrected=True)[1]
+        self.assertFalse(any(r[3]=='Previous day' for r in raw))
+        event=next(r for r in corrected if r[3]=='Previous day')
+        self.assertEqual(datetime.fromisoformat(event[1]),cutoff+timedelta(hours=1))
+        self.groups.update(cid,self.data(name='',aliases=[],tvg_ids=[],revision=1,time_offset_minutes=0))
+        self.groups.merge({'groups':[{'id':cid,'revision':2},{'id':'tricolor.18_2x2','revision':0}],
+                           'keep':cid,'priority':[cid,'tricolor.18_2x2']})
+        with self.assertRaises(ValueError):
+            self.groups.update(cid,self.data(revision=3,time_offset_minutes=-180))

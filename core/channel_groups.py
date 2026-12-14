@@ -86,8 +86,8 @@ class ChannelGroups:
     @staticmethod
     def _raw(db):
         return {r[0]:{'id':r[0],'source':r[1],'name':r[2],
-                      'logo':r[3],'name_verified':bool(r[4])}
-                for r in db.execute('SELECT id,source,name,logo,name_verified FROM channels ORDER BY id')}
+                      'logo':r[3],'name_verified':bool(r[4]),**({'time_offset_minutes':r[5]} if r[5] else {})}
+                for r in db.execute('SELECT c.id,c.source,c.name,c.logo,c.name_verified,o.minutes FROM channels c LEFT JOIN channel_time_offsets o ON o.channel=c.id ORDER BY c.id')}
 
     @staticmethod
     def _view(group_id,custom,primary,revision,members,aliases):
@@ -122,8 +122,12 @@ class ChannelGroups:
             return self._list(db)
 
     def update(self,group_id,data,reserved_sources=()):
-        if not isinstance(data,dict) or set(data) not in ({'name','aliases','tvg_ids','revision'},{'name','aliases','tvg_ids','revision','priority'}):
+        required={'name','aliases','tvg_ids','revision'}
+        if not isinstance(data,dict) or not required<=set(data) or set(data)-required-{'priority','time_offset_minutes'}:
             raise ValueError('Некорректные поля редактора')
+        offset=data.get('time_offset_minutes',0)
+        if type(offset) is not int or not -720<=offset<=720:
+            raise ValueError('Поправка времени: целое число минут от -720 до +720')
         revision=data['revision']
         if type(revision) is not int or revision<0:
             raise ValueError('Некорректная версия записи')
@@ -140,6 +144,17 @@ class ChannelGroups:
                 raise KeyError(group_id)
             if revision!=group['revision']:
                 raise Conflict('Запись уже изменилась. Откройте редактор заново.')
+            if 'time_offset_minutes' in data:
+                if (len(group['members'])!=1 or group['members'][0]['id']!=group_id
+                        or group['members'][0].get('missing') or group['members'][0]['source'] not in ('yandex','tricolor')):
+                    raise ValueError('Поправка доступна только для отдельного исходного канала')
+                previous=group['members'][0].get('time_offset_minutes',0)
+                if previous!=offset:
+                    if offset:
+                        db.execute('INSERT INTO channel_time_offsets VALUES (?,?) ON CONFLICT(channel) DO UPDATE SET minutes=excluded.minutes',(group_id,offset))
+                    else:
+                        db.execute('DELETE FROM channel_time_offsets WHERE channel=?',(group_id,))
+                    db.execute('DELETE FROM logical_pair_evidence WHERE left_id=? OR right_id=?',(group_id,group_id))
             priority=self._priority(data.get('priority',[m['id'] for m in group['members']]),group['members'])
             prefixes={key(s)+'.' for s in reserved_sources}|{key(m['source'])+'.' for m in raw.values()}|{'tv.'}
             existing={key(rid) for rid in raw}|{key(r['id']) for r in rows}
@@ -237,6 +252,8 @@ class ChannelGroups:
         if any(gid not in rows or rows[gid]['revision']!=rev for gid,rev in requested.items()):
             raise Conflict('Состав или версии каналов изменились. Обновите список.')
         groups=[rows[keep]]+[rows[gid] for gid in requested if gid!=keep]
+        if any(m.get('time_offset_minutes') for g in groups for m in g['members']):
+            raise Conflict('Канал с индивидуальной поправкой времени нельзя объединить. Сначала сбросьте поправку.')
         if any(len(g['members'])>1 for g in groups):
             if len(groups[0]['members'])<2:
                 raise ValueError('При объединении групп сохраняйте ID существующей группы')

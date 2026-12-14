@@ -28,6 +28,7 @@ def pair_id(item):
 def identity_blocker(item,groups,config,assignments,*,extension=False):
     a,b=(groups[i] for i in pair_id(item))
     ma,mb=a['members'][0],b['members'][0]
+    if ma.get('time_offset_minutes') or mb.get('time_offset_minutes'): return 'time_correction'
     sources={ma['source'],mb['source']}
     if not sources or not sources<={'yandex','tricolor'} or (not extension and len(sources)!=2): return 'source_pair'
     if not ma['name_verified'] or not mb['name_verified']: return 'unverified_name'
@@ -286,7 +287,11 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
     excluded=set(channel_groups.exclusions(db))
     held=holds(db)
     rejected,shifted=(set(),set()) if report['truncated'] else classify_edges(edges,groups,config,assignments,db,now,held)
-    nonblocking=rejected|shifted
+    # Explicitly corrected channels are independent by user choice; raw
+    # comparisons stay visible but cannot compete for a merge.
+    corrected={g['id'] for g in groups.values() if any(m.get('time_offset_minutes') for m in g['members'])}
+    corrected_edges={ids for ids in edges if corrected.intersection(ids)}
+    nonblocking=rejected|shifted|corrected_edges
     active=[ids for ids in edges if ids not in nonblocking]
     degree=Counter(i for ids in active for i in ids)
     ignored=Counter(i for ids in nonblocking for i in ids)
@@ -394,6 +399,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
         if report['truncated']: reason='scan_limit'
         elif ids in eligible_ids: reason='batch_limit'
         elif any(i in held for i in ids): reason='held'
+        elif ids in corrected_edges: reason='time_correction'
         elif ids in rejected: reason='refuted_competitor'
         elif ids in shifted: reason='shifted_competitor'
         elif any(degree[i]!=1 for i in ids): reason='ambiguous'
@@ -409,7 +415,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
                        'diagnostic':diagnostic_metrics(s),'shift':s['shift'],'shift_left':item['left'],'shift_right':item['right'],
                        'manual':all(g['members'] and all(not m.get('missing') for m in g['members']) for g in (a,b))
                                 and sum(len(g['members']) for g in (a,b))<=50
-                                and not any(i in held for i in ids) and s['status']!='different'
+                                and ids not in corrected_edges and not any(i in held for i in ids) and s['status']!='different'
                                 and not any(i['schedule']['shift'] or i['schedule']['status']=='different' or i['schedule']['conflicts'] for i in items.values())})
     review.sort(key=lambda r:(r['match_reason']!='name',ranks[r['status']],-(r['percent'] or 0),r['ids']))
     blockers=Counter(p['auto_blocker'] for p in plans if not p['auto'])

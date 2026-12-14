@@ -16,6 +16,7 @@ class Store:
             c.executescript('''CREATE TABLE IF NOT EXISTS channels(id TEXT PRIMARY KEY, source TEXT, name TEXT);
             CREATE TABLE IF NOT EXISTS programmes(channel TEXT, day TEXT, start TEXT, stop TEXT, title TEXT, description TEXT, category TEXT, PRIMARY KEY(channel,day,start));
             CREATE TABLE IF NOT EXISTS schedule_updates(channel TEXT, day TEXT, updated_at TEXT NOT NULL, PRIMARY KEY(channel,day));
+            CREATE TABLE IF NOT EXISTS channel_time_offsets(channel TEXT PRIMARY KEY, minutes INTEGER NOT NULL CHECK(minutes BETWEEN -720 AND 720 AND minutes<>0));
             CREATE TABLE IF NOT EXISTS source_catalogues(source TEXT PRIMARY KEY, discovered_at TEXT NOT NULL, scope TEXT NOT NULL, ids TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS source_runs(id INTEGER PRIMARY KEY, source TEXT NOT NULL, finished_at TEXT NOT NULL, payload TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS source_runs_lookup ON source_runs(source,id);
@@ -120,12 +121,18 @@ class Store:
         with self.db() as c:
             c.execute('UPDATE channels SET name=?,name_verified=1 WHERE id=?',(name,cid))
 
-    def snapshot(self, archive_days=7, now=None, *, router=None):
+    def snapshot(self, archive_days=7, now=None, *, router=None, corrected=False):
         with self.db() as c:
             c.execute('BEGIN')
             ch=c.execute('SELECT id,source,name,logo FROM channels ORDER BY id').fetchall()
             cutoff=archive_cutoff(archive_days,now)
-            rows=c.execute('SELECT channel,start,stop,title,description,category,day,subtitle,episode,rating,image FROM programmes WHERE start>=? OR stop>? ORDER BY channel,start,day DESC',(cutoff,cutoff)).fetchall()
+            offsets=dict(c.execute('SELECT channel,minutes FROM channel_time_offsets')) if corrected else {}
+            # Read enough retained raw data for positive corrections at
+            # the archive boundary. Never extend raw archive retention.
+            earliest=(datetime.fromisoformat(cutoff)-timedelta(minutes=max([0,*offsets.values()]))).isoformat()
+            rows=c.execute('SELECT channel,start,stop,title,description,category,day,subtitle,episode,rating,image FROM programmes WHERE start>=? OR stop>? ORDER BY channel,start,day DESC',(earliest,earliest)).fetchall()
+            if earliest!=cutoff:
+                rows=[r for r in rows if r[0] in offsets or r[1]>=cutoff or (r[2] and r[2]>cutoff)]
             if router is not None:
                 rows=router(c,ch,rows)
         seen=set(); result=[]
@@ -145,6 +152,11 @@ class Store:
                     gap=datetime.fromisoformat(nxt)-datetime.fromisoformat(start)
                     if timedelta(0)<gap<=timedelta(hours=6):
                         stop=nxt
+            if cid in offsets:
+                delta=timedelta(minutes=offsets[cid])
+                start=(datetime.fromisoformat(start)+delta).isoformat()
+                stop=(datetime.fromisoformat(stop)+delta).isoformat() if stop else None
+                if start<cutoff and (stop is None or stop<=cutoff): continue
             normalized.append((cid,start,stop,title,desc,cat,subtitle,episode,rating,image_url(image)))
         return ch,normalized
     def prune(self, archive_days=7, now=None):
@@ -152,8 +164,8 @@ class Store:
         with self.db() as c:
             c.execute('DELETE FROM programmes WHERE start<? AND (stop IS NULL OR stop<=?)',(cutoff,cutoff))
             c.execute('DELETE FROM schedule_updates WHERE NOT EXISTS (SELECT 1 FROM programmes p WHERE p.channel=schedule_updates.channel AND p.day=schedule_updates.day)')
-    def xml(self,enabled,picon_url=None,remote_channel_icons=True,channel_filter=None,archive_days=7,now=None,*,router=None):
-        channels,rows=self.snapshot(archive_days,now,router=router); allowed={c[0] for c in channels if c[1] in enabled and (channel_filter is None or channel_filter(c[0],c[1]))}
+    def xml(self,enabled,picon_url=None,remote_channel_icons=True,channel_filter=None,archive_days=7,now=None,*,router=None,corrected=True):
+        channels,rows=self.snapshot(archive_days,now,router=router,corrected=corrected); allowed={c[0] for c in channels if c[1] in enabled and (channel_filter is None or channel_filter(c[0],c[1]))}
         root=ET.Element('tv',{'generator-info-name':'Modular EPG'})
         for cid,source,name,logo in channels:
             if cid in allowed:

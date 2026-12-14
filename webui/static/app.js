@@ -191,6 +191,7 @@ function renderChannels(){
         pic.append(piconImg(member));
         name.append(el('b',g.name),el('small',g.id,'channel-raw-id'));
         if(g.hold)name.append(el('small','Независимый режим · контроль качества','duplicate-warning'));
+        if(member?.time_offset_minutes)name.append(el('small','Поправка времени: '+(member.time_offset_minutes>0?'+':'')+fmt(member.time_offset_minutes)+' мин','duplicate-warning'));
         if(g.custom_name&&member&&g.custom_name!==member.name)name.append(el('small','У поставщика: '+member.name));
         else if(member&&!member.name_verified)name.append(el('small','Название не подтверждено'));
         for(const [i,m] of g.members.entries()){src.append(el('div',sourceTitle(m.source)+(g.members.length>1?(i===0?' · основной':' · резерв '+i):'')),el('small',m.id+(m.enabled?'':' · выключен')))}
@@ -212,6 +213,8 @@ function channelEditorError(message){const out=$('channel-editor-error');out.tex
 function openChannelEditor(group){
     editingChannel=group;channelEditorError('');
     $('channel-editor-id').textContent=group.id;
+    $('channel-time-offset-field').hidden=!(group.members.length===1&&group.members[0].id===group.id&&!group.members[0].missing&&['yandex','tricolor'].includes(group.members[0].source));
+    $('channel-time-offset').value=String(group.members[0]?.time_offset_minutes||0);
     $('channel-editor-name').value=group.custom_name;
     $('channel-editor-name').placeholder=group.members.find(m=>m.id===group.primary)?.name||group.name;
     $('channel-editor-aliases').value=group.aliases.join('\n');
@@ -223,7 +226,7 @@ function openChannelEditor(group){
 function closeChannelEditor(){
     if(channelEditorBusy)return;
     const g=editingChannel;
-    const dirty=g&&($('channel-editor-name').value!==g.custom_name||$('channel-editor-aliases').value!==g.aliases.join('\n')||$('channel-editor-tvg').value!==g.tvg_ids.join('\n')||editingPriority.join('\n')!==g.members.map(m=>m.id).join('\n'));
+    const dirty=g&&((!$('channel-time-offset-field').hidden&&$('channel-time-offset').value!==String(g.members[0]?.time_offset_minutes||0))||$('channel-editor-name').value!==g.custom_name||$('channel-editor-aliases').value!==g.aliases.join('\n')||$('channel-editor-tvg').value!==g.tvg_ids.join('\n')||editingPriority.join('\n')!==g.members.map(m=>m.id).join('\n'));
     if(!dirty||confirm('Закрыть редактор без сохранения?')){$('channel-editor').close();editingChannel=null}
 }
 $('channel-editor-close').onclick=closeChannelEditor;
@@ -232,18 +235,23 @@ $('channel-editor-save').onclick=async()=>{
     if(!editingChannel||channelEditorBusy)return;
     const values=id=>$(id).value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
     const g=editingChannel,data={name:$('channel-editor-name').value,aliases:values('channel-editor-aliases'),tvg_ids:values('channel-editor-tvg'),revision:g.revision,priority:editingPriority.slice()};
+    if(!$('channel-time-offset-field').hidden){
+        const input=$('channel-time-offset'),offset=Number(input.value);
+        if(input.value.trim()===''||!Number.isInteger(offset)||offset<-720||offset>720){channelEditorError('Поправка: целое число минут от -720 до +720');return}
+        data.time_offset_minutes=offset;
+    }
     channelEditorBusy=true;channelEditorError('');
     $('channel-editor-save').disabled=true;$('channel-editor-close').disabled=true;
-    for(const id of ['channel-editor-name','channel-editor-aliases','channel-editor-tvg'])$(id).disabled=true;
+    for(const id of ['channel-editor-name','channel-editor-aliases','channel-editor-tvg','channel-time-offset'])$(id).disabled=true;
     try{
         const saved=await (await api('/api/channel-groups/'+encodeURIComponent(g.id),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).json();
         editingChannel=null;$('channel-editor').close();
         libraryData=libraryData.map(row=>row.id===saved.id?saved:row);renderChannels();
         feedback('Настройки телеканала сохранены');await loadChannelLibrary();
     }catch(e){if($('channel-editor').open)channelEditorError(e.message);else feedback(e.message)}
-    finally{channelEditorBusy=false;$('channel-editor-save').disabled=false;$('channel-editor-close').disabled=false;for(const id of ['channel-editor-name','channel-editor-aliases','channel-editor-tvg'])$(id).disabled=false}
+    finally{channelEditorBusy=false;$('channel-editor-save').disabled=false;$('channel-editor-close').disabled=false;for(const id of ['channel-editor-name','channel-editor-aliases','channel-editor-tvg','channel-time-offset'])$(id).disabled=false}
 };
-function canSelectChannel(g){return !g.hold&&g.members.length>0&&g.members.some(m=>m.id===g.id)&&g.members.every(m=>!m.missing)}
+function canSelectChannel(g){return !g.hold&&g.members.length>0&&g.members.some(m=>m.id===g.id)&&g.members.every(m=>!m.missing&&!m.time_offset_minutes)}
 function selectedMemberCount(){return libraryData.filter(g=>channelSelection.has(g.id)).reduce((n,g)=>n+g.members.length,0)}
 function updateChannelSelection(){
     const count=selectedMemberCount();
@@ -483,7 +491,7 @@ function batchButtons(){
     $('channel-auto-apply').disabled=batchBusy||!batchPlans.some(p=>p.auto);
     for(const id of ['channel-batch-refresh','channel-batch-select'])$(id).disabled=batchBusy
 }
-const autoBlockerLabels={source_pair:'Один источник или неподдерживаемая пара',unverified_name:'Имя поставщика не подтверждено',name_or_shift:'Несовместимые названия / часовой сдвиг',renamed_pending:'Разные названия: нужны независимые подтверждения',renamed_schedule:'Разные названия: недостаточно строгого совпадения',variant_schedule:'Вариант названия: недостаточно строгого совпадения',component_size:'Слишком много участников',missing_member:'Исходный канал отсутствует',missing_link:'Нет прямого сравнения участников',excluded_link:'Пара исключена',custom_metadata:'Пользовательские настройки канала',source_scope:'Источник выключен или разные часовые пояса',region:'Региональная привязка требует проверки',schedule:'Недостаточно строгих доказательств расписания',history_pending:'Ожидаются независимые подтверждения',few_days:'Недостаточно дней исходного сбора',stale_scope:'Нет отметки сбора в текущей области',stale_data:'Устаревшие исходные расписания',fresh_overlap:'Недостаточно совпадений в отдельном свежем периоде',invalid_stamp:'Некорректная отметка сбора',member_evidence:'Недостаточно данных участника группы'};
+const autoBlockerLabels={time_correction:'Индивидуальная поправка времени · отдельный канал',source_pair:'Один источник или неподдерживаемая пара',unverified_name:'Имя поставщика не подтверждено',name_or_shift:'Несовместимые названия / часовой сдвиг',renamed_pending:'Разные названия: нужны независимые подтверждения',renamed_schedule:'Разные названия: недостаточно строгого совпадения',variant_schedule:'Вариант названия: недостаточно строгого совпадения',component_size:'Слишком много участников',missing_member:'Исходный канал отсутствует',missing_link:'Нет прямого сравнения участников',excluded_link:'Пара исключена',custom_metadata:'Пользовательские настройки канала',source_scope:'Источник выключен или разные часовые пояса',region:'Региональная привязка требует проверки',schedule:'Недостаточно строгих доказательств расписания',history_pending:'Ожидаются независимые подтверждения',few_days:'Недостаточно дней исходного сбора',stale_scope:'Нет отметки сбора в текущей области',stale_data:'Устаревшие исходные расписания',fresh_overlap:'Недостаточно совпадений в отдельном свежем периоде',invalid_stamp:'Некорректная отметка сбора',member_evidence:'Недостаточно данных участника группы'};
 function renderBatch(){
     const body=$('channel-batch-rows');body.replaceChildren();
     for(const [i,p] of batchPlans.entries()){
