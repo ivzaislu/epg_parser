@@ -244,6 +244,7 @@ async function loadChannelLibrary(){
     catch(e){if(seq===librarySeq)$('channel-count').textContent='Не удалось загрузить список: '+e.message;throw e}
 }
 function channelEditorError(message){const out=$('channel-editor-error');out.textContent=message;out.hidden=!message}
+let editingAutoQuality=false;
 function openChannelEditor(group){
     if(channelEditorBusy)return;
     if(!$('channel-editor').hidden){
@@ -258,6 +259,7 @@ function openChannelEditor(group){
     $('channel-editor-name').placeholder=group.members.find(m=>m.id===group.primary)?.name||group.name;
     $('channel-editor-aliases').value=group.aliases.join('\n');
     $('channel-editor-tvg').value=group.tvg_ids.join('\n');
+    editingAutoQuality=group.auto_quality===true;
     editingPriority=group.members.map(m=>m.id);renderChannelPriority();
     $('channel-priority-hint').hidden=group.members.length<2;$('channel-editor-split').hidden=group.members.length<2;
     $('channel-editor').hidden=false;
@@ -269,7 +271,7 @@ function openChannelEditor(group){
 function closeChannelEditor(){
     if(channelEditorBusy)return;
     const g=editingChannel;
-    const dirty=g&&((!$('channel-time-offset-field').hidden&&$('channel-time-offset').value!==String(g.members[0]?.time_offset_minutes||0))||$('channel-editor-name').value!==g.custom_name||$('channel-editor-aliases').value!==g.aliases.join('\n')||$('channel-editor-tvg').value!==g.tvg_ids.join('\n')||editingPriority.join('\n')!==g.members.map(m=>m.id).join('\n'));
+    const dirty=g&&((!$('channel-time-offset-field').hidden&&$('channel-time-offset').value!==String(g.members[0]?.time_offset_minutes||0))||$('channel-editor-name').value!==g.custom_name||$('channel-editor-aliases').value!==g.aliases.join('\n')||$('channel-editor-tvg').value!==g.tvg_ids.join('\n')||editingPriority.join('\n')!==g.members.map(m=>m.id).join('\n')||editingAutoQuality!==(g.auto_quality===true));
     if(!dirty||confirm('Закрыть редактор без сохранения?')){hideChannelEditor();editingChannel=null}
 }
 let editorScroll=0;
@@ -283,6 +285,7 @@ $('channel-editor-save').onclick=async()=>{
     if(!editingChannel||channelEditorBusy)return;
     const values=id=>$(id).value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
     const g=editingChannel,data={name:$('channel-editor-name').value,aliases:values('channel-editor-aliases'),tvg_ids:values('channel-editor-tvg'),revision:g.revision,priority:editingPriority.slice()};
+    if(g.members.length>1)data.auto_quality=editingAutoQuality;
     if(!$('channel-time-offset-field').hidden){
         const input=$('channel-time-offset'),offset=Number(input.value);
         if(input.value.trim()===''||!Number.isInteger(offset)||offset<-720||offset>720){channelEditorError('Поправка: целое число минут от -720 до +720');return}
@@ -313,6 +316,15 @@ $('channel-selection-clear').onclick=()=>{channelSelection.clear();renderChannel
 function renderChannelPriority(){
     const root=$('channel-editor-members');root.replaceChildren();
     if(!editingChannel)return;
+    if(editingPriority.length>1){
+        const label=el('label',undefined,'channel-priority-row'),check=document.createElement('input');
+        check.type='checkbox';check.checked=editingAutoQuality;check.disabled=channelEditorBusy;
+        check.onchange=()=>{if(!channelEditorBusy)editingAutoQuality=check.checked};
+        label.append(check,el('span','Автоматически выбирать более качественный источник'));root.append(label);
+        const q=editingChannel.quality_review||{},statuses={insufficient:'Недостаточно свежих данных',comparable:'Качество сопоставимо',identity_unverified:'Совпадение расписаний требует проверки',ineligible:'Несовместимые настройки',held:'Группа под защитой',cooldown:'Пауза после смены источника',awaiting_independent:'Ожидается независимое подтверждение',promoted:'Основной источник изменён'};
+        if(q.status&&statuses[q.status])root.append(el('small',statuses[q.status]+(q.margin!=null?' · '+fmt(q.margin)+' балл.':'')+(q.checked_at?' · '+q.checked_at.slice(0,16).replace('T',' ')+' UTC':'')));
+        root.append(el('small','Ручная перестановка выключает автоматический режим; его можно включить снова.'));
+    }
     for(const [i,id] of editingPriority.entries()){
         const m=editingChannel.members.find(x=>x.id===id),row=el('div',undefined,'channel-priority-row'),info=el('div');
         info.append(el('b',sourceTitle(m.source)+(i===0?' · основной':' · резерв '+i)),el('small',m.id+' · '+m.name+(m.enabled?'':' · выключен')));
@@ -320,7 +332,7 @@ function renderChannelPriority(){
         for(const [delta,label] of [[-1,'↑'],[1,'↓']]){
             const b=el('button',label,'secondary');b.type='button';b.disabled=i+delta<0||i+delta>=editingPriority.length||channelEditorBusy;
             b.setAttribute('aria-label',delta<0?'Повысить приоритет':'Понизить приоритет');
-            b.onclick=()=>{if(channelEditorBusy)return;[editingPriority[i],editingPriority[i+delta]]=[editingPriority[i+delta],editingPriority[i]];renderChannelPriority()};row.append(b);
+            b.onclick=()=>{if(channelEditorBusy)return;[editingPriority[i],editingPriority[i+delta]]=[editingPriority[i+delta],editingPriority[i]];editingAutoQuality=false;renderChannelPriority()};row.append(b);
         }
         root.append(row)
     }

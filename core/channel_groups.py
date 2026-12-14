@@ -81,7 +81,12 @@ class ChannelGroups:
             CREATE TABLE IF NOT EXISTS logical_group_audit (
                 id INTEGER PRIMARY KEY CHECK(id=1), checked_at TEXT NOT NULL, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS logical_group_holds (
-                group_id TEXT PRIMARY KEY, held_at TEXT NOT NULL, reason TEXT NOT NULL);''')
+                group_id TEXT PRIMARY KEY, held_at TEXT NOT NULL, reason TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS logical_quality_policy (
+                group_id TEXT PRIMARY KEY REFERENCES logical_channels(id) ON DELETE CASCADE,
+                enabled INTEGER NOT NULL, member_order TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS logical_quality_run (
+                id INTEGER PRIMARY KEY CHECK(id=1), checked_at TEXT NOT NULL, cursor TEXT NOT NULL);''')
             db.execute('BEGIN IMMEDIATE')
             if 'priority' not in {r[1] for r in db.execute('PRAGMA table_info(logical_members)')}:
                 db.execute('ALTER TABLE logical_members ADD COLUMN priority INTEGER NOT NULL DEFAULT 0')
@@ -133,8 +138,10 @@ class ChannelGroups:
 
     def update(self,group_id,data,reserved_sources=()):
         required={'name','aliases','tvg_ids','revision'}
-        if not isinstance(data,dict) or not required<=set(data) or set(data)-required-{'priority','time_offset_minutes'}:
+        if not isinstance(data,dict) or not required<=set(data) or set(data)-required-{'priority','time_offset_minutes','auto_quality'}:
             raise ValueError('Некорректные поля редактора')
+        if 'auto_quality' in data and type(data['auto_quality']) is not bool:
+            raise ValueError('Некорректный режим качества')
         offset=data.get('time_offset_minutes',0)
         if type(offset) is not int or not -720<=offset<=720:
             raise ValueError('Поправка времени: целое число минут от -720 до +720')
@@ -165,7 +172,10 @@ class ChannelGroups:
                     else:
                         db.execute('DELETE FROM channel_time_offsets WHERE channel=?',(group_id,))
                     db.execute('DELETE FROM logical_pair_evidence WHERE left_id=? OR right_id=?',(group_id,group_id))
-            priority=self._priority(data.get('priority',[m['id'] for m in group['members']]),group['members'])
+            previous_order=[m['id'] for m in group['members']]
+            priority=self._priority(data.get('priority',previous_order),group['members'])
+            if data.get('auto_quality') and len(priority)<2:
+                raise ValueError('Автоматическое качество доступно только для группы')
             prefixes={key(s)+'.' for s in reserved_sources}|{key(m['source'])+'.' for m in raw.values()}|{'tv.'}
             existing={key(rid) for rid in raw}|{key(r['id']) for r in rows}
             for alias in tvg_ids:
@@ -181,6 +191,20 @@ class ChannelGroups:
                 db.execute('UPDATE logical_channels SET custom_name=?,revision=revision+1 WHERE id=?',(name,group_id))
             db.execute('UPDATE logical_channels SET primary_member=? WHERE id=?',(priority[0],group_id))
             self._set_priority(db,group_id,priority)
+            if len(priority)>1 and ('auto_quality' in data or priority!=previous_order):
+                # Any explicit manual priority change locks the group unless
+                # the user deliberately enables automatic quality again.
+                from core.group_quality import policy
+                enabled,state=policy(db,group)
+                chosen=data.get('auto_quality',False)
+                if priority!=previous_order or chosen!=enabled:
+                    state={}
+                else:
+                    state={k:v for k,v in state.items() if k=='last_switch'}
+                db.execute('''INSERT INTO logical_quality_policy(group_id,enabled,member_order,revision,payload)
+                    VALUES (?,?,?,?,?) ON CONFLICT(group_id) DO UPDATE SET enabled=excluded.enabled,
+                    member_order=excluded.member_order,revision=excluded.revision,payload=excluded.payload''',
+                    (group_id,int(chosen),json.dumps(priority),revision+1,json.dumps(state)))
             self._replace_aliases(db,group,aliases,tvg_ids)
             # Re-read raw member metadata after writing the offset in this transaction.
             return next(r for r in self._list(db) if r['id']==group_id)

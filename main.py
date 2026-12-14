@@ -27,6 +27,7 @@ from core.export_selection import current_selection, validate_selection, include
 from core.export_cache import ExportCache
 from core.alias_export import AliasExport
 from core.schedule_quality import recommend as recommend_schedule_quality
+from core.group_quality import run as run_group_quality, view as group_quality_view
 from core.iptv_playlists import PlaylistLibrary, parse as parse_playlist, MAX_BYTES as MAX_PLAYLIST_BYTES
 from core.iptv_matches import PlaylistMatches
 from core.iptv_epg import PlaylistEPG
@@ -471,6 +472,7 @@ def collect(names,target=None,manual=False):
         if auto_merge_ready and not halted() and not paused.is_set():
             after_collection_group_audit()
             after_collection_auto_merge()
+            after_collection_quality()
             after_collection_aliases()
         elif not target and settings().get('auto_channel_merge') is True:
             note_auto_merge_attempt('cancelled' if halted() or paused.is_set() else 'no_new_data')
@@ -597,6 +599,34 @@ def idle_aliases():
         lock.release()
 
 
+def after_collection_quality():
+    cfg=settings()
+    if not routing_enabled(cfg) or halted() or paused.is_set() or recovery.all(): return
+    disk_guard(cfg)
+    try:
+        result=run_group_quality(channel_groups,cfg,cancelled=lambda:halted() or paused.is_set() or settings()!=cfg or bool(recovery.all()))
+    except (sqlite3.DatabaseError,OSError,StorageFailure):
+        raise
+    except Exception as exc:
+        log.exception('Оценка качества: %s',exc)
+        return
+    if result['promoted']:
+        message('Качество EPG: новый основной источник для '+', '.join(result['promoted']))
+
+
+def idle_quality():
+    if not lock.acquire(blocking=False): return
+    try:
+        after_collection_quality()
+    except (sqlite3.DatabaseError,OSError,StorageFailure) as exc:
+        paused.set()
+        message(f'Оценка качества приостановлена: {exc}')
+    except Exception as exc:
+        log.exception('Оценка качества: %s',exc)
+    finally:
+        lock.release()
+
+
 def scheduler():
     next_idle_check=0
     while not stop.is_set():
@@ -607,6 +637,7 @@ def scheduler():
                 elif time.monotonic()>=next_idle_check:
                     next_idle_check=time.monotonic()+300
                     idle_auto_merge()
+                    idle_quality()
                     idle_aliases()
         except Exception as exc:
             log.exception('Scheduler: %s',exc)
@@ -675,7 +706,7 @@ def get_channel_groups():
     with store.db() as db:
         db.execute('BEGIN')
         held=holds(db)
-        return {'channels':[{**channel_group_view(g,allowed),'hold':held.get(g['id'])} for g in channel_groups._list(db)]}
+        return {'channels':[{**channel_group_view(g,allowed),'hold':held.get(g['id']),**group_quality_view(db,g)} for g in channel_groups._list(db)]}
 
 duplicate_scan_lock=threading.Lock()
 
