@@ -85,3 +85,18 @@ nodes['channel-editor'].hidden=false;
 assert.equal(switchView('audit'),false);
 assert.equal(nodes['channel-alias-dialog'].hidden,false);
 console.log('Workspace navigation tests passed');
+
+const selectedStart=source.indexOf('function standaloneSelectedRows(');
+const selectedEnd=source.indexOf("window.addEventListener('beforeunload'",selectedStart);
+assert(selectedStart>=0&&selectedEnd>selectedStart);
+const selectedRows=vm.runInNewContext(source.slice(selectedStart,selectedEnd)+';standaloneSelectedRows');
+const draft=new Map([[1,{name:'News',group_id:'yandex.1',output_id:'first'}],[2,{name:'News',group_id:'yandex.1',output_id:'second'}],[3,{name:'Sport',group_id:'tricolor.2',output_id:'sport'}]]);
+assert.equal(selectedRows(draft,' news ').length,2);
+assert.equal(selectedRows(draft,'SECOND')[0][0],2);
+assert.equal(selectedRows(draft,'tricolor.2')[0][0],3);
+assert.equal(selectedRows(draft,'').length,3);
+assert.equal(draft.size,3);
+assert(source.includes("paginate('standalone-selected',rows,pager,renderStandalone)"));
+assert(source.includes("paginate('standalone-candidates',matches,candidatePager,renderStandalone)"));
+assert(source.includes("$('standalone-editor').inert=value"));
+console.log('Profile filtering and pagination tests passed');

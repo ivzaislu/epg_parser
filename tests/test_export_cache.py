@@ -124,3 +124,46 @@ class ExportCacheTests(unittest.TestCase):
             self.assertEqual(self.get(False),b'<tv>reserve</tv>')
             self.assertEqual(gzip.decompress(self.get()),b'<tv>reserve</tv>')
         self.assertEqual(self.build.call_count,2)
+
+    def test_multiple_feeds_share_global_lru_budget(self):
+        self.cache.max_feeds=2
+        a=self.context
+        b=('profile','b')
+        c=('profile','c')
+        for ctx in (a,b,a,c,a,b):
+            self.context=ctx
+            self.get()
+        self.assertEqual(self.build.call_count,4)
+        self.assertEqual(list(self.cache.entries),[a,b])
+        self.assertEqual(self.cache.cached_bytes,sum(len(v[0]) for v in self.cache.entries.values()))
+        self.cache.max_bytes=len(self.cache.compressed)
+        self.get()
+        self.assertEqual(len(self.cache.entries),1)
+        self.assertLessEqual(self.cache.cached_bytes,self.cache.max_bytes)
+
+    def test_revision_invalidates_all_feeds_and_expiry_is_independent(self):
+        from unittest.mock import patch
+        a=self.context
+        b=('profile','b')
+        with patch('core.export_cache.time.time',return_value=1000):
+            self.build.return_value=(b'<tv>a</tv>',2000)
+            self.get()
+            self.context=b
+            self.build.return_value=(b'<tv>b</tv>',3000)
+            self.get()
+        with patch('core.export_cache.time.time',return_value=2000):
+            self.assertEqual(self.get(False),b'<tv>b</tv>')
+            self.assertNotIn(a,self.cache.entries)
+            self.context=a
+            self.get()
+            with sqlite3.connect(self.db) as c:
+                c.execute("INSERT INTO programmes VALUES ('New')")
+            self.context=b
+            self.get()
+            self.assertEqual(list(self.cache.entries),[b])
+        self.assertEqual(self.build.call_count,4)
+
+    def test_deleted_profile_during_build_is_not_cached(self):
+        prepare=Mock(side_effect=[(self.context,self.build),KeyError('deleted')])
+        self.assertEqual(self.cache.get(prepare,compressed=False),self.build.return_value)
+        self.assertEqual(len(self.cache.entries),0)

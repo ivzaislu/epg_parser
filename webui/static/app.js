@@ -91,6 +91,10 @@ function showPage(){
         closeChannelEditor();
         if(!$('channel-editor').hidden){location.hash='channels';return}
     }
+    if(currentPage==='export'&&next!=='export'&&standaloneCurrent){
+        if(!standaloneCanClose()){location.hash='export';return}
+        closeManualProfile()
+    }
     currentPage=next;for(const id of Object.keys(titles))$(id).hidden=id!==currentPage;document.querySelectorAll('nav a').forEach(a=>{if(a.dataset.page===currentPage)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});$('page-title').textContent=titles[currentPage];updateFoldToolbar();if(currentPage==='sources')showSource();if(currentPage==='channels'||currentPage==='guide')loadChannels().catch(e=>feedback(e.message));if(currentPage==='picons')loadPicons().catch(e=>feedback(e.message));if(currentPage==='export')loadExport().catch(e=>feedback(e.message));if(currentPage==='queue'){renderQueue();loadDiagnostics().catch(e=>feedback(e.message))}if(currentPage==='logs')renderLogs()}
 function applyTheme(v){if(v==='system')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=v;try{localStorage.setItem('epg-theme',v)}catch{}}
 let theme='system';try{theme=localStorage.getItem('epg-theme')||'system'}catch{}$('theme').value=theme;applyTheme(theme);$('theme').onchange=e=>applyTheme(e.target.value);
@@ -1074,6 +1078,20 @@ let standaloneCurrent=null,standaloneDraft=new Map(),standaloneCatalogue=[],stan
 const standalonePath='/api/epg/profiles';
 let standaloneImport=null,standaloneImportSelected=new Set(),standaloneRowSeq=0;
 const STANDALONE_GROUP_LIMIT=500,STANDALONE_ID_LIMIT=2000;
+function setStandaloneBusy(value){
+    standaloneBusy=value;
+    $('standalone-editor').inert=value;
+    $('standalone-create').disabled=value||iptvBusy;
+    $('epg-create-mode').disabled=value||iptvBusy;
+    $('standalone-refresh').disabled=value;
+}
+function standaloneSelectedRows(draft,query){
+    const q=query.trim().toLowerCase();
+    return [...draft].filter(([,r])=>[r.name,r.group_id,r.output_id].some(v=>v.toLowerCase().includes(q)))
+}
+window.addEventListener('beforeunload',event=>{
+    if(standaloneDirty||standaloneBusy){event.preventDefault();event.returnValue=''}
+});
 function standaloneGroups(){return new Set([...standaloneDraft.values()].map(r=>r.group_id))}
 function appendStandaloneRow(row){standaloneDraft.set(++standaloneRowSeq,row)}
 function clearStandaloneImport(){
@@ -1121,7 +1139,7 @@ $('standalone-import-preview').onclick=async()=>{
     const file=$('standalone-import-file').files[0];if(!file)return;
     if(standaloneDirty){$('standalone-import-status').textContent='Сначала сохраните изменения профиля';return}
     if(file.size>4*1024*1024){$('standalone-import-status').textContent='Файл больше 4 МиБ';return}
-    standaloneBusy=true;standaloneImport=null;standaloneImportSelected.clear();$('standalone-import-result').hidden=true;
+    setStandaloneBusy(true);standaloneImport=null;standaloneImportSelected.clear();$('standalone-import-result').hidden=true;
     const id=standaloneCurrent.id,rev=standaloneCurrent.options.revision;
     $('standalone-import-file').disabled=true;$('standalone-import-preview').disabled=true;
     $('standalone-import-status').textContent='Подбор по локальной базе EPG…';
@@ -1131,7 +1149,7 @@ $('standalone-import-preview').onclick=async()=>{
         standaloneImport=data;standaloneImportSelected=new Set(data.rows.filter(r=>r.preselected).map(r=>r.index));
         $('standalone-import-filter').value='all';$('standalone-import-result').hidden=false;resetListPage('standalone-import');renderStandaloneImport()
     }catch(e){$('standalone-import-status').textContent=e.message}
-    finally{standaloneBusy=false;$('standalone-import-file').disabled=false;$('standalone-import-preview').disabled=false}
+    finally{setStandaloneBusy(false);$('standalone-import-file').disabled=false;$('standalone-import-preview').disabled=false}
 };
 $('standalone-import-filter').onchange=()=>{resetListPage('standalone-import');renderStandaloneImport()};
 $('standalone-import-names').onclick=()=>{
@@ -1207,20 +1225,20 @@ async function deleteImportedProfile(p){
 function standaloneCanClose(){return !standaloneBusy&&(!standaloneDirty||confirm('Отбросить несохранённые изменения профиля?'))}
 async function openStandalone(id,force=false){
     if(iptvBusy||standaloneBusy||(!force&&!standaloneCanClose()))return;
-    standaloneBusy=true;standaloneStatus('Загрузка профиля…');
+    setStandaloneBusy(true);standaloneStatus('Загрузка профиля…');
     try{
         const [p,c]=await Promise.all([json(standalonePath+'/'+encodeURIComponent(id)),json('/api/channel-groups')]);
         closeImportedProfile();clearStandaloneImport();standaloneCurrent=p;standaloneCatalogue=c.channels;standaloneDraft=new Map();standaloneRowSeq=0;
         for(const r of p.rows)appendStandaloneRow({group_id:r.group_id,output_id:r.output_id,revision:null,name:r.name,status:r.status,quality:r.quality});
         standaloneDirty=false;$('standalone-name').value=p.name;$('standalone-past').value=p.options.archive_days;$('standalone-future').value=p.options.forward_days;
-        $('standalone-search').value='';$('standalone-editor').hidden=false;
+        $('standalone-search').value='';$('standalone-selected-search').value='';resetListPage('standalone-selected');resetListPage('standalone-candidates');$('standalone-editor').hidden=false;
         const links=$('standalone-links');links.replaceChildren();
         const path='/epg/profiles/'+encodeURIComponent(p.slug)+'.xml';
         standaloneLink(links,'XMLTV',p.xml_url,path);standaloneLink(links,'XMLTV.GZ',p.gzip_url,path+'.gz');
         $('standalone-summary').textContent='В сохранённой выдаче: '+fmt(p.logical_channels)+' каналов · '+fmt(p.channels)+' ID · '+Object.entries(p.quality.counts).map(([k,v])=>(iptvQualityLabels[k]||k)+': '+fmt(v)).join(' · ')+(p.quality.horizon_counts?' · Вся глубина ('+p.quality.horizon_hours+' ч): '+Object.entries(p.quality.horizon_counts).map(([k,v])=>(iptvQualityLabels[k]||k)+': '+fmt(v)).join(' · '):'');
         renderStandalone();standaloneStatus('');
     }catch(e){standaloneStatus(e.message)}
-    finally{standaloneBusy=false}
+    finally{setStandaloneBusy(false)}
 }
 function standaloneEligible(g){return !g.hold&&g.members.length>0&&g.members.every(m=>!m.missing&&!m.time_offset_minutes)}
 function standaloneCandidates(){
@@ -1235,8 +1253,8 @@ function addStandalone(g){
 }
 function renderStandalone(){
     const available=$('standalone-candidates'),selected=$('standalone-selected');available.replaceChildren();selected.replaceChildren();
-    const matches=standaloneCandidates();available.append(el('p',fmt(matches.length)+' доступно по фильтру · показано до 50'));
-    for(const g of matches.slice(0,50)){
+    const matches=standaloneCandidates(),candidatePager=el('div');available.append(candidatePager);
+    for(const g of paginate('standalone-candidates',matches,candidatePager,renderStandalone)){
         const row=el('div',undefined,'channel-priority-row'),info=el('div'),b=el('button','Добавить','secondary');
         info.append(el('b',g.name),el('small',g.id));b.type='button';b.onclick=()=>{addStandalone(g);renderStandalone()};row.append(info,b);available.append(row)
     }
@@ -1245,8 +1263,10 @@ function renderStandalone(){
     for(const label of ['Канал','Выходной tvg-id','Состояние','Действия'])hr.append(el('th',label));head.append(hr);table.append(head,body);selected.append(table);
     const byId=new Map(standaloneCatalogue.map(g=>[g.id,g]));
     const labels={ready:'В выдаче',new:'Не сохранено',stale:'Состав изменился',held:'Группа под защитой',source_disabled:'Источник выключен / исключён'};
+    const rows=standaloneSelectedRows(standaloneDraft,$('standalone-selected-search').value);
+    const pager=el('div');selected.insertBefore(pager,table);
     const shownGroups=new Set();
-    for(const [rowKey,r] of standaloneDraft){
+    for(const [rowKey,r] of paginate('standalone-selected',rows,pager,renderStandalone)){
         const first=!shownGroups.has(r.group_id);shownGroups.add(r.group_id);
         const tr=el('tr'),info=el('td'),id=el('td'),state=el('td'),actions=el('td'),input=el('input'),remove=el('button','Убрать','secondary');
         info.append(el('b',r.name),el('small',r.group_id));input.value=r.output_id;input.maxLength=200;input.setAttribute('aria-label','Выходной ID '+r.name);input.oninput=()=>{r.output_id=input.value;standaloneDirty=true};id.append(input);
@@ -1275,31 +1295,32 @@ function renderStandalone(){
         tr.append(info,id,state,actions);body.append(tr)
     }
 }
-$('standalone-search').oninput=renderStandalone;
+$('standalone-search').oninput=()=>{resetListPage('standalone-candidates');renderStandalone()};
+$('standalone-selected-search').oninput=()=>{resetListPage('standalone-selected');renderStandalone()};
 $('standalone-add-filter').onclick=()=>{if(standaloneBusy)return;const rows=standaloneCandidates();if(rows.length+standaloneGroups().size>STANDALONE_GROUP_LIMIT||rows.length+standaloneDraft.size>STANDALONE_ID_LIMIT){standaloneStatus('Уточните фильтр: максимум 500 каналов и 2000 ID');return}if(rows.length&&confirm('Добавить '+rows.length+' каналов по фильтру?')){for(const g of rows)addStandalone(g);renderStandalone()}};
 for(const id of ['standalone-name','standalone-past','standalone-future'])$(id).oninput=()=>{standaloneDirty=true};
 $('standalone-close').onclick=()=>{if(standaloneCanClose())closeManualProfile()};
 $('standalone-refresh').onclick=async()=>{try{await loadStandaloneList();if(standaloneCurrent&&!standaloneDirty)await openStandalone(standaloneCurrent.id)}catch(e){standaloneStatus(e.message)}};
 $('standalone-create').onclick=async()=>{
-    if(iptvBusy||!standaloneCanClose())return;standaloneBusy=true;
+    if(iptvBusy||!standaloneCanClose())return;setStandaloneBusy(true);
     try{const p=await (await api(standalonePath,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('standalone-new-name').value})})).json();
-        $('standalone-new-name').value='';standaloneDirty=false;await loadStandaloneList();standaloneBusy=false;await openStandalone(p.id,true)
-    }catch(e){standaloneStatus(e.message)}finally{standaloneBusy=false}
+        $('standalone-new-name').value='';standaloneDirty=false;await loadStandaloneList();setStandaloneBusy(false);await openStandalone(p.id,true)
+    }catch(e){standaloneStatus(e.message)}finally{setStandaloneBusy(false)}
 };
 $('standalone-save').onclick=async()=>{
     if(standaloneBusy||!standaloneCurrent)return;
     const past=$('standalone-past'),future=$('standalone-future');
     if(!past.value||!future.value||!past.checkValidity()||!future.checkValidity()){standaloneStatus('Проверьте глубину EPG');return}
-    standaloneBusy=true;const id=standaloneCurrent.id;
+    setStandaloneBusy(true);const id=standaloneCurrent.id;
     try{await api(standalonePath+'/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('standalone-name').value,archive_days:Number(past.value),forward_days:Number(future.value),revision:standaloneCurrent.options.revision,entries:[...standaloneDraft.values()].map(({group_id,output_id,revision})=>({group_id,output_id,revision}))})});
-        standaloneDirty=false;await loadStandaloneList();standaloneBusy=false;await openStandalone(id,true);feedback('Профиль сохранён')
-    }catch(e){standaloneStatus(e.message)}finally{standaloneBusy=false}
+        standaloneDirty=false;await loadStandaloneList();setStandaloneBusy(false);await openStandalone(id,true);feedback('Профиль сохранён')
+    }catch(e){standaloneStatus(e.message)}finally{setStandaloneBusy(false)}
 };
 $('standalone-delete').onclick=async()=>{
     if(standaloneBusy||!standaloneCurrent||!confirm('Удалить профиль и его отдельные адреса XMLTV?'))return;
-    standaloneBusy=true;
+    setStandaloneBusy(true);
     try{await api(standalonePath+'/'+standaloneCurrent.id+'?revision='+standaloneCurrent.options.revision,{method:'DELETE'});closeManualProfile();await loadStandaloneList();standaloneStatus('Профиль удалён')}
-    catch(e){standaloneStatus(e.message)}finally{standaloneBusy=false}
+    catch(e){standaloneStatus(e.message)}finally{setStandaloneBusy(false)}
 };
 
 const iptvMatchLabels={bound:'Привязан',matched_id:'Точный ID',suggested:'По названию',format_suggested:'Вариант написания',variant_suggested:'HD/SD или семейство — проверить',conflict:'Противоречие ID / имён',ambiguous:'Несколько совпадений',review:'На проверку',blocked:'Заблокирован',not_found:'Нет совпадения',stale:'Привязка устарела',ignored:'Не сопоставлять'};
@@ -1404,7 +1425,7 @@ function iptvButtons(){
     $('iptv-preview').disabled=iptvBusy||!$('iptv-file').files.length;
     $('iptv-save').hidden=!iptvPreview;
     $('iptv-save').disabled=iptvBusy||!iptvPreview||!$('standalone-new-name').value.trim();
-    for(const id of ['iptv-file','standalone-new-name','epg-create-mode','standalone-create'])$(id).disabled=iptvBusy;
+    for(const id of ['iptv-file','standalone-new-name','epg-create-mode','standalone-create'])$(id).disabled=iptvBusy||standaloneBusy;
     iptvMatchButtons();
 }
 function renderPlaylist(){
