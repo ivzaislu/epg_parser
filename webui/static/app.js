@@ -470,12 +470,12 @@ function renderBatch(){
         const tr=el('tr'),pick=el('td'),check=document.createElement('input');check.type='checkbox';check.checked=batchSelected.has(i);check.disabled=batchBusy;
         check.onchange=()=>{if(check.checked)batchSelected.add(i);else batchSelected.delete(i);batchButtons()};pick.append(check);
         const info=el('td');info.append(el('b',p.name),el('small',p.ids.join(' / ')),el('small','Сохранить: '+p.keep));if(p.extension)info.append(el('small','Расширение группы · добавить '+p.priority[p.priority.length-1]+' в резерв'));
-        const score=el('td');score.append(el('b',fmt(p.percent)+'% · '+fmt(p.matched)+' передач'),el('small',p.priority[0]),el('small',p.auto?(p.evidence==='history'?'Подтверждено независимыми наблюдениями':p.evidence==='duration_boundary'?'Подтверждено: границы передач':p.evidence==='gap'?'Подтверждено: пробел в данных':p.evidence==='contextual'?'Подтверждено длительным сравнением':'Строгое совпадение'):'Ручное подтверждение'));if(p.format_matches)score.append(el('small','Точное '+fmt(p.exact_percent)+'% · объяснено '+fmt(p.format_matches)+' различий оформления'));if(p.detail_matches)score.append(el('small','Дополнительные сведения: '+fmt(p.detail_matches)));if(p.episode_detail_matches)score.append(el('small','Совпавшие серии с подзаголовком: '+fmt(p.episode_detail_matches)));if(p.parts_left||p.parts_right)score.append(el('small','Части передач: '+fmt(p.parts_left)+' / '+fmt(p.parts_right)));if(p.history?.count||p.auto_blocker==='history_pending')score.append(el('small','Независимые дни: '+fmt(p.history.count)+' / '+fmt(p.history.required)));if(!p.auto&&p.auto_blocker)score.append(el('small',autoBlockerLabels[p.auto_blocker]||p.auto_blocker,'duplicate-warning'));if(p.reason==='schedule')score.append(el('small','Найдено по содержанию · разные имена требуют подтверждения'));
+        const score=el('td');score.append(el('b',fmt(p.percent)+'% · '+fmt(p.matched)+' передач'),el('small',p.priority[0]),el('small',p.auto?(p.evidence==='history'?'Подтверждено независимыми наблюдениями':p.evidence==='duration_boundary'?'Подтверждено: границы передач':p.evidence==='gap'?'Подтверждено: пробел в данных':p.evidence==='contextual'?'Подтверждено длительным сравнением':'Строгое совпадение'):'Ручное подтверждение'));if(p.format_matches)score.append(el('small','Точное '+fmt(p.exact_percent)+'% · объяснено '+fmt(p.format_matches)+' различий оформления'));if(p.detail_matches)score.append(el('small','Дополнительные сведения: '+fmt(p.detail_matches)));if(p.episode_detail_matches)score.append(el('small','Совпавшие серии с подзаголовком: '+fmt(p.episode_detail_matches)));if(p.parts_left||p.parts_right)score.append(el('small','Части передач: '+fmt(p.parts_left)+' / '+fmt(p.parts_right)));if(p.history?.count||p.auto_blocker==='history_pending')score.append(el('small','Независимые дни: '+fmt(p.history.count)+' / '+fmt(p.history.required)));if(p.refuted_alternatives)score.append(el('small','Отсеяно подтверждённо других альтернатив: '+fmt(p.refuted_alternatives)));if(!p.auto&&p.auto_blocker)score.append(el('small',autoBlockerLabels[p.auto_blocker]||p.auto_blocker,'duplicate-warning'));if(p.reason==='schedule')score.append(el('small','Найдено по содержанию · разные имена требуют подтверждения'));
         tr.append(pick,info,score);body.append(tr)
     }
     batchButtons();renderBatchReview()
 }
-const reviewReasons={scan_limit:'Поиск достиг лимита',batch_limit:'Следующий пакет',held:'Независимый режим',ambiguous:'Несколько кандидатов',group_review:'Нужна проверка участников группы',uncertain:'Частичное совпадение / различия метаданных',insufficient:'Недостаточно общего расписания',different:'Разные расписания',alias_limit:'Лимит алиасов'};
+const reviewReasons={refuted_competitor:'Разные расписания подтверждены; не блокирует другие пары',scan_limit:'Поиск достиг лимита',batch_limit:'Следующий пакет',held:'Независимый режим',ambiguous:'Несколько кандидатов',group_review:'Нужна проверка участников группы',uncertain:'Частичное совпадение / различия метаданных',insufficient:'Недостаточно общего расписания',different:'Разные расписания',alias_limit:'Лимит алиасов'};
 function renderBatchReview(){
     const body=$('channel-batch-review-rows');body.replaceChildren();
     const q=$('channel-batch-review-query').value.trim().toLowerCase(),filter=$('channel-batch-review-filter').value;
@@ -487,6 +487,12 @@ function renderBatchReview(){
         for(const g of r.groups)names.append(el('b',g.name),el('small',g.id));
         names.append(el('small',r.match_reason==='name'?'Совпадение имени / алиаса':r.match_reason==='quality'?'Вариант HD / SD':'По расписанию'));
         why.append(el('b',reviewReasons[r.reason]||r.reason),el('small',duplicateLabels[r.status]+' · '+(r.percent===null?'—':fmt(r.percent)+'%')+' · '+fmt(r.overlap_hours)+' ч'));
+        if(r.competitor_count){
+            const d=el('details');d.append(el('summary','Другие кандидаты: '+fmt(r.competitor_count)));
+            for(const g of r.competitors)d.append(el('div',g.name+' · '+g.id));
+            if(r.competitor_count>r.competitors.length)d.append(el('small','Показаны первые '+fmt(r.competitors.length)));
+            why.append(d)
+        }
         if(r.shift)appendShiftEvidence(why,r.shift,r.shift_left,r.shift_right);
         if(r.manual){
             const b=el('button','Проверить и объединить','secondary');b.type='button';b.disabled=batchBusy;
@@ -524,6 +530,7 @@ async function loadBatch(){
         $('channel-batch-periodic').textContent='Автообъединение после сбора: '+(plan.periodic_enabled?'включено':'выключено')+(last?' · последняя проверка '+last.finished_at.slice(0,16).replace('T',' ')+' UTC · объединений '+fmt(last.merged)+' · расширений '+fmt(last.extensions):' · ещё не запускалось');
         $('channel-batch-status').textContent=fmt(plan.plans.length)+' операций · '+fmt(plan.plans.filter(p=>p.extension).length)+' расширений групп · '+fmt(plan.plans.filter(p=>p.auto).length)+' строгих'+' · '+fmt(batchReview.length)+' вне пакета'+(plan.scan_truncated?' · Поиск неполный, автоматический пакет заблокирован.':plan.truncated?' · Лимит пакета, повторите после обработки.':'');
         const ex=$('channel-batch-exclusions');ex.replaceChildren();
+        if(plan.refuted_competitors)$('channel-batch-status').textContent+=' · Не блокируют другие пары: '+fmt(plan.refuted_competitors);
         if(plan.blockers&&Object.keys(plan.blockers).length)$('channel-batch-status').textContent+=' · Причины: '+Object.entries(plan.blockers).map(([k,n])=>(autoBlockerLabels[k]||reviewReasons[k]||k)+' '+fmt(n)).join('; ');
         for(const ids of plan.exclusions){const row=el('div',undefined,'channel-priority-row'),b=el('button','Вернуть в поиск','secondary');b.type='button';b.onclick=async()=>{if(batchBusy)return;try{await setMergeExclusion(ids,false);await loadBatch()}catch(e){$('channel-batch-status').textContent=e.message}};row.append(el('div',ids.join(' / ')),b);ex.append(row)}
         if(!plan.exclusions.length)ex.append(el('small','Нет исключений'));

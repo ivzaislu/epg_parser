@@ -14,6 +14,7 @@ from core.channel_groups import Conflict
 from core.group_guard import holds
 from core.progress import collection_scope
 from core import pair_evidence
+from core.merge_competition import rejected_edges
 
 MAX_BATCH=50
 
@@ -138,9 +139,16 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
         ids=tuple(sorted((owners[x],owners[y])))
         if ids[0]==ids[1]: continue
         edges.setdefault(ids,{})[(x,y)]=item
-    degree=Counter(i for ids in edges for i in ids)
     excluded=set(channel_groups.exclusions(db))
     held=holds(db)
+    rejected=set() if report['truncated'] else rejected_edges(edges,groups,config,assignments,db,now,held)
+    active=[ids for ids in edges if ids not in rejected]
+    degree=Counter(i for ids in active for i in ids)
+    ignored=Counter(i for ids in rejected for i in ids)
+    neighbors={}
+    for x,y in active:
+        neighbors.setdefault(x,set()).add(y)
+        neighbors.setdefault(y,set()).add(x)
     plans=[]
     new_observations=0
     if record:
@@ -152,7 +160,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
             AND (SELECT COUNT(*) FROM logical_members n WHERE n.logical_id=m.logical_id)>1)''')
         if not report['truncated']:
             for ids,items in edges.items():
-                if any(degree[i]!=1 or i in held for i in ids): continue
+                if ids in rejected or any(degree[i]!=1 or i in held for i in ids): continue
                 a,b=(groups[i] for i in ids)
                 if len(a['members'])!=1 or len(b['members'])!=1: continue
                 item=next(iter(items.values()))
@@ -161,7 +169,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
                 new_observations+=int(added)
     if not report['truncated']:
         for ids,items in edges.items():
-            if any(degree[i]!=1 or i in held for i in ids): continue
+            if ids in rejected or any(degree[i]!=1 or i in held for i in ids): continue
             a,b=(groups[i] for i in ids)
             if len(a['members'])>1 and len(b['members'])>1: continue
             extension=len(a['members'])>1 or len(b['members'])>1
@@ -208,7 +216,8 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
                           'percent':s['percent'],'matched':s['matched'],'exact_percent':s['exact_percent'],
                           'format_matches':s['format_matches'],'detail_matches':s.get('detail_matches',0),
                           'episode_detail_matches':s.get('episode_detail_matches',0),'duration_explained':s.get('duration_explained',{}),'evidence':evidence_kind,'history':pair_evidence.view(observations),'parts_left':s.get('parts_left',0),'parts_right':s.get('parts_right',0),'reason':item['reason'],'fingerprint':item.get('fingerprint'),
-                          'extension':extension,'auto':auto,'auto_blocker':blocker})
+                          'extension':extension,'auto':auto,'auto_blocker':blocker,
+                          'refuted_alternatives':sum(ignored[i] for i in ids)})
     plans.sort(key=lambda p:(not p['auto'],-p['percent'],p['keep']))
     selected=plans[:MAX_BATCH]
     planned={tuple(p['ids']) for p in selected}
@@ -223,12 +232,15 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
         if report['truncated']: reason='scan_limit'
         elif ids in eligible_ids: reason='batch_limit'
         elif any(i in held for i in ids): reason='held'
+        elif ids in rejected: reason='refuted_competitor'
         elif any(degree[i]!=1 for i in ids): reason='ambiguous'
         elif len(a['members'])>1 or len(b['members'])>1: reason='group_review'
         elif s['status']!='strong': reason=s['status']
         else: reason='alias_limit'
+        rivals=sorted(set().union(*(neighbors.get(i,set()) for i in ids))-set(ids)) if reason=='ambiguous' else []
         review.append({'ids':list(ids),'groups':[{'id':g['id'],'name':g['name'],'revision':g['revision']} for g in (a,b)],
                        'raw_ids':list(pair_id(item)), 'reason':reason,'match_reason':item['reason'],
+                       'competitors':[{'id':i,'name':groups[i]['name']} for i in rivals[:12]],'competitor_count':len(rivals),
                        'status':s['status'],'percent':s['percent'],'matched':s['matched'],'overlap_hours':s['overlap_hours'],
                        'shift':s['shift'],'shift_left':item['left'],'shift_right':item['right'],
                        'manual':all(len(g['members'])==1 and not g['members'][0].get('missing') for g in (a,b))
@@ -238,6 +250,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
     blockers.update(r['reason'] for r in review)
     return {'plans':selected,'total':len(plans),'new_observations':new_observations,'blockers':dict(blockers),'truncated':report['truncated'] or len(plans)>MAX_BATCH,
             'scan_truncated':report['truncated'],'review':review,'candidate_count':len(edges),
+            'refuted_competitors':len(rejected),
             'exclusions':[list(x) for x in channel_groups.exclusions(db)]}
 
 

@@ -244,3 +244,43 @@ class AutoMergeTests(unittest.TestCase):
             else:
                 self.assertEqual(r['merged'],1)
         self.assertEqual(len(self.groups.all()),1)
+
+
+    def test_confirmed_different_competitor_no_longer_blocks_strict_pair(self):
+        self.put('yandex','3','Same')
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET title=replace(title,'Show','Film') WHERE channel='yandex.3'")
+        report=preview(self.groups,self.config,self.now)
+        self.assertEqual(report['candidate_count'],3)
+        self.assertEqual(report['refuted_competitors'],2)
+        self.assertEqual(len(report['plans']),1)
+        p=report['plans'][0]
+        self.assertTrue(p['auto'])
+        self.assertEqual(p['ids'],['tricolor.2','yandex.1'])
+        self.assertEqual(p['refuted_alternatives'],2)
+        self.assertEqual({r['reason'] for r in report['review']},{'refuted_competitor'})
+        result=apply(self.groups,self.config,self.payload(),self.now)
+        self.assertEqual(len(result),1)
+        self.assertEqual(len(self.groups.all()),2)
+
+    def test_stale_or_missing_competitor_still_blocks(self):
+        self.put('yandex','3','Same',age=72)
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET title=replace(title,'Show','Film') WHERE channel='yandex.3'")
+        report=preview(self.groups,self.config,self.now)
+        self.assertEqual(report['refuted_competitors'],0)
+        self.assertFalse(report['plans'])
+        with self.store.db() as db:
+            db.execute("DELETE FROM programmes WHERE channel='yandex.3'")
+        report=preview(self.groups,self.config,self.now)
+        self.assertFalse(report['plans'])
+        self.assertEqual(report['refuted_competitors'],0)
+
+    def test_competing_exact_pair_remains_ambiguous_with_identified_rival(self):
+        self.put('yandex','3','Same')
+        report=preview(self.groups,self.config,self.now)
+        self.assertFalse(report['plans'])
+        self.assertEqual(report['refuted_competitors'],0)
+        row=next(r for r in report['review'] if r['ids']==['tricolor.2','yandex.1'])
+        self.assertEqual(row['competitors'],[{'id':'yandex.3','name':'Same'}])
+        self.assertEqual(row['competitor_count'],1)
