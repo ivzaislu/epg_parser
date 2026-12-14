@@ -86,7 +86,7 @@ def auto_blocker(item,groups,config,assignments,db,now,*,extension=False):
         if relation=='variant': return variant_proof(s) or (not extension and renamed_proof(s,observations))
         if relation=='different': return not extension and renamed_proof(s,observations)
         kind=auto_evidence(s,contextual=True)
-        return (kind!='review' and (not extension or kind!='sequence')) or pair_evidence.supported(s,observations)
+        return (kind!='review' and (not extension or kind not in ('sequence','contextual_boundary'))) or pair_evidence.supported(s,observations)
     if not qualifies(s):
         if shift(ma['name']): return 'shift_version_schedule'
         if relation=='different': return 'renamed_pending' if variant_proof(s) else 'renamed_schedule'
@@ -264,7 +264,7 @@ def diagnostic_metrics(s):
     """Bounded raw evidence in the JSON report; no source credentials."""
     fields=('left_count','right_count','duration_known','duration_agree','duration_explained',
             'conflicts','unmatched_left','unmatched_right','unmatched_seconds','missing_intervals_only',
-            'anchor_count','anchor_distinct','distinct','median_start_delta_seconds','p95_start_delta_seconds',
+            'anchor_count','anchor_distinct','distinct','median_start_delta_seconds','p95_start_delta_seconds','contextual_boundary_matches',
             'inferred_blocks','raw_left_count','raw_right_count',
             'sequence_close_count','sequence_transitions','sequence_distinct_transitions',
             'sequence_duration_bands','sequence_coverage_percent','sequence_max_boundary_delta_seconds','sequence_anchor_days')

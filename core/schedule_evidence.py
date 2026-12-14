@@ -406,6 +406,35 @@ def matching(left,right,offset=0):
     return a,b,pairs,end-begin
 
 
+def contextual_boundary_pairs(a,b,pairs):
+    """Recover isolated one-to-one misses, never a global clock offset.
+
+    Only existing ordinary matches can bracket a recovery; recovered rows
+    cannot bootstrap the next one. No change to shift detection or raw rows.
+    """
+    recovered=[]
+    for (i,j),(k,l) in zip(pairs,pairs[1:]):
+        if k!=i+2 or l!=j+2: continue
+        x,y=a[i+1],b[j+1]
+        dx,dy=duration(x),duration(y)
+        if dx is None or dy is None or min(dx,dy)<1800: continue
+        bound=min(600,.15*min(dx,dy))
+        if not TOLERANCE<abs(x[0]-y[0])<=bound or abs(x[3]-y[3])>bound: continue
+        if abs(dx-dy)>min(600,.10*max(dx,dy)): continue
+        if min(x[3],y[3])-max(x[0],y[0])<.85*max(dx,dy): continue
+        if title_relation(x[2],y[2]) not in ('exact','episode_detail') or metadata_conflict(x,y): continue
+        neighbors=((a[i],b[j]),(a[k],b[l]))
+        if any(title_relation(u[2],v[2]) not in ('exact','episode_detail')
+               or metadata_conflict(u,v) or duration_ok(u,v) is not True
+               or abs(u[0]-v[0])>TOLERANCE for u,v in neighbors): continue
+        if any(title_relation(u[2],v[2]) is not None
+               for u,v in ((a[i],x),(a[k],x),(b[j],y),(b[l],y))): continue
+        if any(abs(rows[p][3]-rows[p+1][0])>60
+               for rows,index in ((a,i),(b,j)) for p in (index,index+1)): continue
+        recovered.append((i+1,j+1))
+    return recovered
+
+
 def detect_shift(left,right,direct):
     """Infer a persistent half-hour/hour offset from rare programme titles.
 
@@ -623,6 +652,7 @@ def sequence_proof(s,*,fresh=False):
     return (s['status']=='strong' and s['percent']==100
             and not s['shift'] and not s['conflicts'] and not s.get('duration_explained')
             and not s.get('parts_left') and not s.get('parts_right') and not s.get('inferred_blocks')
+            and not s.get('contextual_boundary_matches')
             and not s['unmatched_left'] and not s['unmatched_right']
             and s['left_count']==s['right_count']==matched
             and s['duration_known']==s['duration_agree']==matched
@@ -652,15 +682,18 @@ def analyse(left,right,exact,*,window_end=None):
     right,parts_right=collapse_parts(before_right,before_left)
     parts_left+=ranges_left;parts_right+=ranges_right
     a,b,pairs,span=matching(left,right)
-    seen_a=set();seen_b=set();good=[];conflicts=[];examples=[];conflict_examples=[]
+    wide=set(contextual_boundary_pairs(a,b,pairs))
+    pairs=sorted(pairs+list(wide))
+    seen_a=set();seen_b=set();good=[];conflicts=[];examples=[];conflict_examples=[];boundary_examples=[]
     format_matches=detail_matches=episode_detail_matches=reordered_matches=duration_known=duration_agree=0
     anchors=set();anchor_count=0
-    duration_explained=Counter();pair_set=set(pairs)
+    duration_explained=Counter();pair_set=set(pairs)-wide
     for i,j in pairs:
         x,y=a[i],b[j]
         seen_a.add(i);seen_b.add(j)
         conflict=metadata_conflict(x,y)
-        d=duration_ok(x,y)
+        boundary=(i,j) in wide
+        d=True if boundary else duration_ok(x,y)
         explanation=explained_duration(a,b,i,j,pair_set,left,right,window_end) if d is False and not conflict else None
         relation=title_relation(x[2],y[2])
         detail=relation in ('detail','reordered')
@@ -673,7 +706,7 @@ def analyse(left,right,exact,*,window_end=None):
                 reordered_matches+=int(relation=='reordered')
             elif relation=='episode_detail': episode_detail_matches+=1
             elif x[1]!=y[1]: format_matches+=1
-            if relation in ('exact','episode_detail') and d is True:
+            if relation in ('exact','episode_detail') and d is True and not boundary:
                 anchor_count+=1
                 anchors.add(title_key(x[2]))
             if d is not None:
@@ -682,21 +715,21 @@ def analyse(left,right,exact,*,window_end=None):
                 if not d:
                     if explanation: duration_explained[explanation]+=1
                     else: conflicts.append('duration')
-        if conflict or d is False or detail or relation=='episode_detail' or x[1]!=y[1]:
-            target=conflict_examples if conflict or d is False else examples
+        if conflict or d is False or boundary or detail or relation=='episode_detail' or x[1]!=y[1]:
+            target=conflict_examples if conflict or d is False else boundary_examples if boundary else examples
             if len(target)<12:
                 target.append({'left':x[2],'right':y[2],'left_start':stamp(x[0]),'right_start':stamp(y[0]),
                              'left_stop':stamp(x[3]) if duration(x) is not None else None,
                              'right_stop':stamp(y[3]) if duration(y) is not None else None,
                              'duration_delta_seconds':abs(duration(x)-duration(y)) if d is not None else None,
-                             'kind':conflict or (('duration_'+explanation if explanation else 'duration') if d is False else relation if relation in ('detail','reordered','episode_detail') else 'format')})
+                             'kind':conflict or ('contextual_boundary' if boundary else ('duration_'+explanation if explanation else 'duration') if d is False else relation if relation in ('detail','reordered','episode_detail') else 'format')})
                 if d is False:
                     target[-1]['left_context']=duration_context(a,i,left)
                     target[-1]['right_context']=duration_context(b,j,right)
                     target[-1]['raw_left_overlap']=raw_overlap_context(y,original_left)
                     target[-1]['raw_right_overlap']=raw_overlap_context(x,original_right)
     # Always surface real contradictions before harmless presentation variants.
-    examples=(conflict_examples+examples)[:12]
+    examples=(conflict_examples+boundary_examples+examples)[:12]
     unmatched_a=[r for i,r in enumerate(a) if i not in seen_a]
     unmatched_b=[r for j,r in enumerate(b) if j not in seen_b]
     for side,rows,opposing in (('left',unmatched_a,original_right),('right',unmatched_b,original_left)):
@@ -730,6 +763,7 @@ def analyse(left,right,exact,*,window_end=None):
             'format_matches':format_matches,'detail_matches':detail_matches,
             'episode_detail_matches':episode_detail_matches,'reordered_matches':reordered_matches,
             'anchor_count':anchor_count,'anchor_distinct':len(anchors),
+            'contextual_boundary_matches':len(wide),
             'unmatched_seconds':sum(unmatched_durations) if all(v is not None for v in unmatched_durations) else None,
             'missing_intervals_only':missing_intervals_only(unmatched_a,b) and missing_intervals_only(unmatched_b,a),
             'p95_start_delta_seconds':offsets[(len(offsets)*95+99)//100-1] if offsets else None,
@@ -760,6 +794,20 @@ def auto_evidence(s,*,contextual=False):
             and s['duration_agree']+explained==s['duration_known']):
         return 'review'
     left,right=s['unmatched_left'],s['unmatched_right']
+    wide=s.get('contextual_boundary_matches',0)
+    if wide:
+        # This is deliberately separate from strict evidence, history, gaps,
+        # sequence proof and the exception for a truncated duration.
+        if (contextual and wide<=2 and not explained and not left and not right
+                and not s.get('parts_left') and not s.get('parts_right')
+                and s['percent']==100 and s['overlap_hours']>=48 and s['matched']>=30
+                and s['duration_known']==s['matched']
+                and s.get('anchor_count',0)*10>=s['matched']*9
+                and s.get('anchor_distinct',0)>=12
+                and s.get('median_start_delta_seconds') is not None and s['median_start_delta_seconds']<=60
+                and s.get('p95_start_delta_seconds') is not None and s['p95_start_delta_seconds']<=300):
+            return 'contextual_boundary'
+        return 'review'
     if explained:
         # Never use an explained duration to release a held group. Allow
         # precisely one such discrepancy for otherwise complete, strongly

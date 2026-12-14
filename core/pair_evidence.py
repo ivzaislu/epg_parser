@@ -36,7 +36,7 @@ def strong_content(s,*,daily=False):
     """History cannot excuse explicit contradictions or competing content."""
     if not (s['status']=='strong' and s['percent'] is not None and s['percent']>=98
             and not s['shift'] and not s['conflicts'] and not s.get('inferred_blocks')
-            and not s.get('duration_explained')
+            and not s.get('duration_explained') and not s.get('contextual_boundary_matches')
             and s['duration_known']==s['duration_agree']==s['matched']
             and s['matched']>=(8 if daily else 20) and s['distinct']>=8
             and s['overlap_hours']>=(18 if daily else 24)

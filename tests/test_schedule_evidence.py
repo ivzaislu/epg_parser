@@ -522,3 +522,68 @@ class ScheduleEvidenceTests(unittest.TestCase):
         a=[(0,'','Film',1800,'',''),(1800,'','Film',3600,'','')]
         b=[(0,'','Film',3600,'',''),(1800,'','Other',3600,'','')]
         self.assertEqual(collapse_parts(a,b),(a,0))
+
+    def test_isolated_long_boundary_recovery_is_contextual_only(self):
+        from core.schedule_evidence import auto_evidence
+        a,b=rows(),rows()
+        # A long film starts six minutes later; its end is unchanged.
+        # The previous programme starts two minutes later and absorbs
+        # the boundary difference. Its ordinary duration still agrees.
+        i=20
+        p=b[i-1]; q=b[i]
+        b[i-1]=(p[0]+120,*p[1:3],p[3]+360,*p[4:])
+        b[i]=(q[0]+360,*q[1:])
+        # Extend the observation beyond 48 hours (48 hourly records span 47h).
+        for k in range(48,72):
+            t=f'Film {k}'
+            row=(k*3600,normalized(t),t,(k+1)*3600,'','')
+            a.append(row); b.append(row)
+        before=(list(a),list(b))
+        for left,right in ((a,b),(b,a)):
+            s=evidence(left,right)
+            self.assertEqual(s['contextual_boundary_matches'],1)
+            self.assertEqual(s['percent'],100)
+            self.assertEqual(s['anchor_count'],71)
+            self.assertEqual(s['duration_agree'],72)
+            self.assertEqual(s['conflicts'],{})
+            self.assertEqual(auto_evidence(s,contextual=True),'contextual_boundary')
+            self.assertFalse(safe_for_auto(s))
+            self.assertEqual(s['differences'][0]['kind'],'contextual_boundary')
+        self.assertEqual((a,b),before)
+        from core.pair_evidence import strong_content
+        self.assertFalse(strong_content(evidence(a,b)))
+
+    def test_boundary_recovery_rejects_conflicts_and_unbracketed_rows(self):
+        from core.schedule_evidence import matching,contextual_boundary_pairs
+        a,b=rows(),rows()
+        i=20
+        p=b[i-1]; q=b[i]
+        b[i-1]=(p[0]+120,*p[1:3],p[3]+360,*p[4:])
+        b[i]=(q[0]+360,*q[1:])
+        def recovered(x,y):
+            aa,bb,pairs,_=matching(x,y)
+            return contextual_boundary_pairs(aa,bb,pairs)
+        self.assertEqual(recovered(a,b),[(i,i)])
+        c=list(b); c[i]=(*c[i][:4],'2','')
+        d=list(a); d[i]=(*d[i][:4],'1','')
+        self.assertEqual(recovered(d,c),[])
+        c=list(b); c[i]=(*c[i][:1],'replacement','Replacement',*c[i][3:])
+        self.assertEqual(recovered(a,c),[])
+        c=list(b); c[i-1]=(*c[i-1][:3],c[i-1][3]-180,*c[i-1][4:])
+        self.assertEqual(recovered(a,c),[])
+        self.assertEqual(recovered(a[:i+1],b[:i+1]),[])
+        c=list(b); c[i+1]=(*c[i+1][:1],'replacement','Replacement',*c[i+1][3:])
+        self.assertEqual(recovered(a,c),[])
+
+    def test_boundary_recovery_does_not_relax_short_programmes_or_shift_detection(self):
+        from core.schedule_evidence import matching,contextual_boundary_pairs
+        a=[(i*900,normalized(f'Show {i}'),f'Show {i}',(i+1)*900,'','') for i in range(100)]
+        b=list(a)
+        p=b[19]; q=b[20]
+        b[19]=(*p[:3],p[3]+360,*p[4:])
+        b[20]=(q[0]+360,*q[1:])
+        aa,bb,pairs,_=matching(a,b)
+        self.assertEqual(contextual_boundary_pairs(aa,bb,pairs),[])
+        s=evidence(rows(),rows(offset=7200))
+        self.assertEqual(s['shift']['minutes'],120)
+        self.assertEqual(s['contextual_boundary_matches'],0)
