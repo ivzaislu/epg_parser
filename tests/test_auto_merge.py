@@ -186,3 +186,28 @@ class AutoMergeTests(unittest.TestCase):
         p=self.plan()[0]
         self.assertFalse(p['auto'])
         self.assertEqual(p['auto_blocker'],'stale_data')
+
+
+    def test_archive_corroborates_only_with_independent_fresh_window(self):
+        for source,cid in [('yandex','1'),('tricolor','2')]:
+            for delta in (-2,-1,0,1):
+                day=self.now.date()+timedelta(days=delta)
+                start=datetime.combine(day,datetime.min.time(),timezone.utc)
+                events=[Programme(start+timedelta(hours=i),f'Show {i}',start+timedelta(hours=i+1)) for i in range(24)]
+                self.store.put(source,Channel(cid,'Same',name_verified=True),day,events,
+                               cache_scope=collection_scope(self.config['sources'][source]))
+            with self.store.db() as db:
+                db.execute('UPDATE schedule_updates SET updated_at=? WHERE channel=?',((self.now-timedelta(hours=1)).isoformat(),source+'.'+cid))
+                db.execute('UPDATE schedule_updates SET updated_at=? WHERE channel=? AND day<?',((self.now-timedelta(hours=72)).isoformat(),source+'.'+cid,self.now.date().isoformat()))
+        self.assertTrue(self.plan()[0]['auto'])
+        with self.store.db() as db:
+            db.execute('UPDATE schedule_updates SET updated_at=? WHERE channel=? AND day=?',((self.now-timedelta(hours=72)).isoformat(),'yandex.1',self.now.date().isoformat()))
+        self.assertFalse(self.plan()[0]['auto'])
+
+    def test_duplicate_diagnostics_does_not_claim_global_approval(self):
+        from core.auto_merge import duplicate_diagnostics
+        r=duplicate_diagnostics(self.groups,self.config,now=self.now)
+        self.assertIsNone(r['items'][0]['auto_blocker'])
+        self.put('yandex','1','Same',age=49)
+        r=duplicate_diagnostics(self.groups,self.config,now=self.now)
+        self.assertEqual(r['items'][0]['auto_blocker'],'stale_data')

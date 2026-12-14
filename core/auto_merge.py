@@ -6,8 +6,10 @@ recomputed under the same SQLite write transaction before mutation.
 import json
 from collections import Counter
 from datetime import datetime,timedelta,timezone
-from core.channel_duplicates import scan,normalized,shift,quality_base
-from core.schedule_evidence import safe_for_auto, auto_evidence
+from core.channel_duplicates import scan,normalized,shift,quality_base,read_events,compare
+from core.schedule_evidence import safe_for_auto, auto_evidence, analyse
+from core.group_audit import contiguous
+from zoneinfo import ZoneInfo
 from core.channel_groups import Conflict
 from core.group_guard import holds
 from core.progress import collection_scope
@@ -38,8 +40,11 @@ def auto_blocker(item,groups,config,assignments,db,now,*,extension=False):
                 str(config['sources']['yandex'].get('region'))!='213'): return 'region'
     s=item['schedule']
     if not safe_for_auto(s,contextual=True): return 'schedule'
-    # Require scoped, fresh evidence for every broadcast day contributing
-    # to the comparison window, not simply the latest update of a channel.
+    # Historical programmes are no longer refreshed by the normal queue.
+    # Require the correct scope for every contributing day; a stale past
+    # day may corroborate identity only if a separate fresh subwindow also
+    # passes the full evidence test. Never waive current/future freshness.
+    fresh=[]; archive=False
     for member,cfg in ((ma,ca),(mb,cb)):
         cutoff=now-timedelta(hours=int(cfg['interval_hours']))
         start=(now-timedelta(days=2)).replace(hour=0,minute=0,second=0,microsecond=0)
@@ -50,18 +55,52 @@ def auto_blocker(item,groups,config,assignments,db,now,*,extension=False):
             (member['id'],(start.date()-timedelta(days=1)).isoformat(),
              (end.date()+timedelta(days=1)).isoformat(),start.isoformat(),end.isoformat())).fetchall()
         if len(rows)<2: return 'few_days'
-        for _,stamp,scope in rows:
+        days=set()
+        try:
+            local_today=now.astimezone(ZoneInfo(cfg['timezone'])).date().isoformat()
+        except (KeyError,ValueError): return 'source_scope'
+        for day,stamp,scope in rows:
             if scope!=collection_scope(cfg) or not stamp: return 'stale_scope'
             try:
                 dt=datetime.fromisoformat(stamp)
-                if not cutoff<=dt<=now: return 'stale_data'
+                if dt>now: return 'invalid_stamp'
+                if dt>=cutoff: days.add(day)
+                elif day>=local_today: return 'stale_data'
+                else: archive=True
             except (TypeError,ValueError): return 'invalid_stamp'
+        if len(days)<2: return 'stale_data'
+        fresh.append(days)
+    if archive:
+        days=contiguous(fresh[0]&fresh[1])
+        if len(days)<2: return 'fresh_overlap'
+        x,y=(read_events(db,m['id'],start,end,details=True,days=days) for m in (ma,mb))
+        proof=analyse(x,y,compare([r[:3] for r in x],[r[:3] for r in y]),window_end=end.timestamp())
+        if not safe_for_auto(proof,contextual=True): return 'fresh_overlap'
     return None
 
 
 
 def strict_eligible(item,groups,config,assignments,db,now,*,extension=False):
     return auto_blocker(item,groups,config,assignments,db,now,extension=extension) is None
+
+def duplicate_diagnostics(channel_groups,config,query='',now=None):
+    """Explain pair-local criteria in the ordinary duplicate list.
+
+    The global batch additionally checks competition from established groups
+    and complete search coverage; do not call a local pass an approved plan.
+    """
+    now=(now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    with channel_groups.store.db() as db:
+        db.execute('BEGIN')
+        report=scan(channel_groups,query,now,db=db)
+        groups={g['id']:g for g in channel_groups._list(db)}
+        assignments={i:json.loads(raw) for i,raw in db.execute('SELECT channel,payload FROM channel_regions')} if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='channel_regions'").fetchone() else {}
+        for item in report['items']:
+            item['auto_blocker']=auto_blocker(item,groups,config,assignments,db,now)
+            item['evidence']=auto_evidence(item['schedule'],contextual=True)
+        return report
+
 
 def preview(channel_groups,config,now=None,*,db=None):
     now=(now or datetime.now(timezone.utc)).astimezone(timezone.utc)

@@ -149,6 +149,13 @@ def title_relation(a,b):
         if contradiction: return 'episode'
         if e is not None and e==f and s==t: return 'episode_detail'
         return 'detail'
+    # A punctuation separator within a series name can be a dot or a
+    # dash. Compare complete component prefixes, keeping episode numbers.
+    for short,long,sp,lp in ((xk,yk,px,py),(yk,xk,py,px)):
+        if any(' '.join(lp[:n])==short for n in range(1,len(lp))):
+            if contradiction: return 'episode'
+            if isinstance(e,int) and e==f and s==t: return 'episode_detail'
+            return 'detail'
     # A suffix "-2" is compatible with an explicit season 2 only if
     # both providers specify the same episode. Do not turn sequel numbers
     # into seasons globally, or erase a contradictory season number.
@@ -198,6 +205,57 @@ def duration_ok(a,b):
 
 def stamp(t):
     return datetime.fromtimestamp(t,timezone.utc).isoformat()
+
+
+def collapse_episode_blocks(rows,other):
+    """Align a contiguous sequence of individual episodes with one range.
+
+    Explicit numbers must be consecutive and match the range exactly.
+    Unnumbered repeated rows are weaker contextual evidence; only a block
+    whose count, title and external boundaries all agree can explain them.
+    This is comparison-only; never rewrite persisted programme records.
+    """
+    starts=[r[0] for r in other]
+    result=[]; removed=0; inferred=0; i=0
+    while i<len(rows):
+        first=rows[i]
+        best=None
+        pos=bisect_left(starts,first[0]-TOLERANCE)
+        while pos<len(other) and starts[pos]<=first[0]+TOLERANCE:
+            block=other[pos];pos+=1
+            base,season,ep=title_parts(block[2])
+            if not isinstance(ep,tuple) or duration(block) is None: continue
+            n=ep[1]-ep[0]+1
+            if not 2<=n<=8 or i+n>len(rows): continue
+            parts=rows[i:i+n]
+            if any(duration(r) is None for r in parts): continue
+            if abs(parts[-1][3]-block[3])>TOLERANCE: continue
+            if any(abs(u[3]-v[0])>60 for u,v in zip(parts,parts[1:])): continue
+            if duration(block)<=duration(first)+TOLERANCE: continue
+            if block[4] or block[5] or any(r[4] or r[5] for r in parts): continue
+            identities=[title_parts(r[2]) for r in parts]
+            if any(content_key(x)!=content_key(base) or s!=season for x,s,e in identities): continue
+            numbers=[e for x,s,e in identities]
+            explicit=numbers==list(range(ep[0],ep[1]+1))
+            weak=all(e is None for e in numbers)
+            if not explicit and not weak: continue
+            # A competing event at the same start or an overlapping part
+            # must not be hidden by choosing an arbitrary block.
+            if i+n<len(rows) and rows[i+n][0]<parts[-1][3]-60: continue
+            if best is not None:
+                best=None
+                break
+            best=(n,block,weak)
+        if best:
+            n,block,weak=best
+            # Use the range identity for the comparison, not for raw data.
+            result.append((first[0],first[1],block[2],rows[i+n-1][3],'',''))
+            removed+=n-1
+            inferred+=int(weak)
+            i+=n
+        else:
+            result.append(first);i+=1
+    return result,removed,inferred
 
 
 def collapse_parts(rows,other):
@@ -370,8 +428,12 @@ def explained_duration(a,b,i,j,pair_set,left,right,window_end):
 
 def analyse(left,right,exact,*,window_end=None):
     raw_left,raw_right=len(left),len(right)
+    # Range alignment precedes generic repeated-title block alignment.
+    left,ranges_left,inferred_left=collapse_episode_blocks(left,right)
+    right,ranges_right,inferred_right=collapse_episode_blocks(right,left)
     left,parts_left=collapse_parts(left,right)
     right,parts_right=collapse_parts(right,left)
+    parts_left+=ranges_left;parts_right+=ranges_right
     a,b,pairs,span=matching(left,right)
     seen_a=set();seen_b=set();good=[];conflicts=[];examples=[];conflict_examples=[]
     format_matches=detail_matches=episode_detail_matches=reordered_matches=duration_known=duration_agree=0
@@ -449,6 +511,7 @@ def analyse(left,right,exact,*,window_end=None):
             'missing_intervals_only':missing_intervals_only(unmatched_a,b) and missing_intervals_only(unmatched_b,a),
             'p95_start_delta_seconds':offsets[(len(offsets)*95+99)//100-1] if offsets else None,
             'parts_left':parts_left,'parts_right':parts_right,'raw_left_count':raw_left,'raw_right_count':raw_right,
+            'range_parts_left':ranges_left,'range_parts_right':ranges_right,'inferred_blocks':inferred_left+inferred_right,
             'duration_known':duration_known,
             'duration_agree':duration_agree,'duration_explained':dict(duration_explained),'conflicts':dict(Counter(conflicts)),
             'unmatched_left':len(unmatched_a),'unmatched_right':len(unmatched_b),
@@ -463,6 +526,9 @@ def auto_evidence(s,*,contextual=False):
     Contextual evidence is for initial merging of verified matching names;
     a held group's recovery continues to require strict evidence.
     """
+    # Unnumbered episodes can explain the display score but cannot be
+    # independent proof of their order or exact identity.
+    if s.get('inferred_blocks',0): return 'review'
     explained=sum(s.get('duration_explained',{}).values())
     if not (s['status']=='strong' and s['percent'] is not None and s['percent']>=95
             and s['matched']>=20 and s['distinct']>=8 and s['overlap_hours']>=24

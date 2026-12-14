@@ -13,7 +13,7 @@ from core.store import Store, archive_cutoff
 from core.channel_groups import ChannelGroups, Conflict as ChannelGroupConflict
 from core.alias_library import report as alias_report, apply as apply_alias_suggestions
 from core.channel_duplicates import scan as scan_channel_duplicates
-from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge, run_periodic, periodic_status
+from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge, run_periodic, periodic_status, duplicate_diagnostics
 from core.group_collection import GroupCollection
 from core.group_audit import run as run_group_audit, report as group_audit_report
 from core.group_guard import holds, latest_updates
@@ -598,7 +598,7 @@ def channel_duplicates(q: str=''):
     if not duplicate_scan_lock.acquire(blocking=False):
         raise HTTPException(409,'Поиск дубликатов уже выполняется')
     try:
-        return scan_channel_duplicates(channel_groups,q)
+        return duplicate_diagnostics(channel_groups,settings(),q)
     finally:
         duplicate_scan_lock.release()
 

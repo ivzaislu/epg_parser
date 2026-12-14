@@ -371,6 +371,10 @@ function renderDuplicates(){
         if(s.detail_matches)comparison.append(el('small','Дополнительные детали / порядок названия: '+fmt(s.detail_matches)));
         if(s.anchor_count!==undefined)comparison.append(el('small','Подтверждённые совпадения с длительностью: '+fmt(s.anchor_count)));
         if(s.parts_left||s.parts_right)comparison.append(el('small','Части передач сведены в блоки: '+fmt(s.parts_left)+' / '+fmt(s.parts_right)));
+        if(s.range_parts_left||s.range_parts_right)comparison.append(el('small','Блоки диапазонов серий: '+fmt(s.range_parts_left)+' / '+fmt(s.range_parts_right)));
+        if(s.inferred_blocks)comparison.append(el('small','Блоки без номеров отдельных серий: '+fmt(s.inferred_blocks)+' · требуют проверки'));
+        if(item.auto_blocker)comparison.append(el('small','Авто: '+(autoBlockerLabels[item.auto_blocker]||item.auto_blocker),'duplicate-warning'));
+        else if(item.auto_blocker===null)comparison.append(el('small','Критерии пары выполнены; массовый план проверяет конкурентов и лимиты'));
         if(s.median_start_delta_seconds!==null&&s.median_start_delta_seconds!==undefined)comparison.append(el('small','Медианное расхождение начала: '+fmt(s.median_start_delta_seconds)+' с'));
         if(s.duration_known)comparison.append(el('small','Длительность: '+fmt(s.duration_agree)+' / '+fmt(s.duration_known)+' совпало'));
         if(s.duration_explained?.boundary)comparison.append(el('small','Обрезано на границе окна сравнения: '+fmt(s.duration_explained.boundary)));
@@ -443,7 +447,7 @@ function batchButtons(){
     $('channel-auto-apply').disabled=batchBusy||!batchPlans.some(p=>p.auto);
     for(const id of ['channel-batch-refresh','channel-batch-select'])$(id).disabled=batchBusy
 }
-const autoBlockerLabels={source_pair:'Один источник или неподдерживаемая пара',unverified_name:'Имя поставщика не подтверждено',name_or_shift:'Разные названия / часовой сдвиг',custom_metadata:'Пользовательские настройки канала',source_scope:'Источник выключен или разные часовые пояса',region:'Региональная привязка требует проверки',schedule:'Недостаточно строгих доказательств расписания',few_days:'Недостаточно дней исходного сбора',stale_scope:'Нет отметки сбора в текущей области',stale_data:'Устаревшие исходные расписания',invalid_stamp:'Некорректная отметка сбора',member_evidence:'Недостаточно данных участника группы'};
+const autoBlockerLabels={source_pair:'Один источник или неподдерживаемая пара',unverified_name:'Имя поставщика не подтверждено',name_or_shift:'Разные названия / часовой сдвиг',custom_metadata:'Пользовательские настройки канала',source_scope:'Источник выключен или разные часовые пояса',region:'Региональная привязка требует проверки',schedule:'Недостаточно строгих доказательств расписания',few_days:'Недостаточно дней исходного сбора',stale_scope:'Нет отметки сбора в текущей области',stale_data:'Устаревшие исходные расписания',fresh_overlap:'Недостаточно совпадений в отдельном свежем периоде',invalid_stamp:'Некорректная отметка сбора',member_evidence:'Недостаточно данных участника группы'};
 function renderBatch(){
     const body=$('channel-batch-rows');body.replaceChildren();
     for(const [i,p] of batchPlans.entries()){

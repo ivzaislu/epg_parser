@@ -274,3 +274,25 @@ class ScheduleEvidenceTests(unittest.TestCase):
         s=evidence(a,b)
         self.assertEqual(s['duration_explained'],{'adjacent':2})
         self.assertFalse(safe_for_auto(s,contextual=True))
+
+
+    def test_explicit_ranges_and_unnumbered_blocks(self):
+        from core.schedule_evidence import collapse_episode_blocks
+        a=[(i*3600,normalized(f'Метод Фрейда. Серия {i+1}'),f'Метод Фрейда. Серия {i+1}',(i+1)*3600,'','') for i in range(4)]
+        b=[(0,'метод фрейда','Метод Фрейда. 1-я - 4-я серии',14400,'','')]
+        rows2,count,weak=collapse_episode_blocks(a,b)
+        self.assertEqual((len(rows2),count,weak),(1,3,0))
+        self.assertEqual(title_key(rows2[0][2]),title_key(b[0][2]))
+        a2=[(r[0],'метод фрейда','Метод Фрейда',*r[3:]) for r in a]
+        self.assertEqual(collapse_episode_blocks(a2,b)[1:],(3,1))
+        bad=list(a)
+        bad[2]=(bad[2][0],'wrong','Метод Фрейда. Серия 9',*bad[2][3:])
+        self.assertEqual(collapse_episode_blocks(bad,b),(bad,0,0))
+        bad=list(a)
+        bad[1]=(*bad[1][:3],bad[1][3]-300,*bad[1][4:])
+        self.assertEqual(collapse_episode_blocks(bad,b),(bad,0,0))
+
+    def test_episode_caption_with_different_separators(self):
+        from core.schedule_evidence import title_relation
+        self.assertEqual(title_relation('Олли: Веселый грузовичок. Серия 39','Олли - весёлый грузовичок. 39-я серия - "Сервис и суп"'),'episode_detail')
+        self.assertEqual(title_relation('Олли: Веселый грузовичок. Серия 39','Олли - весёлый грузовичок. 40-я серия - "Стирка-Мэн"'),'episode')
