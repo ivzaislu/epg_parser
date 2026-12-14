@@ -36,7 +36,9 @@ assert "image" in programmes[0]
 channels=json.loads(get("/api/channels"))
 assert channels and "logo" in channels[0]
 from urllib.request import Request
-assert b'id="iptv"' in get("/")
+home=get("/")
+assert b'data-page="iptv"' not in home
+assert b'id="epg-create-mode"' in home and b'id="iptv-file"' in home and b'id="standalone-list"' in home
 assert json.loads(get('/api/iptv/playlists'))=={'playlists':[]}
 m3u=b'#EXTM3U\n#EXTINF:-1 tvg-id="demo.1" group-title="Test",Demo\nhttps://example.invalid/private-token\n'
 def playlist_post(path):
@@ -65,6 +67,26 @@ personal=ET.fromstring(get(profile_path))
 assert {n.get('id') for n in personal.findall('channel')}=={'demo.1'}
 assert personal.findall('programme')
 assert ET.tostring(personal)==ET.tostring(ET.fromstring(gzip.decompress(get(profile_path+'.gz'))))
+assert saved['slug']==profile['slug']=='smoke'
+assert profile['xml_url'].endswith('/epg/profiles/smoke.xml')
+assert get('/epg/profiles/smoke.xml')==get(profile_path)
+assert gzip.decompress(get('/epg/profiles/smoke.xml.gz'))==get(profile_path)
+# Manual profiles use the same URL scheme without needing an uploaded M3U.
+with urlopen(Request(BASE+'/api/epg/profiles',data=b'{"name":"Manual Smoke"}',
+                     headers={'Content-Type':'application/json'},method='POST'),timeout=5) as response:
+    manual=json.load(response)
+assert manual['slug']=='manual-smoke'
+manual_path='/api/epg/profiles/'+manual['id']
+payload={'name':'Manual Smoke','archive_days':3,'forward_days':7,'revision':manual['revision'],
+         'entries':[{'group_id':'demo.1','output_id':'demo.1','revision':0}]}
+with urlopen(Request(BASE+manual_path,data=json.dumps(payload).encode(),
+                     headers={'Content-Type':'application/json'},method='PUT'),timeout=5) as response:
+    manual=json.load(response)
+assert json.loads(get(manual_path))['xml_url'].endswith('/epg/profiles/manual-smoke.xml')
+assert get('/epg/profiles/manual-smoke.xml')==get('/epg/profiles/'+manual['id']+'.xml')
+assert ET.fromstring(get('/epg/profiles/manual-smoke.xml')).findall('programme')
+with urlopen(Request(BASE+manual_path+'?revision='+str(manual['revision']),method='DELETE'),timeout=5) as response:
+    assert json.load(response)['deleted'] is True
 with urlopen(Request(BASE+path,method='DELETE'),timeout=5) as response:
     assert json.load(response)=={'deleted':saved['id']}
 assert json.loads(get('/api/iptv/playlists'))=={'playlists':[]}

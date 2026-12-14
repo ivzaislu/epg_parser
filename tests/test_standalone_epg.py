@@ -133,3 +133,32 @@ class StandaloneTests(unittest.TestCase):
         self.assertEqual(profile_slug('Русское ТВ'),'русское-тв')
         self.assertEqual(profile_slug('..'),'profile')
         self.assertEqual(profile_slug('a'*32),'profile-'+'a'*32)
+
+    def test_imported_profile_paths_share_namespace(self):
+        raw=b'#EXTM3U\n#EXTINF:-1 tvg-id="yandex.1",News\nhttps://example.invalid/stream\n'
+        imported=self.library.save('Favorite',raw,parse(raw)['token'])
+        self.assertEqual(imported['slug'],'favorite-2')
+        self.assertEqual(self.library.slug(imported['id']),'favorite-2')
+        with self.store.db() as db:
+            self.assertEqual(self.library.resolve_path(db,'favorite-2'),imported['id'])
+        with self.assertRaises(Conflict): self.epg.create('favorite-2')
+        with self.assertRaises(Conflict): self.save([],name='favorite-2')
+        self.assertEqual(self.report()['slug'],'favorite')
+        self.assertEqual(self.library.original(imported['id']),raw)
+        # Reopening an existing library keeps both links.
+        self.assertEqual(PlaylistLibrary(self.store).list()[0]['slug'],'favorite-2')
+        self.library.delete(imported['id'])
+        with self.store.db() as db:
+            with self.assertRaises(KeyError): self.library.resolve_path(db,'favorite-2')
+
+    def test_migrate_existing_imported_profile(self):
+        raw=b'#EXTM3U\n#EXTINF:-1 tvg-id="yandex.1",News\nhttps://example.invalid/stream\n'
+        p=self.library.save('LunaTV',raw,parse(raw)['token'])
+        self.matches.edit(p['id'],dict(index=1,action='bind',group_id=self.a,revision=0,expected=None))
+        before=self.iptv.xml(p['id'],self.config,self.config['sources'],self.now)[0]
+        with self.store.db() as db:
+            db.execute('DROP TABLE iptv_profile_paths')
+        library=PlaylistLibrary(self.store)
+        self.assertEqual(library.slug(p['id']),'lunatv')
+        self.assertEqual(library.original(p['id']),raw)
+        self.assertEqual(self.iptv.xml(p['id'],self.config,self.config['sources'],self.now)[0],before)

@@ -5,8 +5,7 @@ selection and external IDs private to each profile, never invent a M3U.
 """
 import json
 import uuid
-import re
-import unicodedata
+from core.profile_paths import profile_slug,path_taken,available_path
 from collections import Counter,defaultdict
 from core.channel_groups import clean,key,Conflict
 from core.channel_time_versions import compatible
@@ -18,13 +17,6 @@ MAX_CHANNELS=500
 MAX_PATH_ALIASES=50
 
 
-def profile_slug(name):
-    """Readable, single URL segment. Reserve the legacy UUID namespace."""
-    value=unicodedata.normalize('NFKC',name).casefold()
-    value=''.join(c if c.isalnum() else '-' for c in value)
-    value=re.sub('-+','-',value).strip('-')[:80].rstrip('-') or 'profile'
-    if re.fullmatch('[0-9a-f]{32}',value): value='profile-'+value
-    return value
 
 
 def safe_group(g,held):
@@ -56,15 +48,12 @@ class StandaloneEPG(PlaylistEPG):
             for pid,name in db.execute("""SELECT p.id,p.name FROM standalone_epg_profiles p
                 WHERE NOT EXISTS (SELECT 1 FROM standalone_epg_paths a WHERE a.profile_id=p.id AND a.current=1)
                 ORDER BY p.id""").fetchall():
-                root=profile_slug(name); path=root; suffix=2
-                while db.execute('SELECT 1 FROM standalone_epg_paths WHERE path=?',(path,)).fetchone():
-                    path=root+'-'+str(suffix);suffix+=1
-                self._claim_path(db,pid,path)
+                self._claim_path(db,pid,available_path(db,name))
 
     @staticmethod
     def _claim_path(db,pid,path):
         owner=db.execute('SELECT profile_id FROM standalone_epg_paths WHERE path=?',(path,)).fetchone()
-        if owner and owner[0]!=pid:
+        if path_taken(db,path,'iptv_profile_paths') or (owner and owner[0]!=pid):
             raise Conflict('Адрес профиля уже занят: '+path)
         if not owner and db.execute('SELECT COUNT(*) FROM standalone_epg_paths WHERE profile_id=?',(pid,)).fetchone()[0]>=MAX_PATH_ALIASES:
             raise ValueError('Достигнут предел сохранённых адресов профиля')

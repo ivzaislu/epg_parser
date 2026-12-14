@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const fmt=n=>Number(n||0).toLocaleString('ru-RU');
 const size=n=>n>=1024**3?(n/1024**3).toFixed(1)+' ГиБ':(n/1024**2).toFixed(1)+' МиБ';
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
-const titles={overview:'Обзор',sources:'Источники',channels:'Телеканалы',picons:'Пиконы',guide:'Телепрограмма',queue:'Очередь сбора',logs:'Журнал',iptv:'IPTV-плейлисты',export:'Выдача EPG',settings:'Настройки',system:'Система'};
+const titles={overview:'Обзор',sources:'Источники',channels:'Телеканалы',picons:'Пиконы',guide:'Телепрограмма',queue:'Очередь сбора',logs:'Журнал',export:'Выдача EPG',settings:'Настройки',system:'Система'};
 let currentPage='overview', channelData=[], sourceData=[], status={}, guideRequest=0, refreshing=false;
 let exportSelectionData=null,exportDraft={},exportDirty=false,exportSelectionBusy=false;
 let libraryData=[],librarySeq=0,editingChannel=null,channelEditorBusy=false;
@@ -84,14 +84,14 @@ async function api(url,opts){const r=await fetch(url,opts);if(!r.ok){let msg='HT
 async function json(url){return (await api(url)).json()}
 function option(value,text){const o=el('option',text);o.value=value;return o}
 function options(select,items,all){const old=select.value;select.replaceChildren();if(all)select.append(option('','Все'));for(const item of items)select.append(option(item[0],item[1]));if([...select.options].some(o=>o.value===old))select.value=old}
-function page(){const hash=location.hash.slice(1);return Object.hasOwn(titles,hash)?hash:'overview'}
+function page(){const hash=location.hash.slice(1);return hash==='iptv'?'export':Object.hasOwn(titles,hash)?hash:'overview'}
 function showPage(){
     const next=page();
     if(currentPage==='channels'&&next!=='channels'&&!$('channel-editor').hidden){
         closeChannelEditor();
         if(!$('channel-editor').hidden){location.hash='channels';return}
     }
-    currentPage=next;for(const id of Object.keys(titles))$(id).hidden=id!==currentPage;document.querySelectorAll('nav a').forEach(a=>{if(a.dataset.page===currentPage)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});$('page-title').textContent=titles[currentPage];updateFoldToolbar();if(currentPage==='sources')showSource();if(currentPage==='channels'||currentPage==='guide')loadChannels().catch(e=>feedback(e.message));if(currentPage==='picons')loadPicons().catch(e=>feedback(e.message));if(currentPage==='iptv')loadPlaylists().catch(e=>feedback(e.message));if(currentPage==='export')loadExport().catch(e=>feedback(e.message));if(currentPage==='queue'){renderQueue();loadDiagnostics().catch(e=>feedback(e.message))}if(currentPage==='logs')renderLogs()}
+    currentPage=next;for(const id of Object.keys(titles))$(id).hidden=id!==currentPage;document.querySelectorAll('nav a').forEach(a=>{if(a.dataset.page===currentPage)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});$('page-title').textContent=titles[currentPage];updateFoldToolbar();if(currentPage==='sources')showSource();if(currentPage==='channels'||currentPage==='guide')loadChannels().catch(e=>feedback(e.message));if(currentPage==='picons')loadPicons().catch(e=>feedback(e.message));if(currentPage==='export')loadExport().catch(e=>feedback(e.message));if(currentPage==='queue'){renderQueue();loadDiagnostics().catch(e=>feedback(e.message))}if(currentPage==='logs')renderLogs()}
 function applyTheme(v){if(v==='system')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=v;try{localStorage.setItem('epg-theme',v)}catch{}}
 let theme='system';try{theme=localStorage.getItem('epg-theme')||'system'}catch{}$('theme').value=theme;applyTheme(theme);$('theme').onchange=e=>applyTheme(e.target.value);
 $('menu').onclick=()=>{const compact=document.body.classList.toggle('compact');$('menu').setAttribute('aria-expanded',String(!compact))};
@@ -1044,8 +1044,8 @@ async function loadIptvProfile(){
         iptvProfile=p;iptvProfileRows=new Map(p.rows.map(r=>[r.index,r]));
         $('iptv-epg-profile').hidden=false;
         $('iptv-xml-url').value=p.xml_url;$('iptv-gzip-url').value=p.gzip_url;
-        $('iptv-xml-link').href='/epg/iptv/'+encodeURIComponent(id)+'.xml';
-        $('iptv-gzip-link').href='/epg/iptv/'+encodeURIComponent(id)+'.xml.gz';
+        $('iptv-xml-link').href='/epg/profiles/'+encodeURIComponent(p.slug)+'.xml';
+        $('iptv-gzip-link').href='/epg/profiles/'+encodeURIComponent(p.slug)+'.xml.gz';
         $('iptv-epg-archive').value=p.options.archive_days;$('iptv-epg-forward').value=p.options.forward_days;
         const q=p.quality;
         $('iptv-quality-summary').textContent=q?'Ближайшие '+q.window_hours+' ч · '+Object.entries(q.counts).map(([k,v])=>(iptvQualityLabels[k]||k)+': '+fmt(v)).join(' · ')+' · Не включено записей: '+fmt(q.not_exported_entries)+(q.horizon_counts?' · Вся глубина ('+q.horizon_hours+' ч): '+Object.entries(q.horizon_counts).map(([k,v])=>(iptvQualityLabels[k]||k)+': '+fmt(v)).join(' · ')+' · Выбор более полного дня: '+fmt(q.coverage_routed_ids)+' ID':''):'';
@@ -1080,21 +1080,50 @@ function standaloneLink(root,name,url,href){
     row.append(title,input,link,copy);root.append(row)
 }
 async function loadStandaloneList(){
-    const data=await json(standalonePath),host=$('standalone-list');host.replaceChildren();
-    for(const p of data.profiles){
+    const [manual,imported]=await Promise.all([json(standalonePath),json('/api/iptv/playlists')]),host=$('standalone-list');host.replaceChildren();
+    const rows=[...manual.profiles.map(p=>({...p,kind:'manual'})),...imported.playlists.map(p=>({...p,kind:'m3u'}))].sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+    for(const p of rows){
         const row=el('div',undefined,'channel-priority-row'),info=el('div'),b=el('button','Редактировать','secondary');
-        info.append(el('b',p.name),el('small',fmt(p.channels)+' выбранных каналов'));b.type='button';b.onclick=()=>openStandalone(p.id);
-        row.append(info,b);host.append(row)
+        info.append(el('b',p.name),el('small',(p.kind==='manual'?'Ручной подбор · '+fmt(p.channels)+' каналов':'M3U · '+fmt(p.count)+' записей')+' · '+p.slug+'.xml'));
+        b.type='button';b.onclick=()=>p.kind==='manual'?openStandalone(p.id):openImportedProfile(p.id,p.name);
+        row.append(info,b);
+        if(p.kind==='m3u'){
+            const original=el('a','Исходный M3U','btn secondary'),remove=el('button','Удалить','secondary');
+            original.href='/api/iptv/playlists/'+encodeURIComponent(p.id)+'/original';original.download='playlist.m3u8';
+            remove.type='button';remove.onclick=()=>deleteImportedProfile(p);row.append(original,remove)
+        }
+        host.append(row)
     }
-    if(!data.profiles.length)host.append(el('p','Нет самостоятельных профилей.','muted'));
+    if(!rows.length)host.append(el('p','Нет профилей. Выберите способ подбора и создайте первый профиль.','muted'));
+}
+function closeManualProfile(){standaloneCurrent=null;standaloneDirty=false;$('standalone-editor').hidden=true}
+function closeImportedProfile(){iptvView=null;iptvViewId=null;resetPlaylistMatches();renderPlaylist()}
+async function openImportedProfile(id,name){
+    if(iptvBusy||!standaloneCanClose())return;
+    iptvBusy=true;iptvButtons();
+    try{
+        const data=await json('/api/iptv/playlists/'+encodeURIComponent(id));
+        closeManualProfile();setPlaylistView(data,name,id);await loadPlaylistMatches();
+        $('iptv-detail').scrollIntoView({block:'nearest'});
+    }catch(e){standaloneStatus(e.message)}
+    finally{iptvBusy=false;iptvButtons();renderPlaylist()}
+}
+async function deleteImportedProfile(p){
+    if(iptvBusy||standaloneBusy||!confirm('Удалить профиль «'+p.name+'»? Исходные каналы EPG не изменятся.'))return;
+    iptvBusy=true;iptvButtons();
+    try{
+        await api('/api/iptv/playlists/'+encodeURIComponent(p.id),{method:'DELETE'});
+        if(iptvViewId===p.id)closeImportedProfile();await loadStandaloneList();standaloneStatus('Профиль удалён');
+    }catch(e){standaloneStatus(e.message)}
+    finally{iptvBusy=false;iptvButtons()}
 }
 function standaloneCanClose(){return !standaloneBusy&&(!standaloneDirty||confirm('Отбросить несохранённые изменения профиля?'))}
 async function openStandalone(id,force=false){
-    if(standaloneBusy||(!force&&!standaloneCanClose()))return;
+    if(iptvBusy||standaloneBusy||(!force&&!standaloneCanClose()))return;
     standaloneBusy=true;standaloneStatus('Загрузка профиля…');
     try{
         const [p,c]=await Promise.all([json(standalonePath+'/'+encodeURIComponent(id)),json('/api/channel-groups')]);
-        standaloneCurrent=p;standaloneCatalogue=c.channels;standaloneDraft=new Map(p.rows.map(r=>[r.group_id,{group_id:r.group_id,output_id:r.output_id,revision:null,name:r.name,status:r.status,quality:r.quality}]));
+        closeImportedProfile();standaloneCurrent=p;standaloneCatalogue=c.channels;standaloneDraft=new Map(p.rows.map(r=>[r.group_id,{group_id:r.group_id,output_id:r.output_id,revision:null,name:r.name,status:r.status,quality:r.quality}]));
         standaloneDirty=false;$('standalone-name').value=p.name;$('standalone-past').value=p.options.archive_days;$('standalone-future').value=p.options.forward_days;
         $('standalone-search').value='';$('standalone-editor').hidden=false;
         const links=$('standalone-links');links.replaceChildren();
@@ -1148,7 +1177,7 @@ for(const id of ['standalone-name','standalone-past','standalone-future'])$(id).
 $('standalone-close').onclick=()=>{if(standaloneCanClose()){standaloneCurrent=null;standaloneDirty=false;$('standalone-editor').hidden=true}};
 $('standalone-refresh').onclick=async()=>{try{await loadStandaloneList();if(standaloneCurrent&&!standaloneDirty)await openStandalone(standaloneCurrent.id)}catch(e){standaloneStatus(e.message)}};
 $('standalone-create').onclick=async()=>{
-    if(!standaloneCanClose())return;standaloneBusy=true;
+    if(iptvBusy||!standaloneCanClose())return;standaloneBusy=true;
     try{const p=await (await api(standalonePath,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('standalone-new-name').value})})).json();
         $('standalone-new-name').value='';standaloneDirty=false;await loadStandaloneList();standaloneBusy=false;await openStandalone(p.id,true)
     }catch(e){standaloneStatus(e.message)}finally{standaloneBusy=false}
@@ -1168,17 +1197,7 @@ $('standalone-delete').onclick=async()=>{
     try{await api(standalonePath+'/'+standaloneCurrent.id+'?revision='+standaloneCurrent.options.revision,{method:'DELETE'});standaloneCurrent=null;standaloneDirty=false;$('standalone-editor').hidden=true;await loadStandaloneList();standaloneStatus('Профиль удалён')}
     catch(e){standaloneStatus(e.message)}finally{standaloneBusy=false}
 };
-async function loadEpgProfileList(){
-    const host=$('epg-profile-list'),data=await json('/api/iptv/playlists');host.replaceChildren();
-    if(!data.playlists.length){host.append(el('p','Нет профилей из M3U. Можно создать самостоятельный профиль ниже.','muted'));return}
-    const base=(await json('/api/export')).effective_base_url;
-    for(const p of data.playlists){
-        const row=el('div',undefined,'export-row'),title=el('span',p.name),url=el('input'),copy=el('button','Копировать','secondary'),link=el('a','XMLTV.GZ','btn secondary');
-        url.readOnly=true;url.value=base.replace(/\/$/,'')+'/epg/iptv/'+p.id+'.xml.gz';url.setAttribute('aria-label','Адрес EPG '+p.name);
-        link.href='/epg/iptv/'+p.id+'.xml.gz';copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(url.value);feedback('Адрес скопирован')}catch(e){url.select();feedback('Выделен адрес для копирования')}};
-        row.append(title,url,link,copy);host.append(row)
-    }
-}
+
 const iptvMatchLabels={bound:'Привязан',matched_id:'Точный ID',suggested:'По названию',format_suggested:'Вариант написания',variant_suggested:'HD/SD или семейство — проверить',conflict:'Противоречие ID / имён',ambiguous:'Несколько совпадений',review:'На проверку',blocked:'Заблокирован',not_found:'Нет совпадения',stale:'Привязка устарела',ignored:'Не сопоставлять'};
 const iptvBlockLabels={held:'Группа под защитой',missing_member:'Нет участника',missing_channel:'Канал удалён',incompatible_version:'Разные эфирные версии',time_correction:'Ручная поправка EPG',shift_version:'Часовая версия',playlist_shift:'tvg-shift требует проверки',invalid_metadata:'Некорректные данные',rejected_name:'Имя отклонено',rejected_id:'ID отклонён'};
 function iptvMatchPath(){return '/api/iptv/playlists/'+encodeURIComponent(iptvViewId)+'/matches'}
@@ -1280,8 +1299,8 @@ const iptvWarnings={missing_id:'Нет tvg-id',missing_name:'Нет назван
 function iptvButtons(){
     $('iptv-preview').disabled=iptvBusy||!$('iptv-file').files.length;
     $('iptv-save').hidden=!iptvPreview;
-    $('iptv-save').disabled=iptvBusy||!iptvPreview||!$('iptv-name').value.trim();
-    for(const id of ['iptv-file','iptv-name','iptv-refresh'])$(id).disabled=iptvBusy;
+    $('iptv-save').disabled=iptvBusy||!iptvPreview||!$('standalone-new-name').value.trim();
+    for(const id of ['iptv-file','standalone-new-name','epg-create-mode','standalone-create'])$(id).disabled=iptvBusy;
     iptvMatchButtons();
 }
 function renderPlaylist(){
@@ -1333,52 +1352,47 @@ function setPlaylistView(data,title,id=null){
     for(const group of [...new Set(data.entries.map(r=>r.group).filter(Boolean))].sort((a,b)=>a.localeCompare(b)))groups.append(option(group,group));
     resetListPage('iptv');renderPlaylist();
 }
-async function loadPlaylists(){
-    const data=await json('/api/iptv/playlists'),body=$('iptv-library-rows');
-    body.replaceChildren();$('iptv-library-status').textContent=fmt(data.playlists.length)+' / 20 плейлистов';
-    if(!data.playlists.length){const tr=el('tr'),td=el('td','Библиотека пуста. Импортируйте первый плейлист.');td.colSpan=5;tr.append(td);body.append(tr)}
-    for(const p of data.playlists){
-        const tr=el('tr'),name=el('td',p.name),actions=el('td'),view=el('button','Открыть','secondary'),download=el('a','Оригинал','btn secondary'),remove=el('button','Удалить','secondary');
-        const path='/api/iptv/playlists/'+encodeURIComponent(p.id);
-        view.type=remove.type='button';download.href=path+'/original';download.download='playlist.m3u8';
-        view.onclick=async()=>{if(iptvBusy)return;iptvBusy=true;iptvButtons();try{setPlaylistView(await json(path),p.name,p.id);await loadPlaylistMatches()}catch(e){$('iptv-library-status').textContent=e.message}finally{iptvBusy=false;iptvButtons();renderPlaylist()}};
-        remove.onclick=async()=>{if(iptvBusy||!confirm('Удалить плейлист «'+p.name+'» из библиотеки? Телеканалы EPG не изменятся.'))return;iptvBusy=true;iptvButtons();try{await api(path,{method:'DELETE'});if(iptvViewId===p.id){iptvView=null;iptvViewId=null;resetPlaylistMatches();renderPlaylist()}await loadPlaylists()}catch(e){$('iptv-library-status').textContent=e.message}finally{iptvBusy=false;iptvButtons()}};
-        name.append(el('small',dateLabel(p.created_at)));actions.className='iptv-actions';actions.append(view,download,remove);
-        tr.append(name,el('td',fmt(p.count)),el('td',fmt(p.groups)),el('td',fmt(Math.ceil(p.bytes/1024))+' КиБ'),actions);body.append(tr)
+async function loadPlaylists(){return loadStandaloneList()}
+$('epg-create-mode').onchange=()=>{
+    const m3u=$('epg-create-mode').value==='m3u';
+    $('epg-m3u-create').hidden=!m3u;$('standalone-create').hidden=m3u;
+    if(!m3u){
+        iptvPreview=null;iptvFile=null;$('iptv-file').value='';$('iptv-import-status').textContent='';
+        if(!iptvViewId)closeImportedProfile()
     }
-}
-$('iptv-refresh').onclick=()=>loadPlaylists().catch(e=>$('iptv-library-status').textContent=e.message);
+    iptvButtons()
+};
 $('iptv-file').onchange=()=>{
     iptvPreview=null;iptvFile=null;
     const file=$('iptv-file').files[0];
-    if(file&&!$('iptv-name').value.trim())$('iptv-name').value=file.name.replace(/\.(m3u8?)$/i,'').slice(0,120);
+    if(file&&!$('standalone-new-name').value.trim())$('standalone-new-name').value=file.name.replace(/\.(m3u8?)$/i,'').slice(0,120);
     if(!iptvViewId){iptvView=null;renderPlaylist()}
     $('iptv-import-status').textContent='';iptvButtons()
 };
-$('iptv-name').oninput=iptvButtons;
+$('standalone-new-name').oninput=iptvButtons;
 $('iptv-preview').onclick=async()=>{
-    if(iptvBusy)return;
+    if(iptvBusy||!standaloneCanClose())return;
     const file=$('iptv-file').files[0];if(!file)return;
     if(file.size>4*1024*1024){$('iptv-import-status').textContent='Файл больше 4 МиБ';return}
     iptvPreview=null;iptvFile=null;iptvBusy=true;iptvButtons();
     try{
         const data=await (await api('/api/iptv/import-preview',{method:'POST',body:file})).json();
         iptvPreview=data;iptvFile=file;
-        setPlaylistView(data,'Предварительный просмотр');
-        $('iptv-import-status').textContent='Проверено '+fmt(data.count)+' записей. Сохраните плейлист, если всё верно.';
+        closeManualProfile();setPlaylistView(data,'Предварительный просмотр M3U');
+        $('iptv-import-status').textContent='Проверено '+fmt(data.count)+' записей. Создайте профиль, если всё верно.';
     }catch(e){$('iptv-import-status').textContent=e.message}
     finally{iptvBusy=false;iptvButtons()}
 };
 $('iptv-save').onclick=async()=>{
-    if(iptvBusy||!iptvPreview||!iptvFile||!$('iptv-name').value.trim())return;
-    if(!confirm('Сохранить оригинал и '+iptvPreview.count+' записей в локальной библиотеке IPTV?'))return;
+    if(iptvBusy||!iptvPreview||!iptvFile||!$('standalone-new-name').value.trim())return;
+    if(!standaloneCanClose()||!confirm('Создать EPG-профиль по '+iptvPreview.count+' записям M3U? Оригинал будет сохранён локально.'))return;
     iptvBusy=true;iptvButtons();
     try{
-        const path='/api/iptv/import?name='+encodeURIComponent($('iptv-name').value.trim())+'&token='+iptvPreview.token;
+        const path='/api/iptv/import?name='+encodeURIComponent($('standalone-new-name').value.trim())+'&token='+iptvPreview.token;
         const saved=await (await api(path,{method:'POST',body:iptvFile})).json();
-        const data=iptvPreview;iptvPreview=null;iptvFile=null;$('iptv-file').value='';$('iptv-name').value='';
-        setPlaylistView(data,saved.name,saved.id);await loadPlaylistMatches();
-        $('iptv-import-status').textContent='Сохранено: '+saved.name;await loadPlaylists()
+        const data=iptvPreview;iptvPreview=null;iptvFile=null;$('iptv-file').value='';$('standalone-new-name').value='';
+        closeManualProfile();setPlaylistView(data,saved.name,saved.id);await loadPlaylistMatches();
+        $('iptv-import-status').textContent='Профиль создан: '+saved.name;await loadPlaylists()
     }catch(e){$('iptv-import-status').textContent=e.message}
     finally{iptvBusy=false;iptvButtons();renderPlaylist()}
 };
@@ -1406,7 +1420,7 @@ async function comparePicon(c){const seq=++previewSeq;try{const r=await api('/ap
 $('comparison-close').onclick=()=>{previewSeq++;$('picon-comparison').hidden=true;if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=''}};
 
 function renderExport(d){$('export-base').value=d.base_url;$('xml-url').value=d.xml_url;$('gz-url').value=d.gzip_url;$('export-icons').textContent='Каналов: '+fmt(d.channels)+' · локальных пиконов: '+fmt(d.local_icons)+' · без пикона: '+fmt(d.missing_icons);const host=new URL(d.effective_base_url).hostname;$('export-warning').textContent=['localhost','127.0.0.1','[::1]','0.0.0.0'].includes(host)?'Адрес локальный: на другом устройстве пиконы и XMLTV могут быть недоступны.':''}
-async function loadExport(){renderExport(await json('/api/export'));if(!exportDirty)await loadExportSelection();await Promise.all([loadEpgProfileList(),loadStandaloneList()])}
+async function loadExport(){renderExport(await json('/api/export'));if(!exportDirty)await loadExportSelection();await loadStandaloneList()}
 $('export-save').onclick=async()=>{try{const r=await api('/api/export',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_url:$('export-base').value})});renderExport(await r.json());feedback('Адрес экспорта сохранён')}catch(e){feedback(e.message)}};
 $('export-refresh').onclick=()=>loadExport().catch(e=>feedback(e.message));
 

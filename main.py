@@ -860,12 +860,25 @@ def prepare_standalone_epg(request,pid):
     return context,lambda:standalone_epg.xml(pid,cfg,tuple(REGISTRY),now,lambda cid:export_picon(base,cid))
 
 
+def prepare_named_profile(request,ref):
+    # Both profile types share the readable namespace. Canonical cache keys
+    # are still the internal UUID + type, including for the legacy endpoints.
+    with store.db() as db:
+        db.execute('BEGIN')
+        try: pid=standalone_epg._resolve(db,ref)
+        except KeyError:
+            pid=playlists.resolve_path(db,ref)
+            kind='iptv'
+        else: kind='standalone'
+    return prepare_iptv_epg(request,pid) if kind=='iptv' else prepare_standalone_epg(request,pid)
+
+
 @app.get('/epg/profiles/{profile_id}.xml')
 @app.get('/epg/profiles/{profile_id}.xml.gz')
 def standalone_xml(profile_id: str,request: Request):
     compressed=request.url.path.endswith('.gz')
     try:
-        data=export_cache.get(lambda:prepare_standalone_epg(request,profile_id),compressed=compressed)
+        data=export_cache.get(lambda:prepare_named_profile(request,profile_id),compressed=compressed)
         return Response(data,media_type='application/gzip' if compressed else 'application/xml',
                         headers={'Cache-Control':'no-cache'})
     except KeyError: raise HTTPException(404,'Профиль не найден')
@@ -934,8 +947,9 @@ def iptv_confirm_names(playlist_id: str):
 def iptv_epg_report(playlist_id: str,request: Request):
     try:
         result=playlist_epg.report(playlist_id,settings(),tuple(REGISTRY))
-        base=export_base(request)+'/epg/iptv/'+playlist_id+'.xml'
-        return playlist_json({**result,'xml_url':base,'gzip_url':base+'.gz'})
+        slug=playlists.slug(playlist_id)
+        base=export_base(request)+'/epg/profiles/'+quote(slug,safe='')+'.xml'
+        return playlist_json({**result,'slug':slug,'xml_url':base,'gzip_url':base+'.gz'})
     except KeyError: raise HTTPException(404,'Плейлист не найден')
 
 @app.put('/api/iptv/playlists/{playlist_id}/epg')

@@ -5,6 +5,7 @@ import uuid
 from collections import Counter
 from datetime import datetime, timezone
 from core.channel_groups import clean, Conflict
+from core.profile_paths import available_path
 
 MAX_BYTES=4*1024*1024
 MAX_ENTRIES=10000
@@ -114,12 +115,31 @@ class PlaylistLibrary:
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL,
                 digest TEXT NOT NULL UNIQUE, content BLOB NOT NULL,
                 entry_count INTEGER NOT NULL, group_count INTEGER NOT NULL)""")
+            db.execute('BEGIN IMMEDIATE')
+            db.execute("""CREATE TABLE IF NOT EXISTS iptv_profile_paths(
+                path TEXT PRIMARY KEY,profile_id TEXT NOT NULL UNIQUE REFERENCES iptv_playlists(id) ON DELETE CASCADE)""")
+            for pid,name in db.execute("""SELECT p.id,p.name FROM iptv_playlists p
+                WHERE NOT EXISTS (SELECT 1 FROM iptv_profile_paths a WHERE a.profile_id=p.id)
+                ORDER BY p.created_at,p.id""").fetchall():
+                db.execute('INSERT INTO iptv_profile_paths VALUES (?,?)',(available_path(db,name),pid))
+
+    @staticmethod
+    def resolve_path(db,path):
+        row=db.execute('SELECT profile_id FROM iptv_profile_paths WHERE path=?',(path,)).fetchone()
+        if not row: raise KeyError('Профиль не найден')
+        return row[0]
+
+    def slug(self,pid):
+        with self.store.db() as db:
+            row=db.execute('SELECT path FROM iptv_profile_paths WHERE profile_id=?',(pid,)).fetchone()
+            if not row: raise KeyError('Профиль не найден')
+            return row[0]
 
     def list(self):
         with self.store.db() as db:
-            return [dict(id=i,name=n,created_at=d,count=c,groups=g,bytes=b)
-                    for i,n,d,c,g,b in db.execute(
-                        'SELECT id,name,created_at,entry_count,group_count,length(content) FROM iptv_playlists ORDER BY created_at DESC,id')]
+            return [dict(id=i,name=n,created_at=d,count=c,groups=g,bytes=b,slug=slug)
+                    for i,n,d,c,g,b,slug in db.execute("""SELECT p.id,p.name,p.created_at,p.entry_count,p.group_count,length(p.content),a.path
+                        FROM iptv_playlists p JOIN iptv_profile_paths a ON a.profile_id=p.id ORDER BY p.created_at DESC,p.id""")]
 
     def save(self,name,payload,token):
         name=clean(name,120)
@@ -135,8 +155,10 @@ class PlaylistLibrary:
             pid=uuid.uuid4().hex;stamp=datetime.now(timezone.utc).isoformat()
             db.execute('INSERT INTO iptv_playlists VALUES (?,?,?,?,?,?,?)',
                        (pid,name,stamp,token,payload,result['count'],result['groups']))
+            slug=available_path(db,name)
+            db.execute('INSERT INTO iptv_profile_paths VALUES (?,?)',(slug,pid))
         return {'id':pid,'name':name,'created_at':stamp,'count':result['count'],
-                'groups':result['groups'],'bytes':len(payload)}
+                'groups':result['groups'],'bytes':len(payload),'slug':slug}
 
     def _get(self,pid):
         with self.store.db() as db:
