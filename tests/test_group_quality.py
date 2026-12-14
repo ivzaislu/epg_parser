@@ -8,6 +8,7 @@ from core.channel_groups import ChannelGroups
 from core.models import Channel,Programme
 from core.group_quality import advance,policy,run,observe
 from core.progress import collection_scope
+from core.quality_history import report as history_report,record,trim
 
 
 class GroupQualityTests(unittest.TestCase):
@@ -144,3 +145,44 @@ class GroupQualityTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM logical_quality_policy').fetchone()[0],0)
             self.assertEqual(db.execute('SELECT COUNT(*) FROM logical_quality_run').fetchone()[0],0)
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM logical_quality_history').fetchone()[0],0)
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM logical_quality_totals').fetchone()[0],0)
+
+    def test_quality_history_distinguishes_checks_and_switches(self):
+        g=self.merge()
+        with patch('core.group_quality.observe',side_effect=lambda db,g,c,r,n:self.observation(n,scores=[{'id':self.b,'score':98,'coverage_percent':100}])):
+            run(self.groups,self.config,self.now)
+            run(self.groups,self.config,self.now+timedelta(days=7))
+        h=history_report(self.groups,self.a)
+        self.assertEqual(h['totals']['checks'],2)
+        self.assertEqual(h['totals']['automatic_switches'],1)
+        self.assertEqual([x['status'] for x in h['items']],['promoted','awaiting_independent'])
+        self.assertEqual(h['items'][0]['before'],[self.a,self.b])
+        self.assertEqual(h['items'][0]['after'],[self.b,self.a])
+        self.assertEqual(h['items'][0]['previous_confirmation'],self.now.isoformat())
+        self.assertEqual(h['items'][0]['scores'][0]['score'],98)
+        page=history_report(self.groups,limit=1)
+        self.assertEqual(history_report(self.groups,before=page['next_before'])['items'][0]['status'],'awaiting_independent')
+        self.assertEqual(len(history_report(self.groups,changes_only=True)['items']),1)
+        self.assertEqual(history_report(self.groups,'unknown')['items'],[])
+        self.assertEqual(ChannelGroups(self.store).all(),self.groups.all())
+
+    def test_manual_switch_and_retention_are_independent(self):
+        g=self.merge('manual')
+        updated=self.groups.update(g['id'],{'name':g['custom_name'],'aliases':g['aliases'],
+            'tvg_ids':g['tvg_ids'],'revision':g['revision'],'priority':[self.b,self.a]})
+        with self.store.db() as db:
+            for i in range(5):
+                record(db,updated,[self.b,self.a],'insufficient','no_common_current_days',
+                       self.now+timedelta(hours=i))
+            with patch('core.quality_history.CHECK_LIMIT',2):
+                trim(db)
+        h=history_report(self.groups)
+        self.assertEqual(h['totals']['checks'],5)
+        self.assertEqual(h['totals']['manual_switches'],1)
+        self.assertEqual(h['totals']['automatic_switches'],0)
+        self.assertEqual(len(h['items']),3)
+        self.assertEqual(history_report(self.groups,changes_only=True)['items'][0]['status'],'manual_switch')
+        self.groups.split(updated['id'],{'revision':updated['revision']})
+        self.assertEqual(history_report(self.groups,self.a,changes_only=True)['items'][0]['status'],'manual_switch')
+        with self.assertRaises(ValueError): history_report(self.groups,limit=101)

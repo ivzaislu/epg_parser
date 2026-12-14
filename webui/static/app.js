@@ -313,6 +313,42 @@ function updateChannelSelection(){
     $('channel-selected-count').parentElement.hidden=!channelSelection.size;
 }
 $('channel-selection-clear').onclick=()=>{channelSelection.clear();renderChannels()};
+const qualityHistoryLabels={insufficient:'Недостаточно свежих данных',comparable:'Качество сопоставимо',identity_unverified:'Совпадение не подтверждено',ineligible:'Несовместимые настройки',held:'Группа под защитой',cooldown:'Пауза после смены',awaiting_independent:'Ожидание нового подтверждения',promoted:'Автоматическая смена основного',manual_switch:'Ручная смена основного',manual_order:'Ручная перестановка резервов'};
+const qualityHistoryReasons={missing_disabled_excluded:'Отсутствующий, отключённый или исключённый участник',time_correction:'Индивидуальная поправка времени',incompatible_scope:'Несовместимая область или эфирная версия',no_common_current_days:'Нет двух общих свежих дней, включая сегодня',current_preferred:'Текущий основной сохраняет преимущество или разница ниже базового порога',margin_too_small:'Преимущество ниже 5 баллов',coverage_regression:'Ухудшение покрытия',scored_days_unverified:'Не все оцениваемые дни подтверждены',missing_save_stamp:'Нет отметки сохранения',stale_save_stamp:'Устаревшая отметка сохранения',invalid_save_stamp:'Некорректная отметка сохранения',independent_quality_advantage:'Два независимых подтверждения преимущества',switch_cooldown:'14-дневная пауза',need_new_independent_saves:'Нужны новые независимые сохранения',manual_priority:'Решение пользователя'};
+function appendQualityHistory(root,groupId=null,changesOnly=false){
+    const details=el('details'),body=el('div'),tools=el('div'),filter=el('label'),check=document.createElement('input');
+    check.type='checkbox';check.checked=changesOnly;
+    filter.append(check,el('span',' Только изменения приоритета'));tools.append(filter);
+    details.append(el('summary',groupId?'История качества и приоритетов':'Журнал изменений качества источников'),tools,body);root.append(details);
+    let seq=0,loaded=false;
+    const load=async(before=null)=>{
+        const token=++seq;loaded=true;
+        if(before===null)body.replaceChildren();
+        const loading=el('small','Загрузка…');body.append(loading);
+        try{
+            const params=new URLSearchParams({limit:'30',changes_only:String(check.checked)});
+            if(groupId!==null)params.set('group_id',groupId);
+            if(before!==null)params.set('before',String(before));
+            const data=await json('/api/channel-groups/quality-history?'+params.toString());
+            if(seq!==token)return;loading.remove();
+            if(!data.items.length&&before===null)body.append(el('small','Нет сохранённых записей. Учёт начинается с версии 0.0.1.131.'));
+            for(const item of data.items){
+                const row=el('div',undefined,'channel-audit-pair');
+                row.append(el('b',qualityHistoryLabels[item.status]||item.status),el('small',item.checked_at.slice(0,16).replace('T',' ')+' UTC'+(groupId===null?' · '+item.name+' · '+item.group_id:'')));
+                row.append(el('small',qualityHistoryReasons[item.reason]||auditReasons[item.reason]||item.reason));
+                if(item.kind==='change')row.append(el('div',item.before.join(' / ')+' → '+item.after.join(' / ')));
+                if(item.recommended)row.append(el('small','Рекомендация: '+item.recommended+(item.margin!=null?' · +'+fmt(item.margin)+' балл.':'')));
+                if(item.days.length)row.append(el('small','Сравнены дни: '+item.days.join(', ')));
+                if(item.previous_confirmation)row.append(el('small','Предыдущее наблюдение: '+item.previous_confirmation.slice(0,16).replace('T',' ')+' UTC'));
+                for(const score of item.scores)row.append(el('small',score.id+' · '+fmt(score.score)+' / 100 · покрытие '+fmt(score.coverage_percent)+'%'));
+                body.append(row);
+            }
+            if(data.next_before!==null){const more=el('button','Показать ещё','secondary');more.type='button';more.onclick=()=>{more.remove();load(data.next_before)};body.append(more)}
+        }catch(e){if(seq===token){loading.textContent=e.message;loaded=false}}
+    };
+    details.ontoggle=()=>{if(details.open&&!loaded)load()};
+    check.onchange=()=>load();
+}
 function renderChannelPriority(){
     const root=$('channel-editor-members');root.replaceChildren();
     if(!editingChannel)return;
@@ -324,6 +360,7 @@ function renderChannelPriority(){
         const q=editingChannel.quality_review||{},statuses={insufficient:'Недостаточно свежих данных',comparable:'Качество сопоставимо',identity_unverified:'Совпадение расписаний требует проверки',ineligible:'Несовместимые настройки',held:'Группа под защитой',cooldown:'Пауза после смены источника',awaiting_independent:'Ожидается независимое подтверждение',promoted:'Основной источник изменён'};
         if(q.status&&statuses[q.status])root.append(el('small',statuses[q.status]+(q.margin!=null?' · '+fmt(q.margin)+' балл.':'')+(q.checked_at?' · '+q.checked_at.slice(0,16).replace('T',' ')+' UTC':'')));
         root.append(el('small','Ручная перестановка выключает автоматический режим; его можно включить снова.'));
+        appendQualityHistory(root,editingChannel.id);
     }
     for(const [i,id] of editingPriority.entries()){
         const m=editingChannel.members.find(x=>x.id===id),row=el('div',undefined,'channel-priority-row'),info=el('div');
@@ -653,11 +690,12 @@ async function loadBatch(){
         $('channel-batch-status').textContent=fmt(plan.plans.length)+' операций · '+fmt(plan.plans.filter(p=>p.extension).length)+' расширений групп · '+fmt(plan.plans.filter(p=>p.auto).length)+' строгих'+' · '+fmt(batchReview.length)+' вне пакета'+(plan.scan_truncated?' · Поиск неполный, автоматический пакет заблокирован.':plan.truncated?' · Лимит пакета, повторите после обработки.':'');
         const stats=plan.statistics;
         if(stats){
-            const r=stats.routing, c=stats.periodic_cumulative,a=stats.audit_cumulative;
+            const r=stats.routing, c=stats.periodic_cumulative,a=stats.audit_cumulative,q=stats.quality_history;
             $('channel-batch-periodic').textContent+=' · Групп '+fmt(stats.groups)+' · На защите '+fmt(stats.held_groups)
                 +(c?' · Завершённых запусков с начала учёта '+fmt(c.runs)+' · Автоопераций '+fmt(c.merged):' · Накопительной истории пока нет')
                 +(a?' · Защитных остановок '+fmt(a.suspended)+' · Возвратов '+fmt(a.resumed):'')
                 +(r.enabled?' · Сегодня/завтра: дней от другого ID '+fmt(r.from_other_id)+' из '+fmt(r.channel_days)+' · от резерва '+fmt(r.from_reserve):' · Маршрутизация выключена');
+            if(q)$('channel-batch-periodic').textContent+=' · Качество: '+fmt(q.checks)+' проверок · '+fmt(q.automatic_switches)+' автоматических и '+fmt(q.manual_switches)+' ручных смен основного с начала учёта 0.0.1.131';
             for(const [source,s] of Object.entries(stats.collection)){
                 if(s.delegation_recorded_runs)$('channel-batch-periodic').textContent+=' · '+source+': исключено кандидатов '+fmt(s.delegated_candidates)+' ('+fmt(s.delegation_recorded_runs)+' записей сборов)';
                 if(s.limit_recorded_runs)$('channel-batch-periodic').textContent+=' · в пределах прежней очереди '+fmt(s.delegated_within_limit);
@@ -676,6 +714,7 @@ async function loadBatch(){
         const log=$('channel-batch-history');log.replaceChildren();
         for(const item of history.items){const row=el('div',undefined,'channel-priority-row'),info=el('div');info.append(el('b',item.group_id),el('small',item.members.join(' / ')),el('small',item.created_at.slice(0,16).replace('T',' ')+' UTC · '+({manual:'Вручную',batch:'Массовое',auto:'Авто',extend_manual:'Расширение вручную',extend_batch:'Расширение группы',extend_auto:'Авторасширение',combine_manual:'Объединение групп вручную',combine_batch:'Массовое объединение групп',combine_auto:'Автообъединение групп'}[item.mode]||item.mode)+(item.undone_at?' · отменено':'')));const b=el('button','Отменить','secondary');b.type='button';b.disabled=!item.can_undo;b.onclick=async()=>{if(batchBusy||!confirm('Отменить это объединение?'))return;try{await api('/api/channel-groups/merge-history/'+item.id+'/undo',{method:'POST'});await loadChannelLibrary();await loadBatch()}catch(e){$('channel-batch-status').textContent=e.message}};row.append(info,b);log.append(row)}
         if(!history.items.length)log.append(el('small','Нет операций'));
+        appendQualityHistory(log,null,true);
     }catch(e){$('channel-batch-status').textContent=e.message}
     finally{batchBusy=false;renderBatch()}
 }

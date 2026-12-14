@@ -10,6 +10,7 @@ from core.group_audit import assignments,member_config,assess
 from core.group_guard import holds
 from core.group_routing import routing_enabled
 from core.schedule_quality import compare_quality
+from core.quality_history import record as record_history,trim as trim_history
 
 INTERVAL=timedelta(hours=6)
 INDEPENDENCE=timedelta(hours=24)
@@ -54,9 +55,9 @@ def save(db,group,state):
 def observe(db,group,config,regions,now):
     members=[member_config(m,config,regions) for m in group['members']]
     if any(m['missing'] or not m['enabled'] or m['excluded'] or not m['scope'] for m in members):
-        return {'status':'ineligible'}
+        return {'status':'ineligible','reason':'missing_disabled_excluded'}
     if any(m.get('time_offset_minutes') for m in group['members']):
-        return {'status':'ineligible'}
+        return {'status':'ineligible','reason':'time_correction'}
     # Match the routing and audit scope rules, including two regional versions
     # of the same provider.
     for a in members:
@@ -64,18 +65,20 @@ def observe(db,group,config,regions,now):
             if (a['timezone']!=b['timezone'] or a['declared_shift_hours']!=b['declared_shift_hours']
                     or len(a['declared_shift_hours'])>1
                     or (a['source']==b['source'] and a['scope']!=b['scope'])):
-                return {'status':'ineligible'}
+                return {'status':'ineligible','reason':'incompatible_scope'}
     q=compare_quality(db,group['members'],config,now,assignments=regions)
     today=now.astimezone(ZoneInfo(members[0]['timezone'])).date().isoformat()
     if not q['scores'] or len(q['days'])<2 or today not in q['days']:
-        return {'status':'insufficient'}
+        return {'status':'insufficient','reason':'no_common_current_days','days':q['days'],'scores':q['scores']}
     scores={r['id']:r for r in q['scores']}
     old=scores[group['primary']]
     best=scores[q['recommended']]
     margin=round(best['score']-old['score'],2)
-    result={'status':'comparable','recommended':best['id'],'margin':margin,'days':q['days']}
+    result={'status':'comparable','recommended':best['id'],'margin':margin,'days':q['days'],'scores':q['scores']}
     if best['id']==old['id'] or margin<MIN_MARGIN or best['coverage_percent']<old['coverage_percent']:
-        return result
+        reason=('current_preferred' if best['id']==old['id'] else
+                'margin_too_small' if margin<MIN_MARGIN else 'coverage_regression')
+        return {**result,'reason':reason}
     # Quality is not identity evidence. Recheck all current primary/reserve
     # links on the raw schedules and require the scored days to be verified.
     start=now.replace(hour=0,minute=0,second=0,microsecond=0)-timedelta(days=3)
@@ -90,18 +93,18 @@ def observe(db,group,config,regions,now):
     for left,right in pairs:
         a=assess(db,left,right,now,start,end,cache)
         if a['status']!='verified' or not set(q['days'])<=set(a['days']):
-            return {**result,'status':'identity_unverified'}
+            return {**result,'status':'identity_unverified','reason':a.get('reason') if a['status']!='verified' else 'scored_days_unverified'}
     stamps=[]
     for m in members:
         for day in q['days']:
             row=db.execute('SELECT updated_at FROM schedule_updates WHERE channel=? AND day=? AND cache_scope=?',
                            (m['id'],day,m['scope'])).fetchone()
-            if not row: return {'status':'insufficient'}
+            if not row: return {'status':'insufficient','reason':'missing_save_stamp'}
             try:
                 dt=datetime.fromisoformat(row[0]).astimezone(timezone.utc)
                 if not now-timedelta(hours=m['interval_hours'])<=dt<=now:
-                    return {'status':'insufficient'}
-            except (TypeError,ValueError): return {'status':'insufficient'}
+                    return {'status':'insufficient','reason':'stale_save_stamp'}
+            except (TypeError,ValueError): return {'status':'insufficient','reason':'invalid_save_stamp'}
             stamps.append(dt)
     signature=json.dumps(members,sort_keys=True,ensure_ascii=False)
     return {**result,'status':'better','signature':signature,
@@ -165,8 +168,16 @@ def run(groups,config,now=None,*,cancelled=lambda:False):
             if cancelled():
                 db.rollback()
                 return {'status':'cancelled','promoted':[]}
-            observation={'status':'held'} if g['id'] in held else observe(db,g,config,regions,now)
+            observation={'status':'held','reason':held[g['id']]['reason']} if g['id'] in held else observe(db,g,config,regions,now)
+            previous=state
             state,change=advance(state,observation,now)
+            after=order_of(g)
+            if change:
+                after=[observation['recommended'],*[x for x in after if x!=observation['recommended']]]
+            reason=({'promoted':'independent_quality_advantage','cooldown':'switch_cooldown',
+                     'awaiting_independent':'need_new_independent_saves'}.get(state['status'])
+                    or observation.get('reason') or state['status'])
+            record_history(db,g,after,state['status'],reason,now,observation=observation,previous=previous)
             if change:
                 rid=observation['recommended']
                 order=[rid,*[x for x in order_of(g) if x!=rid]]
@@ -185,6 +196,7 @@ def run(groups,config,now=None,*,cancelled=lambda:False):
         if cancelled():
             db.rollback()
             return {'status':'cancelled','promoted':[]}
+        trim_history(db)
         cursor=candidates[min(MAX_GROUPS,len(candidates))-1][0]['id']
         db.execute('INSERT INTO logical_quality_run VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET checked_at=excluded.checked_at,cursor=excluded.cursor',(now.isoformat(),cursor))
         return {'status':'completed','promoted':promoted,'checked':min(MAX_GROUPS,len(candidates))}

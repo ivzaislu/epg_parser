@@ -28,6 +28,7 @@ from core.export_cache import ExportCache
 from core.alias_export import AliasExport
 from core.schedule_quality import recommend as recommend_schedule_quality
 from core.group_quality import run as run_group_quality, view as group_quality_view
+from core.quality_history import report as quality_history_report
 from core.iptv_playlists import PlaylistLibrary, parse as parse_playlist, MAX_BYTES as MAX_PLAYLIST_BYTES
 from core.iptv_matches import PlaylistMatches
 from core.iptv_epg import PlaylistEPG
@@ -749,6 +750,14 @@ def channel_merge_plan():
                 'periodic_last':periodic_status(channel_groups),'periodic_attempt':state.get('auto_merge_attempt') or periodic_attempt(channel_groups),
                 'statistics':merge_statistics(channel_groups,cfg,REGISTRY)}
     finally: duplicate_scan_lock.release()
+
+@app.get('/api/channel-groups/quality-history')
+def channel_quality_history(group_id: str|None=None,changes_only: bool=False,before: int|None=None,limit: int=50):
+    try:
+        return quality_history_report(channel_groups,group_id,changes_only=changes_only,before=before,limit=limit)
+    except ValueError as exc:
+        raise HTTPException(400,str(exc))
+
 
 @app.get('/api/channel-groups/merge-history')
 def channel_merge_history():

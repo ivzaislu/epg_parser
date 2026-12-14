@@ -5,6 +5,7 @@ from core.group_audit import saved_report
 from core.group_guard import holds
 from core.group_routing import GroupRouter,routing_enabled
 from core.export_selection import current_selection,included
+from core.quality_history import totals as quality_totals
 
 
 def report(groups,config,known_sources,now=None):
@@ -31,6 +32,7 @@ def report(groups,config,known_sources,now=None):
                                 'call_recorded_runs':cn,'schedule_calls':ctotal}
         last=periodic_status(groups,db)
         audit=saved_report(db)
+        quality=quality_totals(db)
         routing={'enabled':routing_enabled(config),'sample':'today_and_tomorrow_local',
                  'channel_days':0,'from_other_id':0,'from_reserve':0,'own_unverified':0}
         if routing['enabled'] and logical:
@@ -54,4 +56,4 @@ def report(groups,config,known_sources,now=None):
             'merge_history':history,'collection':collection,
             'periodic_cumulative':(last or {}).get('cumulative'),
             'audit_cumulative':(audit or {}).get('cumulative'),
-            'routing':routing}
+            'quality_history':quality,'routing':routing}

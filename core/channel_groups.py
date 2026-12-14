@@ -86,7 +86,14 @@ class ChannelGroups:
                 group_id TEXT PRIMARY KEY REFERENCES logical_channels(id) ON DELETE CASCADE,
                 enabled INTEGER NOT NULL, member_order TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS logical_quality_run (
-                id INTEGER PRIMARY KEY CHECK(id=1), checked_at TEXT NOT NULL, cursor TEXT NOT NULL);''')
+                id INTEGER PRIMARY KEY CHECK(id=1), checked_at TEXT NOT NULL, cursor TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS logical_quality_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, group_id TEXT NOT NULL, checked_at TEXT NOT NULL,
+                kind TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL, payload TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS logical_quality_history_group ON logical_quality_history(group_id,id);
+            CREATE INDEX IF NOT EXISTS logical_quality_history_kind ON logical_quality_history(kind,id);
+            CREATE TABLE IF NOT EXISTS logical_quality_totals (
+                status TEXT PRIMARY KEY, count INTEGER NOT NULL, first_at TEXT NOT NULL, last_at TEXT NOT NULL);''')
             db.execute('BEGIN IMMEDIATE')
             if 'priority' not in {r[1] for r in db.execute('PRAGMA table_info(logical_members)')}:
                 db.execute('ALTER TABLE logical_members ADD COLUMN priority INTEGER NOT NULL DEFAULT 0')
@@ -206,6 +213,11 @@ class ChannelGroups:
                     member_order=excluded.member_order,revision=excluded.revision,payload=excluded.payload''',
                     (group_id,int(chosen),json.dumps(priority),revision+1,json.dumps(state)))
             self._replace_aliases(db,group,aliases,tvg_ids)
+            if priority!=previous_order:
+                from core.quality_history import record,trim
+                record(db,group,priority,'manual_switch' if priority[0]!=previous_order[0] else 'manual_order',
+                       'manual_priority',datetime.now(timezone.utc))
+                trim(db)
             # Re-read raw member metadata after writing the offset in this transaction.
             return next(r for r in self._list(db) if r['id']==group_id)
 
