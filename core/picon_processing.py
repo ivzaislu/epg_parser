@@ -1,9 +1,10 @@
 """Conservative, offline raster processing. No network or AI dependencies."""
 import io
-from PIL import Image, ImageChops, ImageDraw, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps, UnidentifiedImageError
 
 MAX_BYTES=2*1024*1024
 MAX_PIXELS=4_000_000
+PROCESSING_VERSION=2
 SIZES={(100,60),(220,132),(400,240),(256,256),(512,512)}
 DEFAULT={'width':400,'height':240,'padding':6,'threshold':18,
          'remove_background':True,'crop':True,'upscale':False}
@@ -21,6 +22,10 @@ def profile(value=None):
         if type(p[key]) is not bool: raise ValueError('Invalid '+key)
     return p
 
+def is_current(meta,settings):
+    return meta.get('profile')==settings and meta.get('algorithm_version')==PROCESSING_VERSION
+
+
 def decode(data):
     if not data or len(data)>MAX_BYTES:
         raise ValueError('Image must be 1–2097152 bytes')
@@ -37,6 +42,69 @@ def encode(img):
     out=io.BytesIO()
     img.save(out,format='PNG',optimize=True)
     return out.getvalue()
+
+_DIRECTIONS=((1,0),(-1,0),(0,1),(0,-1),(1,1),(1,-1),(-1,1),(-1,-1))
+
+
+def refine_edges(rgb,alpha,background,threshold):
+    """Estimate a local matte in a narrow band around the exterior mask.
+
+    C = alpha*F + (1-alpha)*B, where B is the measured flat background
+    and F is estimated from two consistent foreground samples inward.
+    Reject unreliable estimates instead of shrinking/blur-filtering the
+    whole mask. Do not invent a matte for flat foreground colours.
+    """
+    w,h=rgb.size
+    outside=ImageChops.invert(alpha)
+    band=ImageChops.multiply(alpha.filter(ImageFilter.MaxFilter(7)),
+                             outside.filter(ImageFilter.MaxFilter(7)))
+    raw=rgb.load(); mask=alpha.load()
+    result=rgb.convert('RGBA'); result.putalpha(alpha); out=result.load()
+    noise=max(1,threshold//5)
+    tolerance=max(3,threshold//4)
+    for i,enabled in enumerate(band.tobytes()):
+        if not enabled: continue
+        x,y=i%w,i//w
+        c=raw[x,y]
+        delta=tuple(c[k]-background[k] for k in range(3))
+        contrast=max(map(abs,delta))
+        if contrast<=noise: continue
+        best=None
+        for dx,dy in _DIRECTIONS:
+            # At least one nearby exterior sample along the opposite ray.
+            exterior=False
+            for distance in (1,2,3):
+                bx,by=x-dx*distance,y-dy*distance
+                if not (0<=bx<w and 0<=by<h): break
+                if mask[bx,by]==0:
+                    exterior=True;break
+                if max(abs(raw[bx,by][k]-background[k]) for k in range(3))>contrast+tolerance: break
+            if not exterior: continue
+            for step in (1,2,3,4):
+                fx,fy=x+dx*step,y+dy*step
+                nx,ny=fx+dx,fy+dy
+                if not (0<=fx<w and 0<=fy<h and 0<=nx<w and 0<=ny<h): break
+                if mask[fx,fy]!=255 or mask[nx,ny]!=255: continue
+                fg=raw[fx,fy]; following=raw[nx,ny]
+                if max(abs(u-v) for u,v in zip(fg,following))>tolerance: continue
+                vec=tuple(fg[k]-background[k] for k in range(3))
+                fg_contrast=max(map(abs,vec))
+                if fg_contrast<max(32,threshold+12) or fg_contrast<=contrast+max(3,tolerance): continue
+                denom=sum(v*v for v in vec)
+                amount=sum(u*v for u,v in zip(delta,vec))/denom
+                if not 0.02<=amount<0.98: continue
+                error=max(abs(u-amount*v) for u,v in zip(delta,vec))
+                if error>tolerance: continue
+                # Prefer colour consistency, then local samples. Keep
+                # deterministic ties across equally plausible directions.
+                rank=(error,step)
+                if best is None or rank<best[0]: best=(rank,fg,round(255*amount))
+                break
+        if best is not None:
+            _,fg,a=best
+            out[x,y]=(*fg,a)
+    return result
+
 
 def clear_background(img,threshold):
     # Existing transparency is intentional; don't remove opaque logo elements.
@@ -61,16 +129,14 @@ def clear_background(img,threshold):
     new_alpha=padded.crop((1,1,w+1,h+1)).point(lambda x:0 if x==128 else 255)
     # Never erase a solid-color image entirely or nearly entirely.
     if new_alpha.histogram()[255] < max(1,w*h//100): return img,False
-    result=img.copy()
-    result.putalpha(new_alpha)
-    return result,True
+    return refine_edges(rgb,new_alpha,color,threshold),True
 
 def process(data,settings=None,restore=False):
     p=profile(settings)
     img=decode(data)
     if restore:
         return encode(img),{'width':img.width,'height':img.height,'bg_removed':False,
-                            'profile':None,'restored':True}
+                            'profile':None,'restored':True,'algorithm_version':PROCESSING_VERSION}
     removed=False
     if p['remove_background']: img,removed=clear_background(img,p['threshold'])
     if p['crop']:
@@ -84,7 +150,7 @@ def process(data,settings=None,restore=False):
     if target!=img.size: img=img.resize(target,Image.Resampling.LANCZOS)
     canvas=Image.new('RGBA',(w,h),(0,0,0,0))
     canvas.paste(img,((w-img.width)//2,(h-img.height)//2))
-    return encode(canvas),{'width':w,'height':h,'bg_removed':removed,'profile':p,'restored':False}
+    return encode(canvas),{'width':w,'height':h,'bg_removed':removed,'profile':p,'restored':False,'algorithm_version':PROCESSING_VERSION}
 
 def preview_original(data):
     img=decode(data)

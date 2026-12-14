@@ -46,7 +46,7 @@ from core.models import Channel
 from core.http_source import wait_request
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
-from core.picon_processing import profile as validate_picon_profile
+from core.picon_processing import profile as validate_picon_profile, is_current as picon_is_current
 from core.test_cleanup import remove_demo_data
 from dataclasses import replace, asdict
 from core.models import StopSource, TransientNetworkError, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
@@ -1228,7 +1228,7 @@ def picon_list():
     for row in rows:
         _,kind=picons.get(row['id'])
         processing=meta.get((row['id'],kind),{})
-        row.update(kind=kind,processing=processing,background_override=backgrounds.get(row['id']),standard=bool(kind and processing.get('profile')==current_profile),**attempts.get(row['id'],{}))
+        row.update(kind=kind,processing=processing,background_override=backgrounds.get(row['id']),standard=bool(kind and picon_is_current(processing,current_profile)),**attempts.get(row['id'],{}))
     return {'channels':rows,'total':len(rows),'local':sum(bool(r['picon']) for r in rows),
             'verified_names':sum(r['name_verified'] for r in rows),'profile':current_profile,
             'standard':sum(r['standard'] for r in rows),'background':picons.background(),
@@ -1353,7 +1353,7 @@ async def process_picons(request: Request):
             for kind in ('manual','auto'):
                 if not ID.fullmatch(cid) or not picons.path(cid,kind).is_file(): continue
                 if mode=='restore' and picons.get(cid)[1]!=kind: continue
-                if mode=='outdated' and meta.get((cid,kind),{}).get('profile')==p: continue
+                if mode=='outdated' and picon_is_current(meta.get((cid,kind),{}),p): continue
                 tasks.append((cid,kind))
         cancel.clear()
         picon_state.update(running=True,selected=len(tasks),done=0,saved=0,missing=0,errors=0,
