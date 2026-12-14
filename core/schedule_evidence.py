@@ -315,10 +315,19 @@ def collapse_episode_blocks(rows,other):
     return result,removed,inferred
 
 
+def part_boundary_tolerance(a,b):
+    # A five-minute window must not span an entire short programme.
+    # This stricter bound is local to collapse decisions, not ordinary matching.
+    return min(TOLERANCE,duration(a)/4,duration(b)/4)
+
+
 def collapse_parts(rows,other):
-    """Recombine adjacent identical-title parts only when a single opposing
-    record independently confirms both outer boundaries. Preserve metadata;
-    never collapse differing episodes or subtitles. No raw-data mutation.
+    """Align a genuine one-to-many interval against an independent single row.
+
+    Preserve aligned individual events (including conflicting metadata).
+    Require a unique opposing interval, no competing overlapping records and
+    tight outer boundaries relative to the lengths of the edge parts.
+    Never use a previously synthesized row as independent confirmation.
     """
     starts=[r[0] for r in other]
     result=[]; removed=0; i=0
@@ -326,33 +335,48 @@ def collapse_parts(rows,other):
         first=rows[i]; best=i
         if duration(first) is not None:
             pos=bisect_left(starts,first[0]-TOLERANCE)
-            opponents=[]
+            opponents=[]; aligned=False
             while pos<len(other) and starts[pos]<=first[0]+TOLERANCE:
-                r=other[pos]
-                if (duration(r) is not None and title_relation(first[2],r[2])=='exact'
-                        and not metadata_conflict(first,r)):
-                    opponents.append(r)
-                pos+=1
-            if opponents:
-                prev=first
+                r=other[pos]; k=pos; pos+=1
+                if duration(r) is None: continue
+                bound=part_boundary_tolerance(first,r)
+                if abs(first[0]-r[0])>bound: continue
+                # Preserve even a conflicting one-to-one record for comparison.
+                if abs(first[3]-r[3])<=bound:
+                    aligned=True; break
+                if (r[3]<=first[3]+bound or title_relation(first[2],r[2])!='exact'
+                        or metadata_conflict(first,r)):
+                    continue
+                # A single record must cover the interval, without another
+                # opposing event starting or extending materially inside it.
+                if k and (duration(other[k-1]) is None or other[k-1][3]>r[0]+60):
+                    continue
+                if k+1<len(other) and other[k+1][0]<r[3]-60: continue
+                opponents.append(r)
+            if not aligned and len(opponents)==1:
+                r=opponents[0]; prev=first; candidates=[]
+                # Also reject overlapping records on the split side.
+                if i and (duration(rows[i-1]) is None or rows[i-1][3]>first[0]+60):
+                    result.append(first); i+=1; continue
                 for j in range(i+1,min(i+8,len(rows))):
                     cur=rows[j]
                     if (duration(cur) is None or abs(cur[0]-prev[3])>60 or
                         title_relation(first[2],cur[2])!='exact' or
-                        any(surface_key(first[k])!=surface_key(cur[k]) for k in (4,5))):
+                        any(surface_key(first[k])!=surface_key(cur[k]) for k in (4,5)) or
+                        metadata_conflict(cur,r)):
                         break
-                    if any(abs(cur[3]-r[3])<=TOLERANCE and not metadata_conflict(cur,r)
-                           and r[3]>first[3]+TOLERANCE for r in opponents):
-                        best=j
-                        break
+                    bound=part_boundary_tolerance(cur,r)
+                    if abs(cur[3]-r[3])<=bound and (j+1==len(rows) or rows[j+1][0]>=cur[3]-60):
+                        candidates.append(j)
+                    if cur[3]>r[3]+bound: break
                     prev=cur
+                if len(candidates)==1: best=candidates[0]
         if best>i:
             result.append((*first[:3],rows[best][3],*first[4:]))
             removed+=best-i
         else: result.append(first)
         i=best+1
     return result,removed
-
 
 def matching(left,right,offset=0):
     """Match in chronological order, once per event, within a bounded time band."""
@@ -621,8 +645,11 @@ def analyse(left,right,exact,*,window_end=None):
     # Range alignment precedes generic repeated-title block alignment.
     left,ranges_left,inferred_left=collapse_episode_blocks(left,right)
     right,ranges_right,inferred_right=collapse_episode_blocks(right,left)
-    left,parts_left=collapse_parts(left,right)
-    right,parts_right=collapse_parts(right,left)
+    # Each side must use the same pre-collapse evidence, never the other
+    # side's newly synthesized intervals.
+    before_left,before_right=left,right
+    left,parts_left=collapse_parts(before_left,before_right)
+    right,parts_right=collapse_parts(before_right,before_left)
     parts_left+=ranges_left;parts_right+=ranges_right
     a,b,pairs,span=matching(left,right)
     seen_a=set();seen_b=set();good=[];conflicts=[];examples=[];conflict_examples=[]

@@ -477,3 +477,48 @@ class ScheduleEvidenceTests(unittest.TestCase):
         self.assertEqual(result['count'],60)
         self.assertEqual(len(result['events']),8)
         self.assertTrue(result['truncated'])
+
+    def test_short_repeated_english_class_records_preserve_exact_boundaries(self):
+        from core.schedule_evidence import collapse_parts
+        # Observed English-911 boundaries in the 13 December diagnostic.
+        def event(start,stop,title='English-911'):
+            return (start,normalized(title),title,stop,'','')
+        block=[event(180,480),event(480,780),event(780,1080),
+               event(1080,1440),event(1440,1680,'Evolution'),
+               event(1680,3600,'Other lesson')]
+        self.assertEqual(collapse_parts(block,block),(block,0))
+        a,b=rows(),rows()
+        for target in (a,b):
+            target[10:11]=[event(36000+x[0],36000+x[3],x[2]) for x in block]
+        before=(list(a),list(b))
+        for left,right in ((a,b),(b,a)):
+            s=evidence(left,right)
+            self.assertEqual((s['parts_left'],s['parts_right']),(0,0))
+            self.assertEqual(s['percent'],100)
+            self.assertEqual(s['duration_agree'],s['matched'])
+            self.assertEqual(s['conflicts'],{})
+            self.assertTrue(safe_for_auto(s))
+        self.assertEqual((a,b),before)
+
+    def test_genuine_short_split_matches_symmetrically(self):
+        from core.schedule_evidence import collapse_parts
+        a=[(0,'','English-911',300,''),
+           (300,'','English-911',600,''),
+           (600,'','English-911',960,'')]
+        a=[(*r,'') for r in a]
+        b=[(0,'','English-911',960,'','')]
+        self.assertEqual(collapse_parts(a,b),(b,2))
+        self.assertEqual(collapse_parts(b,a),(b,0))
+        # One real episode or subtitle conflict must remain visible.
+        bad=list(a)
+        bad[1]=(*bad[1][:4],'2','')
+        self.assertEqual(collapse_parts(bad,b),(bad,0))
+        # A nearby record cannot serve as confirmation of an earlier part.
+        shifted=[(300,'','English-911',960,'','')]
+        self.assertEqual(collapse_parts(a,shifted),([a[0],shifted[0]],1))
+
+    def test_collapse_rejects_competing_overlapping_opponent(self):
+        from core.schedule_evidence import collapse_parts
+        a=[(0,'','Film',1800,'',''),(1800,'','Film',3600,'','')]
+        b=[(0,'','Film',3600,'',''),(1800,'','Other',3600,'','')]
+        self.assertEqual(collapse_parts(a,b),(a,0))
