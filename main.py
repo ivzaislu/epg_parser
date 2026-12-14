@@ -47,6 +47,7 @@ from core.http_source import wait_request
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
 from core.picon_library import PiconLibrary
+from core.picon_storage import optimize as optimize_picon_storage
 from core.picon_import import import_images, MAX_UPLOAD as MAX_PICON_IMPORT
 from core.picon_output import PiconOutput
 from core.picon_assignments import change as change_picon_assignment, batch_change as batch_picon_assignment, AssignmentConflict
@@ -1244,6 +1245,16 @@ def picon_file(cid: str):
 def get_picon_library(q: str='',status: str='all',page: int=1,limit: int=50):
     try: return picon_library.report(q,status,page,limit)
     except ValueError as exc: raise HTTPException(400,str(exc))
+
+
+@app.post('/api/picon-library/optimize')
+async def optimize_picon_library(request: Request):
+    if request.headers.get('x-epg-upload')!='1': raise HTTPException(400,'Upload header required')
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    try:
+        return await run_in_threadpool(optimize_picon_storage,picons,picon_library)
+    except OSError as exc: raise HTTPException(507,'Ошибка оптимизации хранилища') from exc
+    finally: lock.release()
 
 
 @app.post('/api/picon-library/import')

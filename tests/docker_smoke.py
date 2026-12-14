@@ -28,6 +28,8 @@ with urlopen(BASE+'/api/picon-library?limit=1&status=transparent',timeout=120) a
     library=json.load(response)
 assert library['summary']['available'] and library['summary']['files_scanned']>0
 assert library['summary']['transparent']>0 and library['summary']['duplicate_files']>0
+assert 0<library['summary']['stored_bytes']<library['summary']['bytes_scanned']
+assert library['summary']['saved_bytes']>0
 assert len(library['items'])==1
 assert get('/api/picon-library/images/'+library['items'][0]['sha256']+'.png').startswith(b'\x89PNG\r\n\x1a\n')
 import struct
@@ -263,6 +265,10 @@ assert get('/api/picon-library/images/'+ready_digest+'.png')==ready
 assert json.loads(get('/api/picon-library?q=SmokeImport'))['items'][0]['sha256']==ready_digest
 with urlopen(request,timeout=120) as r:
     assert json.load(r)['skipped']==1
+with urlopen(Request(BASE+'/api/picon-library/optimize',data=b'',method='POST',headers={'X-EPG-Upload':'1'}),timeout=120) as r:
+    optimized=json.load(r)
+    assert optimized['imports']['errors']==0 and optimized['assignments']['errors']==0
+assert get('/api/picon-library/images/'+ready_digest+'.png')==ready
 assert json.loads(get('/api/picon-output'))=={'width':256,'height':256}
 assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(256,256)
 assert json.loads(get('/api/picon-profile'))['width']==400

@@ -8,12 +8,15 @@ from core.store import archive_cutoff
 
 
 def directory_bytes(root):
-    total=0
+    total=0; seen=set()
     for folder,_,files in os.walk(root,followlinks=False):
         for name in files:
             try:
                 path=Path(folder)/name
-                if not path.is_symlink(): total+=path.stat().st_size
+                if path.is_symlink(): continue
+                stat=path.stat(); key=(stat.st_dev,stat.st_ino)
+                if key not in seen:
+                    seen.add(key); total+=stat.st_size
             except FileNotFoundError:
                 continue
     return total

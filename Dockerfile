@@ -1,3 +1,8 @@
+FROM python:3.12-slim AS picon-assets
+COPY picon_220x132 /assets
+COPY core/picon_bundle.py /tmp/picon_bundle.py
+RUN python /tmp/picon_bundle.py /assets
+
 FROM python:3.12-slim
 ARG EPG_VERSION=development
 ARG VCS_REF=unknown
@@ -12,7 +17,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY core core
 COPY sources sources
 COPY webui webui
-COPY picon_220x132 picon_220x132
+COPY --from=picon-assets /assets picon_220x132
 COPY main.py config.json VERSION ./
 RUN python -m compileall -q core sources webui main.py
 RUN useradd -u 10001 -m epg && mkdir /data && chown epg:epg /data

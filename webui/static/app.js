@@ -1217,7 +1217,7 @@ async function loadPiconLibrary(page=1){
     try{
         const data=await json('/api/picon-library?q='+encodeURIComponent(piconLibraryQuery)+'&status='+encodeURIComponent(piconLibraryFilter)+'&page='+page+'&limit=50');
         const s=data.summary,body=$('picon-library-rows');body.replaceChildren();
-        msg.textContent=s.available?fmt(s.files_scanned)+' файлов · '+fmt(s.unique_images)+' уникальных · '+fmt(s.duplicate_files)+' дубликатов · '+fmt(s.transparent)+' прозрачных · '+fmt(s.opaque)+' непрозрачных · '+fmt(s.empty)+' пустых · '+fmt(s.invalid_files)+' повреждённых'+(s.truncated?' · достигнут лимит индекса':''):'Коллекция отсутствует';
+        msg.textContent=s.available?fmt(s.files_scanned)+' файлов · '+fmt(s.unique_images)+' уникальных · '+fmt(s.duplicate_files)+' дубликатов · '+fmt(s.transparent)+' прозрачных · '+fmt(s.opaque)+' непрозрачных · '+fmt(s.empty)+' пустых · '+fmt(s.invalid_files)+' повреждённых · PNG на диске: '+(s.stored_bytes/1048576).toFixed(1)+' МиБ · сэкономлено: '+(s.saved_bytes/1048576).toFixed(1)+' МиБ'+(s.truncated?' · достигнут лимит индекса':''):'Коллекция отсутствует';
         const labels={transparent:'Прозрачность есть',opaque:'Непрозрачный',empty:'Пустой',invalid:'Повреждённый'};
         for(const row of data.items){
             const tr=el('tr'),pic=el('td'),names=el('td'),info=el('td');
@@ -1238,6 +1238,18 @@ async function loadPiconLibrary(page=1){
 $('picon-library-load').onclick=()=>{piconLibraryQuery=$('picon-library-query').value;piconLibraryFilter=$('picon-library-filter').value;loadPiconLibrary(1)};
 $('picon-library-prev').onclick=()=>loadPiconLibrary(piconLibraryPage-1);
 $('picon-library-next').onclick=()=>loadPiconLibrary(piconLibraryPage+1);
+$('picon-library-optimize').onclick=async()=>{
+    const button=$('picon-library-optimize'),upload=$('picon-library-import'),msg=$('picon-library-optimize-status');
+    if(button.disabled||upload.disabled||piconLibraryBusy||piconMatchBusy||piconBulkBusy)return;
+    button.disabled=upload.disabled=true;msg.textContent='Оптимизация хранилища…';
+    try{
+        const r=await api('/api/picon-library/optimize',{method:'POST',headers:{'X-EPG-Upload':'1'}});
+        const data=await r.json(),a=data.assignments,i=data.imports;
+        msg.textContent='Объединено копий: '+fmt(i.linked)+' · удалено неназначенных копий: '+fmt(a.removed)+' · освобождено: '+((i.saved_bytes+a.saved_bytes)/1048576).toFixed(2)+' МиБ · сохранено непроверенных/активных: '+fmt(a.retained)+' · пропущено: '+fmt(i.skipped)+' · ошибок: '+fmt(i.errors+a.errors);
+        await loadPiconLibrary(piconLibraryPage);
+    }catch(e){msg.textContent=e.message}
+    finally{button.disabled=upload.disabled=false}
+};
 $('picon-library-import').onclick=async()=>{
     const input=$('picon-library-import-file'),button=$('picon-library-import'),msg=$('picon-library-import-status');
     const file=input.files[0];if(!file){msg.textContent='Выберите PNG или ZIP';return}

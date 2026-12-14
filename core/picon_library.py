@@ -4,6 +4,7 @@ Imports invalidate the shared index. No background removal, provider
 requests or automatic channel assignments are performed here.
 """
 import hashlib
+import json
 import io
 import os
 import tempfile
@@ -15,6 +16,7 @@ from threading import RLock
 from PIL import Image,UnidentifiedImageError
 from core.picon_processing import MAX_BYTES,MAX_PIXELS
 from core.picon_output import fit_png
+from core.picon_bundle import MANIFEST
 
 MAX_FILES=20000
 MAX_TOTAL_BYTES=512*1024*1024
@@ -51,43 +53,60 @@ class PiconLibrary:
         self.import_root=Path(import_root) if import_root is not None else None
         self.lock=RLock()
         self._index=None
+        self._paths={}
+
+    def bundle_paths(self):
+        for path in self.root.iterdir():
+            yield path.name,path
+        manifest=self.root/MANIFEST
+        if manifest.is_file() and not manifest.is_symlink():
+            aliases=json.loads(manifest.read_text(encoding='utf-8'))
+            for name,canonical in aliases.items():
+                if (Path(name).name!=name or Path(canonical).name!=canonical or
+                        Path(name).suffix.casefold()!='.png' or Path(canonical).suffix.casefold()!='.png'):
+                    raise ValueError('Invalid bundle alias')
+                yield name,self.root/canonical
 
     def index(self):
         with self.lock:
             if self._index is not None: return self._index
             entries={}; rejected=[]; files=0; total=0; truncated=False
+            locations={}; inodes=set(); stored=0
             bundled=self.root.is_dir() and not self.root.is_symlink()
             imported=self.import_root is not None and self.import_root.is_dir() and not self.import_root.is_symlink()
             available=bundled or imported
             if available:
                 # Bundled names are flat; uploaded names live in digest directories.
                 paths=[]
-                for path in chain(self.root.iterdir() if bundled else (),self.import_paths()):
-                    if path.suffix.casefold()!='.png': continue
+                for name,path in chain(self.bundle_paths() if bundled else (),
+                                       ((p.name,p) for p in self.import_paths())):
+                    if Path(name).suffix.casefold()!='.png': continue
                     if len(paths)>=MAX_FILES:
                         truncated=True;break
-                    paths.append(path)
-                for path in sorted(paths,key=lambda p:(name_key(p.name),p.name)):
+                    paths.append((name,path))
+                for name,path in sorted(paths,key=lambda item:(name_key(item[0]),item[0])):
                     files+=1
                     try:
                         raw=read_png(path)
                         if total+len(raw)>MAX_TOTAL_BYTES:
                             files-=1;truncated=True;break
                         total+=len(raw)
+                        stat=path.stat()
+                        inode=(stat.st_dev,stat.st_ino)
+                        if inode not in inodes:
+                            inodes.add(inode)
+                            stored+=len(raw)
                         digest=hashlib.sha256(raw).hexdigest()
                         if path.parent!=self.root and path.parent.name!=digest:
                             raise ValueError('Imported PNG digest mismatch')
                         if digest not in entries:
                             details=inspect_png(raw)
                             entries[digest]={'sha256':digest,'names':[],'bytes':len(raw),**details}
-                        if path.name not in entries[digest]['names']:
-                            entries[digest]['names'].append(path.name)
-                        else:
-                            # Same alias and bytes in both roots count once in
-                            # the logical index, but retain physical scan totals.
-                            pass
+                        if name not in entries[digest]['names']:
+                            entries[digest]['names'].append(name)
+                        locations.setdefault(digest,set()).add(path)
                     except (ValueError,OSError,UnidentifiedImageError,Image.DecompressionBombError):
-                        rejected.append(path.name)
+                        rejected.append(name)
             valid=files-len(rejected)
             counts={status:sum(e['status']==status for e in entries.values())
                     for status in ('transparent','opaque','empty')}
@@ -95,7 +114,9 @@ class PiconLibrary:
                      'invalid_files':len(rejected),'unique_images':len(entries),
                      'duplicate_files':valid-len(entries),'bytes_scanned':total,
                      'unique_bytes':sum(e['bytes'] for e in entries.values()),
+                     'stored_bytes':stored,'saved_bytes':max(0,total-stored),
                      'truncated':truncated,**counts}
+            self._paths=locations
             self._index=(summary,entries,rejected)
             return self._index
 
@@ -120,6 +141,16 @@ class PiconLibrary:
         if target.exists() or target.is_symlink():
             if read_png(target)==raw: return False
             raise OSError('Existing import does not match')
+        # Alias names within the persistent digest directory may share one
+        # inode. Never link to the bundled image or to an unverified file.
+        from core.picon_storage import link_alias
+        for source in directory.iterdir():
+            if source.suffix.casefold()!='.png': continue
+            try:
+                if read_png(source)!=raw: continue
+            except (ValueError,OSError): continue
+            if link_alias(source,target): return True
+            break
         tmp=None
         try:
             with tempfile.NamedTemporaryFile(dir=directory,prefix='.import-',delete=False) as stream:
@@ -155,20 +186,17 @@ class PiconLibrary:
 
     def image(self,digest):
         if not isinstance(digest,str) or not DIGEST.fullmatch(digest): raise KeyError(digest)
-        _,entries,_=self.index()
-        entry=entries.get(digest)
-        if entry is None: raise KeyError(digest)
-        for name in entry['names']:
-            paths=[self.root/name]
-            root=self.import_root
-            if root is not None and not root.is_symlink() and not (root/digest).is_symlink():
-                paths.append(root/digest/name)
-            for path in paths:
+        with self.lock:
+            self.index()
+            paths=tuple(self._paths.get(digest,()))
+            for path in sorted(paths):
+                if path.parent!=self.root and (self.import_root.is_symlink() or path.parent.is_symlink()):
+                    continue
                 try:
                     raw=read_png(path)
                     if hashlib.sha256(raw).hexdigest()==digest: return raw
                 except (ValueError,OSError): continue
-        raise KeyError(digest)
+            raise KeyError(digest)
 
     def resized(self,digest,width,height):
         return fit_png(self.image(digest),width,height)
