@@ -62,9 +62,10 @@ class AliasLibraryTests(unittest.TestCase):
         g=self.groups.merge({'groups':[{'id':'yandex.1','revision':1},{'id':'tricolor.2','revision':0}],
                              'keep':'yandex.1','priority':['yandex.1','tricolor.2']})
         g=self.groups.update(g['id'],{'name':'Custom','aliases':[],'tvg_ids':g['tvg_ids'],'revision':g['revision']})
-        self.assertEqual(set(self.request(g['id'])['names']),{'Original'})
-        row=self.row(g['id'])
-        reject(self.groups,{'id':g['id'],'revision':row['revision'],'kind':'name','value':'Other HD','rejected':False})
+        self.assertFalse(self.request(g['id'])['names'])
+        for value in ('Original','Other HD'):
+            row=self.row(g['id'])
+            reject(self.groups,{'id':g['id'],'revision':row['revision'],'kind':'name','value':value,'rejected':False})
         self.assertEqual(set(self.request(g['id'])['names']),{'Original','Other HD'})
         apply(self.groups,{'channels':[self.request(g['id'])]})
         row=self.row(g['id'])
@@ -136,12 +137,13 @@ class AliasLibraryTests(unittest.TestCase):
     def test_auto_accumulation_only_established_groups_and_opt_in(self):
         g=self.groups.merge({'groups':[{'id':'yandex.1','revision':1},{'id':'tricolor.2','revision':0}],
                              'keep':'yandex.1','priority':['yandex.1','tricolor.2']})
+        self.put('yandex','1','New provider name')
         self.put('yandex','3','Standalone')
         self.groups.update('yandex.3',{'name':'Custom three','aliases':[],'tvg_ids':[],'revision':0})
         self.assertEqual(accumulate(self.groups,{}),{'channels':0,'added':0})
         cfg={'auto_channel_aliases':True}
         self.assertEqual(accumulate(self.groups,cfg),{'channels':1,'added':1})
-        self.assertIn('Original',self.row(g['id'])['aliases'])
+        self.assertIn('New provider name',self.row(g['id'])['aliases'])
         self.assertEqual(self.row('yandex.3')['aliases'],[])
         self.assertEqual(accumulate(self.groups,cfg),{'channels':0,'added':0})
 
@@ -166,7 +168,8 @@ class AliasLibraryTests(unittest.TestCase):
         g=self.groups.merge({'groups':[{'id':'yandex.1','revision':1},{'id':'tricolor.2','revision':0}],
                              'keep':'yandex.1','priority':['yandex.1','tricolor.2']})
         cfg={'auto_channel_aliases':True}
-        self.put('tricolor','3','Original')
+        self.put('yandex','1','New provider name')
+        self.put('tricolor','3','New provider name')
         self.assertEqual(accumulate(self.groups,cfg)['added'],0)
         self.put('tricolor','3','Different')
         with self.store.db() as db:
@@ -176,5 +179,6 @@ class AliasLibraryTests(unittest.TestCase):
             db.execute('DELETE FROM logical_group_holds')
         calls=iter([False,False,True])
         self.assertEqual(accumulate(self.groups,cfg,cancelled=lambda:next(calls))['added'],0)
-        self.assertNotIn('Original',self.row(g['id'])['aliases'])
+        self.assertNotIn('New provider name',self.row(g['id'])['aliases'])
         self.assertEqual(accumulate(self.groups,cfg)['added'],1)
+        self.assertIn('New provider name',self.row(g['id'])['aliases'])

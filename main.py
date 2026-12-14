@@ -12,6 +12,7 @@ from webui import render_home
 from core.store import Store, archive_cutoff
 from core.channel_groups import ChannelGroups, Conflict as ChannelGroupConflict
 from core.alias_library import report as alias_report, apply as apply_alias_suggestions, accumulate as accumulate_aliases, reject as reject_alias
+from core.channel_lookup import lookup as lookup_channel
 from core.channel_duplicates import scan as scan_channel_duplicates
 from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge, run_periodic, periodic_status, duplicate_diagnostics, periodic_attempt, record_periodic_attempt, idle_readiness
 from core.group_collection import GroupCollection
@@ -718,6 +719,12 @@ async def channel_merge_undo(operation_id: int):
         return {'channels':[channel_group_view(g,enabled()) for g in result]}
     except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
     except KeyError: raise HTTPException(404,'Операция не найдена')
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+
+@app.get('/api/channel-groups/lookup')
+def channel_lookup(name: str='',tvg_id: str=''):
+    try:
+        return lookup_channel(channel_groups,name,tvg_id)
     except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
 
 @app.get('/api/channel-groups/aliases')
