@@ -80,13 +80,7 @@ def change(picons,library,groups,gid,data,*,protect_manual=False):
         if digest is not None:
             for cid in current:
                 try:
-                    for path in (picons.path(cid,'auto'),picons.original_path(cid,'auto'),picons.layer_path(cid,'auto')):
-                        if path.is_file():
-                            path.unlink()
-                            removed+=1
-                    with picons.store.db() as db:
-                        db.execute("DELETE FROM picon_processing WHERE channel=? AND kind='auto'",(cid,))
-                        db.execute('DELETE FROM picon_attempts WHERE channel=?',(cid,))
+                    removed+=picons.retire_provider(cid)
                 except (OSError,ValueError,sqlite3.DatabaseError) as exc:
                     log.warning('Provider cleanup %s: %s',cid,exc)
                     warnings.append(cid)

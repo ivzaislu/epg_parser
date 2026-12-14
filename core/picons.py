@@ -4,11 +4,13 @@ import re
 import os
 import tempfile
 import logging
+import hashlib
+import sqlite3
 import json
 from threading import RLock
 from core.picon_processing import profile, process, preview_original, DEFAULT, encode, decode
 from core.picon_background import style, compose
-from core.picon_assignments import init_bindings, bound_path
+from core.picon_assignments import init_bindings, bound_path, bindings
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
@@ -84,15 +86,64 @@ class Picons:
             row=db.execute('SELECT digest FROM picon_bindings WHERE channel=?',(cid,)).fetchone()
         if row:
             path=bound_path(self.root,row[0])
-            if path and path.is_file(): return path,'library'
+            # A missing approved original is a storage error, not
+            # permission to fall back to (or download) a provider logo.
+            return (path if path and path.is_file() else None),'library'
         for kind in ('manual','auto'):
             p=self.path(cid,kind)
             if p.is_file(): return p,kind
         return None,None
 
+    def covered(self,cid):
+        path,kind=self.get(cid)
+        return bool(path or kind=='library')
+
+    def describe(self,cid):
+        path,kind=self.get(cid)
+        revision=''
+        if path:
+            try: revision=path.stem if kind=='library' else str(path.stat().st_mtime_ns)
+            except FileNotFoundError: path=None
+        return {'picon':'/picons/'+cid+'.png' if path else '',
+                'picon_kind':kind,'picon_revision':revision}
+
     def url(self,cid):
         p,kind=self.get(cid)
         return '/picons/'+cid+'.png' if p else ''
+
+    def retire_provider(self,cid):
+        # Caller has already committed a verified library assignment.
+        with self.local_lock:
+            removed=0
+            for path in (self.path(cid,'auto'),self.original_path(cid,'auto'),self.layer_path(cid,'auto')):
+                if path.is_file():
+                    path.unlink()
+                    removed+=1
+            with self.store.db() as db:
+                db.execute("DELETE FROM picon_processing WHERE channel=? AND kind='auto'",(cid,))
+                db.execute("DELETE FROM picon_attempts WHERE channel=? AND scope NOT LIKE '%:names'",(cid,))
+            return removed
+
+    def cleanup_assigned(self):
+        """Retry interrupted provider cleanup, never delete an unverified replacement."""
+        with self.local_lock:
+            with self.store.db() as db:
+                assigned=bindings(db)
+                pending={r[0] for r in db.execute("SELECT channel FROM picon_processing WHERE kind='auto'")}
+                pending.update(r[0] for r in db.execute("SELECT DISTINCT channel FROM picon_attempts WHERE scope NOT LIKE '%:names'"))
+            removed=0
+            for cid,digest in assigned.items():
+                try:
+                    if not ID.fullmatch(cid): continue
+                    if cid not in pending and not any(p.exists() for p in (self.path(cid,'auto'),self.original_path(cid,'auto'),self.layer_path(cid,'auto'))): continue
+                    replacement=bound_path(self.root,digest)
+                    if not replacement or not replacement.is_file() or hashlib.sha256(replacement.read_bytes()).hexdigest()!=digest:
+                        log.warning('Missing or damaged approved picon: %s',cid)
+                        continue
+                    removed+=self.retire_provider(cid)
+                except (OSError,ValueError,sqlite3.DatabaseError) as exc:
+                    log.warning('Provider cleanup %s: %s',cid,exc)
+            return removed
 
     def original_path(self,cid,kind):
         self.path(cid,kind)
@@ -197,7 +248,9 @@ class Picons:
         with self.local_lock:
             path,kind=self.get(cid)
             if not kind: raise ValueError('No local picon')
-            if kind=='library': return path.read_bytes()
+            if kind=='library':
+                if path is None: raise ValueError('Назначенный пикон отсутствует на диске')
+                return path.read_bytes()
             data,_=self.source(cid,kind)
             return preview_original(data) if original else self.composite(process(data,settings)[0],style(background) if background is not None else self.background(cid))
 
@@ -249,8 +302,7 @@ class Picons:
         due=[]
         for cid in ids:
             if not ID.fullmatch(cid): continue
-            path,kind=self.get(cid)
-            if path: continue
+            if self.covered(cid): continue
             stamp=attempts.get(cid)
             if stamp and datetime.fromisoformat(stamp)>cutoff: continue
             due.append((False,stamp or '',cid))

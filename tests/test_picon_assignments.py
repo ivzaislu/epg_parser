@@ -131,3 +131,27 @@ class AssignmentTests(unittest.TestCase):
         self.assertTrue(self.picons.path('yandex.2','auto').exists())
         self.assertEqual(batch_change(self.picons,lib,self.groups,{'items':preview['items']})['assigned'],0)
         with self.assertRaises(ValueError): batch_change(self.picons,lib,self.groups,{'items':[preview['items'][0]]*2})
+
+    def test_missing_approved_image_does_not_reenable_provider_collection(self):
+        change(self.picons,self.lib,self.groups,'yandex.1',self.request())
+        path,_=self.picons.get('yandex.1')
+        path.unlink()
+        self.assertEqual(self.picons.get('yandex.1'),(None,'library'))
+        self.assertTrue(self.picons.covered('yandex.1'))
+        self.assertEqual(self.picons.select(['yandex.1'],'scope',24,10),[])
+        with self.assertRaises(ValueError): self.picons.save('yandex.1',self.raw,'auto')
+        with self.assertRaises(ValueError): self.picons.preview('yandex.1',original=True)
+        self.assertEqual(self.picons.describe('yandex.1')['picon'],'')
+        self.assertEqual(self.picons.describe('yandex.1')['picon_kind'],'library')
+
+    def test_retry_cleanup_after_interruption(self):
+        from unittest.mock import patch
+        with patch.object(self.picons,'retire_provider',side_effect=OSError('interrupted')):
+            result=change(self.picons,self.lib,self.groups,'yandex.1',self.request())
+        self.assertEqual(result['cleanup_warnings'],['yandex.1'])
+        self.assertTrue(self.picons.path('yandex.1','auto').exists())
+        self.assertEqual(self.picons.get('yandex.1')[1],'library')
+        self.assertEqual(self.picons.cleanup_assigned(),3)
+        self.assertFalse(self.picons.path('yandex.1','auto').exists())
+        self.assertTrue(self.picons.path('yandex.2','auto').exists())
+        self.assertEqual(self.picons.cleanup_assigned(),0)

@@ -82,6 +82,7 @@ export_cache=ExportCache(store.path,picons.root)
 overview=Overview(store,DATA)
 if not TEST_MODE:
     remove_demo_data(store,picons)
+picons.cleanup_assigned()
 # Retire obsolete settings without deleting previously collected data.
 raw_config=json.loads(CONFIG.read_text())
 changed=migrate_common(raw_config)
@@ -145,7 +146,7 @@ class InlinePicons:
 
     def eligible(self,cid):
         if self.blocked or halted() or cid in self.done or not ID.fullmatch(cid): return False
-        if picons.get(cid)[0]:
+        if picons.covered(cid):
             self.done.add(cid)
             self.stat['picons_existing']+=1
             return False
@@ -215,6 +216,7 @@ def collect(names,target=None,manual=False):
         state.update(running=True,messages=[],success=0,errors=0,skipped=0,reused=0,current=None)
         c=settings()
         disk_guard(c)
+        picons.cleanup_assigned()
         # Explicit source/channel commands retain their existing semantics.
         group_policy=None
         needed={}
@@ -705,11 +707,23 @@ def status(): return JSONResponse({**state,'paused':paused.is_set(),'stopping':c
 def channels():
     with store.db() as c: rows=c.execute('SELECT id,source,name,logo,name_verified FROM channels ORDER BY id').fetchall()
     allowed=enabled()
-    return [{'id':r[0],'source':r[1],'name':r[2],'logo':picons.url(r[0]) or image_url(r[3]),'picon':picons.url(r[0]),'remote_logo':image_url(r[3]),'name_verified':bool(r[4])} for r in rows if r[1] in allowed]
+    size=picon_output.size()
+    return [{'id':r[0],'source':r[1],'name':r[2],**channel_logo_view(r[0],r[3],size),
+             'name_verified':bool(r[4])} for r in rows if r[1] in allowed]
+
+
+def channel_logo_view(cid,remote,size):
+    info=picons.describe(cid)
+    if info['picon_revision']:
+        info['picon_revision']+='-'+str(size[0])+'x'+str(size[1])
+    remote='' if info['picon_kind']=='library' else image_url(remote)
+    return {**info,'logo':info['picon'] or remote,'remote_logo':remote}
+
+
 def channel_group_view(group,allowed):
-    return {**group,'members':[{**m,'logo':image_url(m['logo']),
-            'picon':picons.url(m['id']),'enabled':m['source'] in allowed}
-            for m in group['members']]}
+    size=picon_output.size()
+    return {**group,'members':[{**m,**channel_logo_view(m['id'],m['logo'],size),
+            'enabled':m['source'] in allowed} for m in group['members']]}
 
 @app.get('/api/channel-groups')
 def get_channel_groups():
@@ -1168,13 +1182,14 @@ def export_selection():
     with store.db() as db:
         rows=db.execute('SELECT id,source,name,name_verified FROM channels ORDER BY name COLLATE NOCASE,id').fetchall()
     result=[]
+    size=picon_output.size()
     for cid,source,name,verified in rows:
         if source not in sources: continue
         selected=included(cid,source,active,selection)
         sources[source]['total']+=1
         sources[source]['included']+=int(selected)
         result.append({'id':cid,'source':source,'name':name,'name_verified':bool(verified),
-                       'included':selected,'picon':picons.url(cid)})
+                       'included':selected,**channel_logo_view(cid,'',size)})
     return {'selection':selection,'sources':list(sources.values()),'channels':result,
             'total':len(result),'included':sum(r['included'] for r in result)}
 
@@ -1307,9 +1322,9 @@ def picon_list():
     rows=channels()
     meta=picons.metadata(); current_profile=picons.profile(); backgrounds=picons.backgrounds()
     for row in rows:
-        _,kind=picons.get(row['id'])
+        kind=row['picon_kind']
         processing=meta.get((row['id'],kind),{})
-        row.update(kind=kind,processing=processing,background_override=backgrounds.get(row['id']),standard=bool(kind=='library' or (kind and picon_is_current(processing,current_profile))),**attempts.get(row['id'],{}))
+        row.update(kind=kind,processing=processing,background_override=backgrounds.get(row['id']),standard=bool(row['picon'] and (kind=='library' or picon_is_current(processing,current_profile))),**attempts.get(row['id'],{}))
     return {'channels':rows,'total':len(rows),'local':sum(bool(r['picon']) for r in rows),
             'verified_names':sum(r['name_verified'] for r in rows),'profile':current_profile,
             'standard':sum(r['standard'] for r in rows),'output':picon_output.report(),'background':picons.background(),
@@ -1495,6 +1510,7 @@ def collect_tricolor_picons(cfg,interval,limit,source_name='tricolor'):
     source=cdn=None
     try:
         c=settings(); disk_guard(c)
+        picons.cleanup_assigned()
         source=REGISTRY[source_name][0].Source(cfg)
         scope=collection_scope(cfg)
         with store.db() as db:
@@ -1505,7 +1521,7 @@ def collect_tricolor_picons(cfg,interval,limit,source_name='tricolor'):
         cdn=CDN(TRICOLOR_AGENT,lambda:picon_wait(source),hosts={'www.tricolor.ru'},require_robots=True)
         for cid in selected:
             if halted(): break
-            if picons.get(cid)[0]: continue
+            if picons.covered(cid): continue
             disk_guard(c)
             label,logo=known[cid]
             picon_state['message']=label+' ('+cid+')'
@@ -1546,6 +1562,7 @@ def collect_picons(cfg,interval,limit,names_only=False):
     source=cdn=None
     try:
         c=settings(); disk_guard(c)
+        if not names_only: picons.cleanup_assigned()
         source=REGISTRY['yandex'][0].Source(cfg)
         # Reuse the official discovery route; do not construct slugs from names.
         items={ch.id:ch for ch in module_candidates('yandex',cfg,source)}
@@ -1569,7 +1586,7 @@ def collect_picons(cfg,interval,limit,names_only=False):
         for cid in selected:
             if halted(): break
             disk_guard(c)
-            if not names_only and picons.get(cid)[0]: continue
+            if not names_only and picons.covered(cid): continue
             ch=items[cid.split('.',1)[1]]
             picon_state['message']=known[cid][0]+' ('+cid+')'
             try:

@@ -312,6 +312,15 @@ with urlopen(Request(BASE+'/api/picon-library/assignments/demo.1',data=json.dump
 assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(96,96)
 assert get('/picons/demo.1.png')==get('/api/picon-library/images/'+digest+'.png?width=96&height=96')
 assert next(c for c in json.loads(get('/api/picons'))['channels'] if c['id']=='demo.1')['kind']=='library'
+channel=next(c for c in json.loads(get('/api/channels')) if c['id']=='demo.1')
+assert channel['logo']==channel['picon']=='/picons/demo.1.png'
+assert channel['picon_kind']=='library' and channel['remote_logo']==''
+assert channel['picon_revision']==digest+'-96x96'
+group_member=next(m for g in json.loads(get('/api/channel-groups'))['channels'] for m in g['members'] if m['id']=='demo.1')
+assert group_member['picon']==channel['picon'] and group_member['picon_revision']==channel['picon_revision']
+assert group_member['logo']==channel['logo'] and group_member['remote_logo']==''
+selection_member=next(c for c in json.loads(get('/api/export/selection'))['channels'] if c['id']=='demo.1')
+assert selection_member['picon_revision']==channel['picon_revision']
 try:
     get('/api/picon-library/provider/demo.1.png')
 except HTTPError as exc:
