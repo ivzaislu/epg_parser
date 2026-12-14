@@ -184,6 +184,11 @@ def run(channel_groups,config,now=None,*,force=False,cancelled=lambda:False):
             return {'status':'superseded'}
         current={g['id']:{'revision':g['revision'],'members':members} for g,members in groups_now(channel_groups,config,db)}
         changes=apply_audit(db,data['groups'],current,now)
+        cumulative=dict((old or {}).get('cumulative') or {'since':now.isoformat(),'runs':0,'suspended':0,'resumed':0})
+        cumulative['runs']+=1
+        for key in ('suspended','resumed'):
+            cumulative[key]+=len(changes[key])
+        data['cumulative']=cumulative
         db.execute('INSERT INTO logical_group_audit VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET checked_at=excluded.checked_at,payload=excluded.payload',
                    (now.isoformat(),json.dumps(data,ensure_ascii=False)))
     return {'status':'completed','counts':counts(data['groups']),'truncated':data['truncated'],**changes}

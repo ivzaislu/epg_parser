@@ -18,13 +18,15 @@ def routing_enabled(config):
 
 
 class GroupRouter:
-    def __init__(self,groups,config,known_sources,now=None,targets=None):
+    def __init__(self,groups,config,known_sources,now=None,targets=None,*,measure=False):
         self.groups=groups
         self.config=config
         self.known=set(known_sources)
         self.now=(now or datetime.now(timezone.utc)).astimezone(timezone.utc)
         self.targets=None if targets is None else set(targets)
         self.expires_at=None
+        self.measure=measure
+        self.metrics={}
 
     def _expire(self,stamp,hours):
         expiry=(stamp+timedelta(hours=hours)).timestamp()
@@ -33,6 +35,7 @@ class GroupRouter:
 
     def __call__(self,db,channels,rows):
         # Called inside the same read transaction as the raw snapshot.
+        self.metrics={'channel_days':0,'from_other_id':0,'from_reserve':0,'own_unverified':0}
         held=holds(db)
         groups=[g for g in self.groups._list(db) if len(g['members'])>1 and g['id'] not in held and compatible(g['members'])]
         if not groups:
@@ -110,6 +113,11 @@ class GroupRouter:
                 elif valid:
                     selected=valid[0]
                 chosen=day_rows[selected][day] if selected else own.get(day,[])
+                if self.measure and chosen and today<=day<=(self.now.astimezone(ZoneInfo(cfg['timezone'])).date()+timedelta(days=1)).isoformat():
+                    self.metrics['channel_days']+=1
+                    self.metrics['from_other_id']+=int(selected is not None and selected!=target)
+                    self.metrics['from_reserve']+=int(selected is not None and selected!=by_group[target]['primary'])
+                    self.metrics['own_unverified']+=int(selected is None)
                 keep.extend((target,*r[1:]) for r in chosen)
             # A change of local calendar date can change archive preference.
             tomorrow=self.now.astimezone(ZoneInfo(cfg['timezone'])).date()+timedelta(days=1)

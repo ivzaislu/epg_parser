@@ -15,6 +15,7 @@ from core.alias_library import report as alias_report, apply as apply_alias_sugg
 from core.channel_duplicates import scan as scan_channel_duplicates
 from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge, run_periodic, periodic_status, duplicate_diagnostics, periodic_attempt, record_periodic_attempt, idle_readiness
 from core.group_collection import GroupCollection
+from core.merge_statistics import report as merge_statistics
 from core.group_audit import run as run_group_audit, report as group_audit_report
 from core.group_guard import holds, latest_updates
 from core.group_routing import GroupRouter, routing_enabled
@@ -213,6 +214,7 @@ def collect(names,target=None,manual=False):
             assignments=regions.all() if name=='yandex' else {}
             targets=set(target if isinstance(target,(list,tuple,set)) else [target]) if target else set()
             stat['targeted']=bool(targets)
+            stat['schedule_calls']=0
             stat['channel_results']={}
             try:
                 disk_guard(c)
@@ -264,6 +266,8 @@ def collect(names,target=None,manual=False):
                                                                verification_updates=latest_updates(store,name))
                             stat['delegated_channels']=len(delegated)
                             stat['delegated_ids']=delegated
+                            original_queue=eligible if limit is None else eligible[:limit]
+                            stat['delegated_within_limit']=sum(ch.id in delegated for ch in original_queue)
                             eligible=[ch for ch in eligible if ch.id not in delegated]
                             if delegated: message(f'{name}: резервных каналов не запрошено: {len(delegated)}; актуальное расписание у приоритетных участников',stat)
                         channels=eligible if limit is None else eligible[:limit]
@@ -327,6 +331,7 @@ def collect(names,target=None,manual=False):
                                 mark_day(diagnostic,d,'cached')
                             else:
                                 disk_guard(c)
+                                stat['schedule_calls']+=1
                                 events=source.schedule(channel,d)
                                 fetched=True
                                 original=getattr(source,'last_channel_name','')
@@ -423,6 +428,7 @@ def collect(names,target=None,manual=False):
                 try:
                     if not target:
                         if completed and not halted(): recovery.clear(name)
+                        stat['collection_completed']=completed and not halted()
                         quality.finish(name,stat)
                 except (sqlite3.DatabaseError,OSError) as exc:
                     paused.set(); message(f'История не сохранена: {exc}',stat)
@@ -659,7 +665,8 @@ def channel_merge_plan():
     try:
         cfg=settings()
         return {**preview_auto_merge(channel_groups,cfg),'periodic_enabled':cfg.get('auto_channel_merge') is True,
-                'periodic_last':periodic_status(channel_groups),'periodic_attempt':state.get('auto_merge_attempt') or periodic_attempt(channel_groups)}
+                'periodic_last':periodic_status(channel_groups),'periodic_attempt':state.get('auto_merge_attempt') or periodic_attempt(channel_groups),
+                'statistics':merge_statistics(channel_groups,cfg,REGISTRY)}
     finally: duplicate_scan_lock.release()
 
 @app.get('/api/channel-groups/merge-history')

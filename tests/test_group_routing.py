@@ -98,3 +98,34 @@ class RoutingTests(unittest.TestCase):
         rows,_=self.route()
         self.assertEqual(rows[self.y][self.day.isoformat()],'Reserve')
         self.assertEqual(rows[self.t][self.day.isoformat()],'Primary')
+
+    def test_merge_statistics_sample_and_retained_collection_records(self):
+        from core.merge_statistics import report
+        from core.quality import Quality
+        quality=Quality(self.store)
+        quality.finish('yandex',{'last_run':self.now.isoformat(),'delegated_channels':3,
+                                 'delegated_within_limit':1,'schedule_calls':5})
+        quality.finish('yandex',{'last_run':self.now.isoformat()})
+        before=self.store.snapshot(now=self.now)
+        stats=report(self.groups,self.cfg,self.cfg['sources'],self.now)
+        self.assertEqual(stats['groups'],1)
+        self.assertEqual(stats['group_members'],2)
+        self.assertEqual(stats['routing']['channel_days'],2)
+        self.assertEqual(stats['routing']['from_other_id'],1)
+        self.assertEqual(stats['routing']['from_reserve'],0)
+        self.assertEqual(stats['collection']['yandex']['retained_runs'],2)
+        self.assertEqual(stats['collection']['yandex']['delegation_recorded_runs'],1)
+        self.assertEqual(stats['collection']['yandex']['delegated_candidates'],3)
+        self.assertEqual(stats['collection']['yandex']['delegated_within_limit'],1)
+        self.assertEqual(stats['collection']['yandex']['schedule_calls'],5)
+        self.assertIsNone(stats['periodic_cumulative'])
+        self.assertEqual(self.store.snapshot(now=self.now),before)
+        self.put(self.t,self.day,'Old primary',age=49)
+        stats=report(self.groups,self.cfg,self.cfg['sources'],self.now)
+        self.assertEqual(stats['routing']['from_reserve'],2)
+        with self.store.db() as db:
+            db.execute('INSERT INTO logical_group_holds VALUES (?,?,?)',
+                       (self.t,self.now.isoformat(),'conflict'))
+        stats=report(self.groups,self.cfg,self.cfg['sources'],self.now)
+        self.assertEqual(stats['held_groups'],1)
+        self.assertEqual(stats['routing']['channel_days'],0)

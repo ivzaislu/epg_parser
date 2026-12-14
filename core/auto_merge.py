@@ -575,6 +575,11 @@ def run_periodic(channel_groups,config,now=None,*,cancelled=lambda:False):
                     'extensions':sum(p['extension'] for p in selected),
                     'review':sum(not p['auto'] for p in report['plans'])+len(report['review']),
                     'truncated':report['truncated'],'new_observations':report['new_observations'],'blockers':report['blockers']}
+            cumulative=dict((previous or {}).get('cumulative') or {'since':now.isoformat(),'runs':0,'merged':0,'extensions':0,'new_observations':0})
+            cumulative['runs']+=1
+            for key in ('merged','extensions','new_observations'):
+                cumulative[key]+=result[key]
+            result['cumulative']=cumulative
             db.execute('INSERT INTO logical_auto_run VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET finished_at=excluded.finished_at,payload=excluded.payload',
                        (now.isoformat(),json.dumps(result)))
             return result

@@ -564,8 +564,21 @@ async function loadBatch(){
         const last=plan.periodic_last;
         const attempt=plan.periodic_attempt;
         const attemptLabels={started:'Проверка начата (нет отметки о завершении)',no_fresh_data:'Недостаточно свежих данных обоих источников',source_scope:'Оба источника должны быть включены',no_new_data:'Нет новых успешно собранных расписаний',cancelled:'Сбор или проверка остановлены',recovery:'Ожидание восстановления источников',busy:'Занят поиск дубликатов',cooldown:'Интервал 6 часов ещё не прошёл',disabled:'Режим выключен',error:'Ошибка проверки (см. журнал)',completed:'Проверка завершена'};
-        $('channel-batch-periodic').textContent='Автообъединение после сбора: '+(plan.periodic_enabled?'включено':'выключено')+(last?' · последняя проверка '+last.finished_at.slice(0,16).replace('T',' ')+' UTC · объединений '+fmt(last.merged)+' · расширений '+fmt(last.extensions)+' · новых наблюдений '+fmt(last.new_observations||0):' · ещё не завершалась')+(attempt&&attempt.status!=='completed'?' · '+(attemptLabels[attempt.status]||attempt.status)+' ('+attempt.at.slice(0,16).replace('T',' ')+' UTC)':'');
+        $('channel-batch-periodic').textContent='Периодическое автообъединение: '+(plan.periodic_enabled?'включено':'выключено')+(last?' · последняя проверка '+last.finished_at.slice(0,16).replace('T',' ')+' UTC · объединений '+fmt(last.merged)+' · расширений '+fmt(last.extensions)+' · новых наблюдений '+fmt(last.new_observations||0):' · ещё не завершалась')+(attempt&&attempt.status!=='completed'?' · '+(attemptLabels[attempt.status]||attempt.status)+' ('+attempt.at.slice(0,16).replace('T',' ')+' UTC)':'');
         $('channel-batch-status').textContent=fmt(plan.plans.length)+' операций · '+fmt(plan.plans.filter(p=>p.extension).length)+' расширений групп · '+fmt(plan.plans.filter(p=>p.auto).length)+' строгих'+' · '+fmt(batchReview.length)+' вне пакета'+(plan.scan_truncated?' · Поиск неполный, автоматический пакет заблокирован.':plan.truncated?' · Лимит пакета, повторите после обработки.':'');
+        const stats=plan.statistics;
+        if(stats){
+            const r=stats.routing, c=stats.periodic_cumulative,a=stats.audit_cumulative;
+            $('channel-batch-periodic').textContent+=' · Групп '+fmt(stats.groups)+' · На защите '+fmt(stats.held_groups)
+                +(c?' · Завершённых запусков с начала учёта '+fmt(c.runs)+' · Автоопераций '+fmt(c.merged):' · Накопительной истории пока нет')
+                +(a?' · Защитных остановок '+fmt(a.suspended)+' · Возвратов '+fmt(a.resumed):'')
+                +(r.enabled?' · Сегодня/завтра: дней от другого ID '+fmt(r.from_other_id)+' из '+fmt(r.channel_days)+' · от резерва '+fmt(r.from_reserve):' · Маршрутизация выключена');
+            for(const [source,s] of Object.entries(stats.collection)){
+                if(s.delegation_recorded_runs)$('channel-batch-periodic').textContent+=' · '+source+': исключено кандидатов '+fmt(s.delegated_candidates)+' ('+fmt(s.delegation_recorded_runs)+' записей сборов)';
+                if(s.limit_recorded_runs)$('channel-batch-periodic').textContent+=' · в пределах прежней очереди '+fmt(s.delegated_within_limit);
+                if(s.call_recorded_runs)$('channel-batch-periodic').textContent+=' · вызовов сбора дня '+fmt(s.schedule_calls)+' ('+fmt(s.call_recorded_runs)+' записей сборов)';
+            }
+        }
         const ex=$('channel-batch-exclusions');ex.replaceChildren();
         if(plan.component_plans)$('channel-batch-status').textContent+=' · Операций из 3 и более записей: '+fmt(plan.component_plans);
         if(plan.combination_plans)$('channel-batch-status').textContent+=' · Объединений групп: '+fmt(plan.combination_plans);

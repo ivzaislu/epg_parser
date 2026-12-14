@@ -120,10 +120,14 @@ class AutoMergeTests(unittest.TestCase):
         result=run_periodic(self.groups,self.config,self.now)
         self.assertEqual(result['merged'],1)
         self.assertEqual(periodic_status(ChannelGroups(self.store))['merged'],1)
+        self.assertEqual(periodic_status(self.groups)['cumulative']['runs'],1)
+        self.assertEqual(periodic_status(self.groups)['cumulative']['merged'],1)
         self.assertEqual(run_periodic(self.groups,self.config,self.now+timedelta(hours=1))['status'],'cooldown')
         self.groups.undo_merge(self.groups.merge_history()[0]['id'])
         self.assertEqual(self.plan(),[])
         self.assertEqual(run_periodic(self.groups,self.config,self.now+timedelta(hours=6))['merged'],0)
+        self.assertEqual(periodic_status(self.groups)['cumulative']['runs'],2)
+        self.assertEqual(periodic_status(self.groups)['cumulative']['merged'],1)
 
     def test_idle_readiness_and_durable_attempt(self):
         self.assertEqual(idle_readiness(self.groups,self.config,self.now),'disabled')
