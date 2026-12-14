@@ -170,7 +170,8 @@ def components(neighbors):
 def component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,ignored,channel_groups,*,diagnostics=None):
     def fail(reason,pair=(),schedule=None):
         if diagnostics is not None:
-            diagnostics.update({'reason':reason,'raw_ids':list(pair),'percent':schedule.get('percent') if schedule else None})
+            diagnostics.update({'reason':reason,'raw_ids':list(pair),'percent':schedule.get('percent') if schedule else None,
+                                'diagnostic':diagnostic_metrics(schedule) if schedule else None})
         return None
     if not 2<=len(ids)<=MAX_COMPONENT: return fail('component_size')
     if any(i in held for i in ids): return fail('held')
@@ -250,6 +251,16 @@ def component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,igno
             'reason':item['reason'],'fingerprint':item.get('fingerprint'),'extension':bool(established),'combination':bool(established),
             'auto':True,'auto_blocker':None,'refuted_alternatives':sum(ignored[i] for i in ids),
             'pair_count':len(members)*(len(members)-1)//2,'member_count':len(members)}
+
+
+def diagnostic_metrics(s):
+    """Bounded raw evidence in the JSON report; no source credentials."""
+    fields=('left_count','right_count','duration_known','duration_agree','duration_explained',
+            'conflicts','unmatched_left','unmatched_right','unmatched_seconds','missing_intervals_only',
+            'anchor_count','anchor_distinct','distinct','median_start_delta_seconds','p95_start_delta_seconds',
+            'inferred_blocks','raw_left_count','raw_right_count')
+    return {**{k:s.get(k) for k in fields},
+            'differences':s.get('differences',[])[:12]}
 
 
 def preview(channel_groups,config,now=None,*,db=None,record=False):
@@ -357,7 +368,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
                           'format_matches':s['format_matches'],'detail_matches':s.get('detail_matches',0),
                           'episode_detail_matches':s.get('episode_detail_matches',0),'duration_explained':s.get('duration_explained',{}),'evidence':evidence_kind,'history':pair_evidence.view(observations),'parts_left':s.get('parts_left',0),'parts_right':s.get('parts_right',0),'reason':item['reason'],'fingerprint':item.get('fingerprint'),
                           'extension':extension,'auto':auto,'auto_blocker':blocker,
-                          'refuted_alternatives':sum(ignored[i] for i in ids)})
+                          'diagnostic':diagnostic_metrics(s),'refuted_alternatives':sum(ignored[i] for i in ids)})
     component_failures={}
     if not report['truncated']:
         for ids in components(neighbors):
@@ -395,7 +406,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
                        'competitors':[{'id':i,'name':groups[i]['name']} for i in rivals[:12]],'competitor_count':len(rivals),
                        'component_blocker':component_failures.get(ids[0]) if reason in ('ambiguous','group_review') else None,
                        'status':s['status'],'percent':s['percent'],'matched':s['matched'],'overlap_hours':s['overlap_hours'],
-                       'shift':s['shift'],'shift_left':item['left'],'shift_right':item['right'],
+                       'diagnostic':diagnostic_metrics(s),'shift':s['shift'],'shift_left':item['left'],'shift_right':item['right'],
                        'manual':all(g['members'] and all(not m.get('missing') for m in g['members']) for g in (a,b))
                                 and sum(len(g['members']) for g in (a,b))<=50
                                 and not any(i in held for i in ids) and s['status']!='different'

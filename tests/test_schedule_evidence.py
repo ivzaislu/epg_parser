@@ -312,3 +312,32 @@ class ScheduleEvidenceTests(unittest.TestCase):
                 self.assertEqual(delta.total_seconds(),offset)
                 self.assertEqual(example['left'],example['right'])
             self.assertFalse(safe_for_auto(s,contextual=True))
+
+
+    def test_long_internal_missing_tail_with_two_neighbours_on_each_side(self):
+        from core.schedule_evidence import auto_evidence
+        a=[(i*7200,normalized(f'Film {i}'),f'Film {i}',(i+1)*7200,'','') for i in range(40)]
+        b=list(a)
+        b[20]=(*b[20][:3],b[20][3]-2400,*b[20][4:])
+        s=evidence(a,b)
+        self.assertEqual(s['percent'],100)
+        self.assertEqual(s['duration_explained'],{'tail_gap':1})
+        self.assertEqual(s['duration_agree'],39)
+        self.assertEqual(auto_evidence(s,contextual=True),'duration_tail_gap')
+        self.assertFalse(safe_for_auto(s))
+        self.assertEqual(s['differences'][0]['right_context']['next']['title'],'Film 21')
+        # A true replacement, multiple discrepancies, missing context or
+        # an arbitrarily short remaining record cannot authorize a merge.
+        c=list(b)
+        c[22]=(c[22][0],'other','Other',*c[22][3:])
+        self.assertFalse(safe_for_auto(evidence(a,c),contextual=True))
+        c=list(b);c[30]=(*c[30][:3],c[30][3]-2400,*c[30][4:])
+        self.assertFalse(safe_for_auto(evidence(a,c),contextual=True))
+        c=list(a);c[-1]=(*c[-1][:3],c[-1][3]-2400,*c[-1][4:])
+        s=evidence(a,c)
+        self.assertEqual(s['conflicts'],{'duration':1})
+        self.assertTrue(s['differences'][0]['right_context']['last_available'])
+        self.assertFalse(safe_for_auto(s,contextual=True))
+        c=list(a);c[20]=(*c[20][:3],c[20][0]+900,*c[20][4:])
+        self.assertFalse(safe_for_auto(evidence(a,c),contextual=True))
+        self.assertFalse(safe_for_auto(evidence(a[:29],b[:29]),contextual=True))

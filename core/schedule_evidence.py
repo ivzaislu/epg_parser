@@ -421,6 +421,26 @@ def explained_duration(a,b,i,j,pair_set,left,right,window_end):
                 or metadata_conflict(u,v) or duration_ok(u,v) is not True
                 or abs(u[0]-v[0])>120):
             return None
+    # A single omitted tail can be much longer than a presentation
+    # discrepancy. Require the longer record to end at the next broadcast
+    # on its own side, a genuine empty interval on the shorter side, and
+    # two consecutive independently agreeing broadcasts on either side.
+    # This proves agreement of the sequence, not the actual end of the show.
+    if abs(x[0]-y[0])<=120 and abs(x[3]-y[3])>600:
+        short,long,short_next,long_next=(x,y,after[0],after[1]) if x[3]<y[3] else (y,x,after[1],after[0])
+        gap=short_next[0]-short[3]
+        if (min(duration(x),duration(y))>=300
+                and min(duration(x),duration(y))>=.25*max(duration(x),duration(y))
+                and 600<gap<=10800 and abs(x[3]-y[3])<=10800
+                and -60<=long_next[0]-long[3]<=120
+                and -60<=x[0]-before[0][3]<=120 and -60<=y[0]-before[1][3]<=120
+                and (i-2,j-2) in pair_set and (i+2,j+2) in pair_set):
+            surrounding=[(a[i+k],b[j+k]) for k in (-2,-1,1,2)]
+            if (all(title_relation(u[2],v[2]) in ('exact','episode_detail') and not metadata_conflict(u,v)
+                    and duration_ok(u,v) is True and abs(u[0]-v[0])<=120 for u,v in surrounding)
+                    and all(-60<=rows[index+1][0]-rows[index][3]<=120
+                            for rows,pos in ((a,i),(b,j)) for index in (pos-2,pos+1))):
+                return 'tail_gap'
     if (abs(x[0]-y[0])>120 or abs(x[3]-y[3])>600
             or abs(duration(x)-duration(y))>600
             or not -60<=after[0][0]-x[3]<=600
@@ -430,6 +450,14 @@ def explained_duration(a,b,i,j,pair_set,left,right,window_end):
         return None
     overlap=max(0,min(x[3],y[3])-max(x[0],y[0]))
     return 'adjacent' if overlap>=.85*max(duration(x),duration(y)) else None
+
+
+def duration_context(rows,index,raw):
+    def event(row):
+        return {'title':row[2],'start':stamp(row[0]),'stop':stamp(row[3]) if duration(row) is not None else None}
+    return {'previous':event(rows[index-1]) if index else None,
+            'next':event(rows[index+1]) if index+1<len(rows) else None,
+            'last_compared':index==len(rows)-1,'last_available':rows[index]==raw[-1]}
 
 
 def analyse(left,right,exact,*,window_end=None):
@@ -479,6 +507,9 @@ def analyse(left,right,exact,*,window_end=None):
                              'right_stop':stamp(y[3]) if duration(y) is not None else None,
                              'duration_delta_seconds':abs(duration(x)-duration(y)) if d is not None else None,
                              'kind':conflict or (('duration_'+explanation if explanation else 'duration') if d is False else relation if relation in ('detail','reordered','episode_detail') else 'format')})
+                if d is False:
+                    target[-1]['left_context']=duration_context(a,i,left)
+                    target[-1]['right_context']=duration_context(b,j,right)
     # Always surface real contradictions before harmless presentation variants.
     examples=(conflict_examples+examples)[:12]
     unmatched_a=[r for i,r in enumerate(a) if i not in seen_a]
@@ -553,6 +584,12 @@ def auto_evidence(s,*,contextual=False):
                 and s.get('anchor_distinct',0)>=8
                 and s.get('median_start_delta_seconds') is not None and s['median_start_delta_seconds']<=120
                 and s.get('p95_start_delta_seconds') is not None and s['p95_start_delta_seconds']<=300):
+            if s.get('duration_explained',{}).get('tail_gap'):
+                # A long empty tail is weaker than a known comparison
+                # boundary; require a longer period and denser anchors.
+                if (s['overlap_hours']<60 or s['matched']<30 or s.get('anchor_distinct',0)<12
+                        or s.get('anchor_count',0)*10<s['matched']*9): return 'review'
+                return 'duration_tail_gap'
             return 'duration_boundary'
         return 'review'
     if not s.get('detail_matches',0) and not left and not right: return 'strict'
