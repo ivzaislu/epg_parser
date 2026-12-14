@@ -10,26 +10,57 @@ from core.channel_lookup import ChannelIndex
 from core.channel_duplicates import normalized
 from core.channel_groups import clean
 from core.picon_assignments import bindings,group_state
-from core.channel_time_versions import compatible
+from core.channel_time_versions import compatible,shift,variant_key
 
 COUNTRIES=set('ru by ua kz am ge az uz kg tj md de at ch gb uk us ca fr it es pt pl cz sk hu ro bg rs hr ba si mk me al gr tr il in pk cn jp kr se no dk fi ee lv lt nl be au nz ie ar br mx cl co pe za'.split())
 MAX_CANDIDATES=12
 MAX_BATCH=250
+MAX_PRESENTATION_LABELS=50
+MAX_VARIANTS=12
+
+
+def presentation_key(value):
+    """Formatting hints only. Keep words, digits, punctuation and regions.
+
+    Underscores, spacing around percent/parentheses, Unicode dash typography
+    and terminal signed offsets can differ between a filename and a channel.
+    Never strip a signed offset, and never merge groups on this key.
+    """
+    value=normalized(value).replace('_',' ').translate(str.maketrans('‐‑‒–—','-----'))
+    value=re.sub(r'\s*%\s*','%',value)
+    value=re.sub(r'\(\s*','(',value)
+    value=re.sub(r'\s*\)',')',value)
+    return variant_key(' '.join(value.split()))
+
+
+def suffix(value,pattern):
+    # A complete trailing token or bracketed token, never an arbitrary word
+    # ending, so e.g. 1HD and HD Life remain intact.
+    return re.sub(r'(?:\s+(?:'+pattern+r')|\s*\((?:'+pattern+r')\)|\s*\[(?:'+pattern+r')\])$','',value,flags=re.I).strip()
 
 
 def variants(filename):
     try: stem=clean(Path(filename).stem,160)
     except ValueError: return []
-    out=[(stem,0)]
-    value=re.sub(r'\s+orig$','',stem,flags=re.I).strip()
-    if value!=stem: out.append((value,1))
-    parts=value.rsplit(None,1)
-    if len(parts)==2 and parts[1].casefold() in COUNTRIES:
-        value=parts[0]
-        out.append((value,2))
-    base=re.sub(r'\s+(?:fhd|uhd|hd|sd|4k|8k)$','',value,flags=re.I).strip()
-    if base and base!=value: out.append((base,3))
-    return out
+    country='|'.join(sorted(COUNTRIES))
+    patterns=(('orig',1),(country,2),('fhd|uhd|hd|sd|4k|8k',3))
+    # Try suffixes in any order, including bracketed tokens. The maximum
+    # penalty retains the old ranking for "HD RU orig". No regional name
+    # or unmarked number is removed.
+    seen={stem:0}; queue=[stem]
+    while queue and len(seen)<MAX_VARIANTS:
+        value=queue.pop(0)
+        for pattern,penalty in patterns:
+            base=suffix(value,pattern)
+            if not base or base==value: continue
+            rank=max(seen[value],penalty)
+            if base not in seen:
+                seen[base]=rank
+                queue.append(base)
+                if len(seen)>=MAX_VARIANTS: break
+            elif rank<seen[base]:
+                seen[base]=rank
+    return list(seen.items())
 
 
 def provider_previews(picons,group):
@@ -56,37 +87,79 @@ def match_rows(library,groups,query='',status='all',*,picons=None):
         assigned=bindings(db)
     matches=defaultdict(dict)
     lookup_cache={}
+    presentation=defaultdict(set)
+    for name in index.names:
+        k=presentation_key(name)
+        if k: presentation[k].add(name)
+    uncertain=set()
+
+    def lookup(name,is_id=False):
+        cache_key=(name,is_id)
+        if cache_key not in lookup_cache:
+            lookup_cache[cache_key]=index.lookup(tvg_id=name) if is_id else index.lookup(name=name)
+        return lookup_cache[cache_key]
+
+    def remember(digest,img,filename,name,c,result,level,rank,reason,extra_blockers=()):
+        if 'shift_version' in c['blockers']: return
+        reasons=[r for r in c['reasons'] if r['level']==level]
+        if not reasons: return
+        blockers=list(dict.fromkeys([*c['blockers'],*extra_blockers]))
+        verified=any(r['verified'] for r in reasons) and 'rejected_name' not in blockers
+        certain=(rank<=1 and verified and not blockers and
+                 result['candidate_count']==1 and not result['truncated'])
+        candidate={'sha256':digest,'filename':filename,'matched_name':name,
+                   'rank':rank,'verified':verified,'certain':certain,'reason':reason,
+                   'blockers':blockers,'width':img['width'],'height':img['height']}
+        old=matches[c['id']].get(digest)
+        order=lambda x:(x['rank'],bool(x['blockers']),not x['certain'],not x['verified'],x['filename'].casefold(),x['filename'])
+        if old is None or order(candidate)<order(old):
+            matches[c['id']][digest]=candidate
+
     for digest,img in images.items():
         if img['status']!='transparent': continue
         for filename in img['names']:
             for name,penalty in variants(filename):
-                cache_key=(name,penalty)
-                if cache_key not in lookup_cache:
-                    # For exact original filenames alone, check stored IDs.
-                    # Names and suffix-derived variants remain suggestions.
-                    id_result=index.lookup(tvg_id=name) if penalty==0 else None
-                    name_result=index.lookup(name=name)
-                    lookup_cache[cache_key]=(id_result,name_result)
-                id_result,name_result=lookup_cache[cache_key]
-                for result,is_id in ((id_result,True),(name_result,False)):
-                    if result is None: continue
+                # Exact stored IDs and verified names retain their old
+                # ranking. Suffix-derived and other hints never qualify.
+                if penalty==0:
+                    result=lookup(name,True)
+                    if result['truncated']: uncertain.add(digest)
                     for c in result['candidates']:
-                        # Disallow a filename-derived regional/time-shift
-                        # disagreement. Other blockers remain visible.
-                        if 'shift_version' in c['blockers']: continue
-                        reasons=[r for r in c['reasons'] if r['level']==('id' if is_id else 'exact')]
-                        if not reasons: continue
-                        verified=any(r['verified'] for r in reasons)
-                        rank=0 if is_id else 1+penalty
-                        certain=(rank<=1 and verified and not c['blockers'] and
-                                 result['candidate_count']==1 and not result['truncated'])
-                        candidate={'sha256':digest,'filename':filename,'matched_name':name,
-                                   'rank':rank,'verified':verified,'certain':certain,
-                                   'blockers':c['blockers'],'width':img['width'],'height':img['height']}
-                        old=matches[c['id']].get(digest)
-                        order=lambda x:(x['rank'],not x['certain'],not x['verified'],x['filename'].casefold(),x['filename'])
-                        if old is None or order(candidate)<order(old):
-                            matches[c['id']][digest]=candidate
+                        remember(digest,img,filename,name,c,result,'id',0,'id')
+                result=lookup(name)
+                if result['truncated']: uncertain.add(digest)
+                for c in result['candidates']:
+                    remember(digest,img,filename,name,c,result,'exact',1+penalty,
+                             {0:'exact',1:'orig',2:'country',3:'quality_suffix'}[penalty])
+                    remember(digest,img,filename,name,c,result,'quality',6,'quality')
+                    remember(digest,img,filename,name,c,result,'family',7,'family')
+                # Match presentation changes symmetrically using existing
+                # stored labels, without treating a constructed name as ID.
+                k=presentation_key(name)
+                labels=presentation.get(k,())
+                if len(labels)>MAX_PRESENTATION_LABELS:
+                    uncertain.add(digest)
+                    continue
+                for label in sorted(labels):
+                    if label==normalized(name): continue
+                    if len(label)>160 or any(not c.isprintable() for c in label):
+                        uncertain.add(digest)
+                        continue
+                    alternate=lookup(label)
+                    if alternate['truncated']: uncertain.add(digest)
+                    for c in alternate['candidates']:
+                        members=index.groups[c['id']]['members']
+                        requested=shift(name)
+                        if len(requested)>1 or any(shift(m['name'])!=requested for m in members): continue
+                        denied=any(kind=='name' and presentation_key(value)==k
+                                   for kind,value in index.denied[c['id']])
+                        remember(digest,img,filename,label,c,alternate,'exact',5,'presentation',
+                                 ('rejected_name',) if denied else ())
+    # If candidate enumeration was incomplete for a bitmap, never make
+    # any of its visible matches eligible for bulk assignment.
+    for candidates in matches.values():
+        for digest,candidate in candidates.items():
+            if digest in uncertain: candidate['certain']=False
     # A single bitmap can be shared by different channels. Do not treat
     # a collision as evidence that these channels are identical.
     owners=Counter(digest for candidates in matches.values() for digest in candidates)
@@ -125,7 +198,10 @@ def match_rows(library,groups,query='',status='all',*,picons=None):
     rows.sort(key=lambda r:(normalized(r['name']),r['id']))
     rows=[r for r in rows if (status=='all' or status==r['status']) and
           (not q or q in normalized(r['name']) or q in normalized(r['id']) or
-           any(q in normalized(c['filename']) for c in r['candidates']))]
+           any(q in normalized(v) for v in [*index.groups[r['id']]['aliases'],
+               *index.groups[r['id']]['tvg_ids'],*(m['name'] for m in index.groups[r['id']]['members']),
+               *(m['id'] for m in index.groups[r['id']]['members'])]) or
+           any(q in normalized(name) for digest in matches[r['id']] for name in images[digest]['names']))]
     return summary,dict(counts),rows
 
 

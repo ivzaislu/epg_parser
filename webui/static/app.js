@@ -1142,7 +1142,9 @@ function providerPictures(row){
 }
 function assignmentChoice(row,candidate){
     const item=el('div',undefined,'channel-priority-row'),info=el('div');
+    const reasons={id:'точный ID',exact:'название / алиас',orig:'вариант orig',country:'суффикс страны',quality_suffix:'суффикс качества',presentation:'оформление названия',quality:'вариант качества',family:'известный вариант названия'};
     info.append(el('div',candidate.filename),el('small','Совпадение: '+(candidate.matched_name||'ручной выбор')));
+    if(candidate.reason)info.append(el('small',(reasons[candidate.reason]||candidate.reason)+(candidate.certain?'':' · требуется проверка')));
     if(candidate.group_count>1)info.append(el('small','Других групп с этим изображением: '+fmt(candidate.group_count-1)));
     if(candidate.blockers?.length)info.append(el('small',candidate.blockers.join(', ')));
     const choose=el('button',row.assigned_digest===candidate.sha256?'Повторить назначение':'Назначить','secondary');
