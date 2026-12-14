@@ -123,3 +123,11 @@ class RegistryTests(unittest.TestCase):
         self.assertIn('data-module="example"',nested)
         self.assertNotIn('data-module="yandex"',nested)
         self.assertNotIn('__single__',self.registry)
+
+
+    def test_ostwest_registered_disabled(self):
+        module,meta=self.registry['ostwest']
+        self.assertEqual(meta['catalogue_mode'],'single')
+        self.assertEqual(meta['channel_id'],'1')
+        self.assertFalse(self.config['sources']['ostwest']['enabled'])
+        self.assertEqual(module.Source(self.config['sources']['ostwest']).channels()[0].id,'1')
