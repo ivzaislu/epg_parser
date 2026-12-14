@@ -4,10 +4,10 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps, Unidentifie
 
 MAX_BYTES=2*1024*1024
 MAX_PIXELS=4_000_000
-PROCESSING_VERSION=2
+PROCESSING_VERSION=3
 SIZES={(100,60),(220,132),(400,240),(256,256),(512,512)}
 DEFAULT={'width':400,'height':240,'padding':6,'threshold':18,
-         'remove_background':True,'crop':True,'upscale':False}
+         'remove_background':True,'remove_inner_background':False,'crop':True,'upscale':False}
 
 def profile(value=None):
     if value is None: return dict(DEFAULT)
@@ -18,12 +18,20 @@ def profile(value=None):
         if type(p[key]) is not int: raise ValueError('Invalid '+key)
     if (p['width'],p['height']) not in SIZES or not 0<=p['padding']<=20 or not 0<=p['threshold']<=50:
         raise ValueError('Invalid dimensions, padding or threshold')
-    for key in ('remove_background','crop','upscale'):
+    for key in ('remove_background','remove_inner_background','crop','upscale'):
         if type(p[key]) is not bool: raise ValueError('Invalid '+key)
     return p
 
 def is_current(meta,settings):
-    return meta.get('profile')==settings and meta.get('algorithm_version')==PROCESSING_VERSION
+    stored=meta.get('profile')
+    if not isinstance(stored,dict): return False
+    try:
+        if profile(stored)!=profile(settings): return False
+    except ValueError: return False
+    version=meta.get('algorithm_version')
+    # Version 2 produced exactly the same exterior matte when inner
+    # cleaning was off. Do not mark the entire collection obsolete again.
+    return version==PROCESSING_VERSION or (version==2 and not settings.get('remove_inner_background',False))
 
 
 def decode(data):
@@ -106,7 +114,7 @@ def refine_edges(rgb,alpha,background,threshold):
     return result
 
 
-def clear_background(img,threshold):
+def clear_background(img,threshold,*,remove_inner_background=False):
     # Existing transparency is intentional; don't remove opaque logo elements.
     w,h=img.size
     alpha=img.getchannel('A')
@@ -121,14 +129,25 @@ def clear_background(img,threshold):
     if sum(map(near,edges))*10 < len(edges)*9: return img,False
     diff=ImageChops.difference(rgb,Image.new('RGB',img.size,color))
     r,g,b=diff.split()
-    mask=ImageChops.lighter(ImageChops.lighter(r,g),b).point(lambda x:255 if x<=threshold else 0)
+    distance=ImageChops.lighter(ImageChops.lighter(r,g),b)
+    mask=distance.point(lambda x:255 if x<=threshold else 0)
     # Flood fill only the candidate pixels connected to the outside.
     padded=Image.new('L',(w+2,h+2),255)
     padded.paste(mask,(1,1))
     ImageDraw.floodfill(padded,(0,0),128)
     new_alpha=padded.crop((1,1,w+1,h+1)).point(lambda x:0 if x==128 else 255)
     # Never erase a solid-color image entirely or nearly entirely.
-    if new_alpha.histogram()[255] < max(1,w*h//100): return img,False
+    minimum=max(1,w*h//100)
+    if new_alpha.histogram()[255] < minimum: return img,False
+    if remove_inner_background:
+        # A hole must match the measured background. Use a stricter
+        # tolerance than the exterior so pale foreground colours are
+        # less likely to disappear. This is intentionally opt-in: pixels
+        # alone cannot distinguish a white hole from a white design.
+        inner=distance.point(lambda x:255 if x<=min(threshold,8) else 0)
+        candidate=ImageChops.subtract(new_alpha,inner)
+        if candidate.histogram()[255]>=minimum:
+            new_alpha=candidate
     return refine_edges(rgb,new_alpha,color,threshold),True
 
 def process(data,settings=None,restore=False):
@@ -138,7 +157,8 @@ def process(data,settings=None,restore=False):
         return encode(img),{'width':img.width,'height':img.height,'bg_removed':False,
                             'profile':None,'restored':True,'algorithm_version':PROCESSING_VERSION}
     removed=False
-    if p['remove_background']: img,removed=clear_background(img,p['threshold'])
+    if p['remove_background']:
+        img,removed=clear_background(img,p['threshold'],remove_inner_background=p['remove_inner_background'])
     if p['crop']:
         box=img.getchannel('A').getbbox()
         if box: img=img.crop(box)

@@ -66,7 +66,7 @@ class Picons:
             if not c.execute("SELECT 1 FROM picon_migrations WHERE id=?",("default-profile-v27",)).fetchone():
                 row=c.execute("SELECT payload FROM picon_profile WHERE id=1").fetchone()
                 old_default={**DEFAULT,"width":220,"height":132,"padding":8}
-                if row and json.loads(row[0])==old_default:
+                if row and {**DEFAULT,**json.loads(row[0])}==old_default:
                     c.execute("UPDATE picon_profile SET payload=? WHERE id=1",(json.dumps(DEFAULT),))
                 c.execute("INSERT INTO picon_migrations VALUES (?)",("default-profile-v27",))
 

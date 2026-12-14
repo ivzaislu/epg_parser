@@ -46,7 +46,7 @@ class ProcessingTests(unittest.TestCase):
         self.assertEqual(out.getchannel('A').getbbox()[2]-out.getchannel('A').getbbox()[0],352)
 
     def test_profile_validation(self):
-        for p in ({'width':0},{'threshold':51},{'crop':'false'},{'padding':True},{'unknown':1}):
+        for p in ({'width':0},{'threshold':51},{'crop':'false'},{'remove_inner_background':'true'},{'padding':True},{'unknown':1}):
             with self.assertRaises(ValueError): profile(p)
 
     def test_original_and_legacy_reprocessing(self):
@@ -84,12 +84,12 @@ class ProcessingTests(unittest.TestCase):
             self.assertEqual(p.profile()['width'],400)
             self.assertEqual(p.profile()['padding'],6)
             p.set_profile(old)
-            self.assertEqual(Picons(store,p.root).profile(),old)
+            self.assertEqual(Picons(store,p.root).profile(),profile(old))
             custom={**old,'threshold':25}
             p.set_profile(custom)
             with store.db() as db:
                 db.execute("DELETE FROM picon_migrations WHERE id='default-profile-v27'")
-            self.assertEqual(Picons(store,p.root).profile(),custom)
+            self.assertEqual(Picons(store,p.root).profile(),profile(custom))
 
     def test_matte_recovers_edge_colour_on_three_backgrounds(self):
         from core.picon_processing import clear_background
@@ -142,3 +142,59 @@ class ProcessingTests(unittest.TestCase):
         self.assertEqual(meta['algorithm_version'],PROCESSING_VERSION)
         self.assertTrue(is_current(meta,settings))
         self.assertFalse(is_current(meta,{**settings,'threshold':20}))
+
+    def test_inner_background_opt_in_and_antialiased_holes(self):
+        from core.picon_processing import clear_background
+        fg=(210,40,95)
+        for bg in ((255,255,255),(0,0,0),(30,155,220)):
+            with self.subTest(background=bg):
+                img=Image.new('RGBA',(60,40),(*bg,255))
+                draw=ImageDraw.Draw(img)
+                draw.rectangle((8,5,51,34),fill=(*fg,255))
+                draw.rectangle((21,13,38,26),fill=(*bg,255))
+                for x,a in ((20,.5),(39,.5)):
+                    c=tuple(round(b+(v-b)*a) for b,v in zip(bg,fg))
+                    draw.line((x,13,x,26),fill=(*c,255))
+                old,_=clear_background(img,18)
+                out,removed=clear_background(img,18,remove_inner_background=True)
+                self.assertTrue(removed)
+                self.assertEqual(old.getpixel((30,20))[3],255)
+                self.assertEqual(out.getpixel((30,20))[3],0)
+                self.assertEqual(out.getpixel((12,20)),(*fg,255))
+                self.assertEqual(out.getpixel((0,0))[3],0)
+                for x in (20,39):
+                    actual=out.getpixel((x,20))
+                    self.assertEqual(actual[:3],fg)
+                    self.assertLessEqual(abs(actual[3]-128),2)
+
+    def test_inner_background_preserves_different_colour_and_unsafe_input(self):
+        from core.picon_processing import clear_background
+        img=Image.new('RGBA',(60,40),'white')
+        draw=ImageDraw.Draw(img)
+        draw.rectangle((8,5,51,34),fill='blue')
+        draw.rectangle((20,13,39,26),fill=(240,240,240,255))
+        out,_=clear_background(img,18,remove_inner_background=True)
+        self.assertEqual(out.getpixel((30,20)),(240,240,240,255))
+        for source in (Image.new('RGBA',(30,30),'white'),
+                       Image.new('RGBA',(30,30),(255,255,255,128))):
+            out,removed=clear_background(source,18,remove_inner_background=True)
+            self.assertFalse(removed)
+            self.assertEqual(out.tobytes(),source.tobytes())
+
+    def test_inner_profile_compatibility_and_disabled_background(self):
+        from core.picon_processing import is_current
+        old={k:v for k,v in profile().items() if k!='remove_inner_background'}
+        self.assertTrue(is_current({'profile':old,'algorithm_version':2},profile()))
+        self.assertFalse(is_current({'profile':old,'algorithm_version':2},profile({'remove_inner_background':True})))
+        self.assertFalse(is_current({'profile':None,'algorithm_version':2},profile()))
+        img=Image.new('RGB',(100,60),'white')
+        draw=ImageDraw.Draw(img)
+        draw.rectangle((20,10,79,49),fill='blue')
+        draw.rectangle((40,20,59,39),fill='white')
+        settings={'width':100,'height':60,'padding':0,'remove_inner_background':True}
+        raw,meta=process(png(img),settings)
+        self.assertEqual(Image.open(io.BytesIO(raw)).getpixel((50,30))[3],0)
+        self.assertTrue(meta['profile']['remove_inner_background'])
+        raw,meta=process(png(img),{**settings,'remove_background':False})
+        self.assertEqual(Image.open(io.BytesIO(raw)).getpixel((50,30)),(255,255,255,255))
+        self.assertFalse(meta['bg_removed'])
