@@ -1,12 +1,12 @@
 """Experimental parser of the published weekly OstWest programme.
 
-Field labels and heading hierarchy are observed in the public page's
-rendered text. Raw live HTML and its broadcast timezone still need
-verification. Fail closed on unexpected structure; never guess dates.
+Field labels and heading hierarchy are observed in the public page.
+A deployment log confirms a successful live collection on 2026-12-14.
+The broadcast timezone still needs independent verification.
+Fail closed on unexpected structure; never guess dates.
 """
 import json
 import re
-from collections import defaultdict
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -127,12 +127,23 @@ def parse_html(raw,zone):
             continue
         following=sections.get(day+timedelta(days=1),[])
         next_start=following[0].start if following else None
+        if next_start and next_start-events[-1].start>timedelta(hours=6):
+            next_start=None
         ends=[e.start for e in events[1:]]+[next_start]
         if any(stop is not None and stop<=e.start for e,stop in zip(events,ends)):
             raise ValueError('Invalid programme boundary')
         complete[day]=[replace(e,stop=stop) for e,stop in zip(events,ends)]
     if not complete: raise ValueError('No complete programme days')
-    return complete,set(sections)
+    # The observed final day can contain just the midnight boundary of
+    # the weekly publication. It is not a full daily schedule. Treat only
+    # this narrow edge pattern as a publication limit, not a parser error.
+    # An incomplete middle day or a non-midnight tail remains unavailable.
+    boundary=set()
+    tail=days[-1]
+    if (len(sections[tail])==1 and tail-timedelta(days=1) in complete
+            and sections[tail][0].start.astimezone(zone).strftime('%H:%M:%S')=='00:00:00'):
+        boundary.add(tail)
+    return complete,set(sections),boundary
 
 
 class Source(HTTPSource):
@@ -141,6 +152,7 @@ class Source(HTTPSource):
         self.init_http(HOST,AGENT,max(2,float(config.get('delay',3))),client)
         self.cache=None
         self.published=set()
+        self.boundary=set()
 
     def channels(self):
         return [Channel('1','OstWest',URL,name_verified=True)]
@@ -155,7 +167,7 @@ class Source(HTTPSource):
             self.require_allowed(URL,self._robots_text)
             raw=self.response(URL,limit=MAX_BYTES,expected_type='text/html').content
             try:
-                self.cache,self.published=parse_html(raw,self.zone)
+                self.cache,self.published,self.boundary=parse_html(raw,self.zone)
                 today=datetime.now(self.zone).date()
                 if max(self.published)<today-timedelta(days=1) or min(self.published)>today+timedelta(days=7):
                     raise ValueError('Stale or unexpected weekly schedule')
@@ -163,5 +175,6 @@ class Source(HTTPSource):
                 self.cache=None
                 raise StopSource(f'Unrecognized OstWest schedule: {exc}') from exc
         if day in self.cache: return self.cache[day]
+        if day in self.boundary: raise ScheduleNotPublished('OstWest: only the midnight boundary of the published week; cached schedule preserved')
         if day in self.published: raise ScheduleUnavailable('OstWest day appears incomplete; cached schedule preserved')
         raise ScheduleNotPublished('OstWest date not present in the published week')

@@ -198,13 +198,18 @@ assert demo["config"]["inherit_interval"] is True
 assert demo["config"]["inherit_days_forward"] is True
 assert b'action="/settings-common"' in get("/")
 assert b'id="source-module-list"' in get("/")
-assert {'yandex','tricolor','demo'} <= {s['id'] for s in sources}
+assert {'yandex','tricolor','demo','ostwest'} <= {s['id'] for s in sources}
+ostwest=next(s for s in sources if s['id']=='ostwest')
+assert ostwest['catalogue_mode']=='single' and ostwest['channel_id']=='1'
+assert not ostwest['config']['enabled']
 for name,mode in [('yandex','independent'),('tricolor','grouped')]:
     catalogue=json.loads(get('/api/catalogues/'+name))
     assert catalogue['mode']==mode and catalogue['source']==name and isinstance(catalogue['channels'],list),catalogue
 home=get("/")
 assert b'data-module="yandex" aria-pressed="true"' in home
 assert b'data-module="tricolor"' in home
+assert b'data-module="ostwest"' in home and b'data-source="ostwest"' in home
+assert b'data-catalogue="ostwest"' not in home
 assert b'<option value="yandex" selected>' in home
 assert b'<option value="tricolor">' in home
 assert b'id="source-picker">' in home
@@ -237,7 +242,7 @@ assert dashboard["system"]["uptime_seconds"]>=0
 assert dashboard["export"]["gzip_url"]==BASE+"/epg.xml.gz"
 assert dashboard["export"]["last_generation"]["gzip_bytes"]>0
 assert dashboard["export"]["cache_state"]=="ready"
-assert {s["id"] for s in dashboard["sources"]}=={"demo","yandex","tricolor"}
+assert {s["id"] for s in dashboard["sources"]}=={"demo","yandex","tricolor","ostwest"}
 assert "экспериментальный модуль".encode() not in home
 for id in ("total-desc","archive-limit","overview-connection","overview-cache-state","overview-events"):
     assert ('id="'+id+'"').encode() in home
