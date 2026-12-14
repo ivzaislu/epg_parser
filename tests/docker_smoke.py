@@ -23,6 +23,9 @@ else:
 assert state["errors"] == 0, state
 assert state["version"] == Path("VERSION").read_text().strip()
 assert b"Modular EPG" in get("/")
+assert b'data-module="__single__"' in get("/")
+assert b'id="single-source-list"' in get("/")
+assert all(s["id"]!="__single__" and "catalogue_mode" in s for s in json.loads(get("/api/sources")))
 # The bundled ready-made collection is indexed lazily, without rewriting it.
 with urlopen(BASE+'/api/picon-library?limit=1&status=transparent',timeout=120) as response:
     library=json.load(response)

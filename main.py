@@ -57,7 +57,7 @@ from core.picon_processing import profile as validate_picon_profile, is_current 
 from core.test_cleanup import remove_demo_data
 from dataclasses import replace, asdict
 from core.models import StopSource, TransientNetworkError, ChannelUnavailable, ScheduleUnavailable, ScheduleNotPublished
-from core.registry import discover_modules, merged_config, fields_for, apply_form, due_sources, migrate_common, migrate_legacy_flags
+from core.registry import discover_modules, merged_config, fields_for, apply_form, due_sources, migrate_common, migrate_legacy_flags, is_single, single_channels
 
 logging.basicConfig(level=logging.INFO)
 log=logging.getLogger('epg')
@@ -260,12 +260,13 @@ def collect(names,target=None,manual=False):
                     if installed:
                         assignments=regions.all()
                         message(f'{name}: проверенные региональные привязки: {", ".join(installed)}',stat)
-                grouped=getattr(source,'grouped',False) is True
+                single=is_single(REGISTRY[name][1])
+                grouped=not single and getattr(source,'grouped',False) is True
                 if grouped or hasattr(source,'cancelled'): source.cancelled=halted
                 if name in ('yandex','tricolor') and cfg.get('auto_picons') is True:
                     stat.update(picons_saved=0,picons_existing=0,picons_missing=0,picons_errors=0,picons_deferred=0,picons_blocked=False)
                     inline=InlinePicons(source,cfg,c,stat,name=name)
-                rotating=callable(getattr(source,'collection_candidates',None))
+                rotating=not single and callable(getattr(source,'collection_candidates',None))
                 if rotating:
                     saved_links=progress.saved_links(name) if targets else {}
                     resolved={}
@@ -325,7 +326,7 @@ def collect(names,target=None,manual=False):
                     stat['selected_ids']=[ch.id for ch in channels]
                     message(f"{name}: очередь: выбрано {len(channels)} из {len(candidates)}, ID: {','.join(stat['selected_ids'])}",stat)
                 else:
-                    channels=source.channels()
+                    channels=single_channels(source,REGISTRY[name][1],targets) if single else source.channels()
                     if REGISTRY[name][1].get('catalogue_mode')=='grouped' and channels:
                         catalogues.save(name,cfg,list({ch.id:ch for ch in channels}.values()),'grouped',merge=True,seed=bundled_channels(REGISTRY[name][0],cfg))
                 channels=list({ch.id:ch for ch in channels}.values())
@@ -1737,7 +1738,8 @@ def pause_collection():
 @app.get('/api/sources')
 def sources_status():
     c=settings()
-    return [{'id':name,'title':meta['title'],'config':c['sources'][name],
+    return [{'id':name,'title':meta['title'],'catalogue_mode':meta.get('catalogue_mode'),
+             'channel_id':meta.get('channel_id') if is_single(meta) else None,'config':c['sources'][name],
              'status':state['sources'].get(name,{})} for name,(_,meta) in REGISTRY.items()]
 def catalogue_module(name):
     if name not in REGISTRY: raise HTTPException(404,'Unknown source')
@@ -1955,7 +1957,7 @@ def source_panel(name,meta,cfg):
             <p class="muted">{info}</p>
             <div class="actions">{controls}<a class="btn source-export-link" href="/api/catalogues/{key}/download">Экспорт JSON</a></div>
             {editor}</article>'''
-    mode_label={'independent':'Индивидуальный сбор','grouped':'Групповой сбор'}.get(mode,'Модуль EPG')
+    mode_label={'independent':'Индивидуальный сбор','grouped':'Групповой сбор','single':'Один телеканал · '+esc(name+'.'+str(meta.get('channel_id','')))}.get(mode,'Модуль EPG')
     return f'''<section class="source-workspace" data-source="{key}">
       <header class="source-workspace-head"><div><h2>{title}</h2><small>{mode_label}</small></div>
         <span class="source-state status" aria-live="polite">{"Включён" if cfg.get("enabled") else "Выключен"}</span></header>
@@ -2087,5 +2089,6 @@ def home(channel: str='', images: bool=False):
     c=settings()
     panels=''.join(source_panel(name,meta,c['sources'][name]) for name,(_,meta) in REGISTRY.items())
     modules=[(name,meta['title'],c['sources'][name]) for name,(_,meta) in REGISTRY.items()]
-    return HTMLResponse(render_home(VERSION,panels,int(c.get('min_free_mb',500)),c,modules),
+    single_ids={name for name,(_,meta) in REGISTRY.items() if is_single(meta)}
+    return HTMLResponse(render_home(VERSION,panels,int(c.get('min_free_mb',500)),c,modules,single_ids=single_ids),
                         headers={'Cache-Control':'no-cache'})

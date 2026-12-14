@@ -122,3 +122,19 @@ const iconUrl=vm.runInNewContext(source.slice(iconStart,iconEnd)+';currentPiconU
 assert.equal(iconUrl({picon:'/picons/demo.1.png',picon_revision:'abc-96x96'}),'/picons/demo.1.png?v=abc-96x96');
 assert.equal(iconUrl({picon:'/picons/demo.1.png',picon_revision:'def-96x96'}),'/picons/demo.1.png?v=def-96x96');
 assert.equal(iconUrl({picon:'',logo:'https://example.org/old.png'}),'');
+
+
+const sourceNavStart=source.indexOf("const SINGLE_SOURCE_TAB=");
+const sourceNavEnd=source.indexOf('function showSource()',sourceNavStart);
+assert(sourceNavStart>=0&&sourceNavEnd>sourceNavStart);
+const sourceNav=vm.runInNewContext(source.slice(sourceNavStart,sourceNavEnd)+';sourceNavigation');
+const sources=[{id:'tricolor',title:'Триколор',catalogue_mode:'grouped'},{id:'ostwest',title:'OstWest',catalogue_mode:'single'},{id:'yandex',title:'Яндекс',catalogue_mode:'independent'}];
+assert.equal(sourceNav(sources,'ostwest').category,true);
+assert.equal(sourceNav(sources,'ostwest').selected,'ostwest');
+assert.equal(sourceNav(sources,'__single__').category,true);
+assert.equal(sourceNav(sources,'obsolete').selected,'yandex');
+assert.equal(sourceNav(sources,'yandex').category,false);
+assert.equal(sourceNav(sources,'yandex').multi.map(s=>s.id).join(','),'yandex,tricolor');
+assert.equal(sourceNav(sources,'yandex').single.map(s=>s.id).join(','),'ostwest');
+assert.equal(sourceNav([],'').selected,'__single__');
+console.log('Single source navigation tests passed');

@@ -4,6 +4,7 @@ import pkgutil
 import re
 from zoneinfo import ZoneInfo
 import sources
+from core.models import Channel
 
 def discover_modules(include_test=False):
     result = {}
@@ -16,6 +17,25 @@ def discover_modules(include_test=False):
             if meta.get('test_only') and not include_test: continue
             result[entry.name] = (module, meta)
     return result
+
+def is_single(meta):
+    return meta.get('catalogue_mode')=='single'
+
+
+def single_channels(source,meta,targets=()):
+    """A single-channel adapter has a fixed local ID, not a mutable catalogue."""
+    expected=meta.get('channel_id')
+    if not isinstance(expected,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',expected):
+        raise ValueError('Invalid single-source channel ID')
+    rows=source.channels()
+    if (not isinstance(rows,list) or len(rows)!=1 or not isinstance(rows[0],Channel)
+            or rows[0].id!=expected or not isinstance(rows[0].name,str)
+            or not rows[0].name.strip() or len(rows[0].name)>300):
+        raise ValueError('Single source must return exactly its declared channel')
+    if targets and expected not in targets:
+        raise ValueError('Requested channel does not belong to this single source')
+    return rows
+
 
 def migrate_common(raw):
     """One-time migration: inherit former shared values, preserve explicit differences."""

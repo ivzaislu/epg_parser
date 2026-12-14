@@ -90,3 +90,36 @@ class RegistryTests(unittest.TestCase):
     def test_demo_hidden_in_production(self):
         self.assertNotIn('demo',discover_modules())
         self.assertIn('demo',discover_modules(include_test=True))
+
+
+    def test_single_source_contract(self):
+        from types import SimpleNamespace
+        from core.models import Channel
+        from core.registry import single_channels,is_single
+        meta={'catalogue_mode':'single','channel_id':'1'}
+        channel=Channel('1','Example')
+        source=SimpleNamespace(channels=lambda:[channel])
+        self.assertTrue(is_single(meta))
+        self.assertFalse(is_single(self.registry['yandex'][1]))
+        self.assertEqual(single_channels(source,meta),[channel])
+        self.assertEqual(single_channels(source,meta,{'1'}),[channel])
+        with self.assertRaises(ValueError): single_channels(source,meta,{'2'})
+        for rows in ([],[channel,channel],[Channel('2','Example')]):
+            with self.assertRaises(ValueError):
+                single_channels(SimpleNamespace(channels=lambda:rows),meta)
+        with self.assertRaises(ValueError): single_channels(source,{'catalogue_mode':'single'})
+    
+    def test_single_source_navigation_is_not_a_module(self):
+        from webui import render_home
+        modules=[(name,meta['title'],self.config['sources'][name]) for name,(_,meta) in self.registry.items()]
+        modules.append(('example','Example TV',self.config['sources']['demo']))
+        html=render_home('test','',500,self.config,modules,single_ids={'example'})
+        top=html.split('id="source-module-list"',1)[1].split('</div>',1)[0]
+        self.assertIn('data-module="yandex"',top)
+        self.assertIn('data-module="tricolor"',top)
+        self.assertIn('data-module="__single__"',top)
+        self.assertNotIn('data-module="example"',top)
+        nested=html.split('id="single-source-list"',1)[1].split('</div>',1)[0]
+        self.assertIn('data-module="example"',nested)
+        self.assertNotIn('data-module="yandex"',nested)
+        self.assertNotIn('__single__',self.registry)

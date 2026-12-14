@@ -194,15 +194,54 @@ async function refresh(){
         $('overview-connection').textContent='Нет связи с сервером. '+(lastDashboard?'Показаны последние полученные данные. ':'')+'Повторное подключение автоматически.';renderSources();
     }finally{refreshing=false}
 }
-function showSource(){const chosen=$('source-picker').value;if(chosen)try{sessionStorage.setItem('epg-source-module',chosen)}catch{};document.querySelectorAll('[data-source]').forEach(card=>card.hidden=!!chosen&&card.dataset.source!==chosen);for(const b of $('source-module-list').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.module===chosen));if(currentPage==='sources'){updateFoldToolbar();const panel=[...document.querySelectorAll('[data-catalogue]')].find(p=>p.dataset.catalogue===chosen);if(panel)catalogueSummary(panel)}}
-function renderModuleList(){const root=$('source-module-list');root.replaceChildren();for(const s of sourceData){const b=el('button',undefined,'secondary module-button');b.type='button';b.dataset.module=s.id;b.append(el('span',s.title),el('small',(s.config.enabled?'Включён':'Выключен')+' · '+s.config.interval_hours+' ч · '+(s.config.inherit_interval?'общий интервал':'свой интервал')+' · '+s.config.days_forward+' дн. вперёд'));root.append(b)}}
+const SINGLE_SOURCE_TAB='__single__';
+function sourceNavigation(sources,chosen){
+    const multi=sources.filter(s=>s.catalogue_mode!=='single').sort((a,b)=>{
+        const order={yandex:0,tricolor:1};return (order[a.id]??2)-(order[b.id]??2)||a.id.localeCompare(b.id)
+    });
+    const single=sources.filter(s=>s.catalogue_mode==='single').sort((a,b)=>a.title.localeCompare(b.title,'ru'));
+    const selected=chosen===SINGLE_SOURCE_TAB||sources.some(s=>s.id===chosen)?chosen:(multi[0]?.id||SINGLE_SOURCE_TAB);
+    return {multi,single,selected,category:selected===SINGLE_SOURCE_TAB||single.some(s=>s.id===selected)};
+}
+function showSource(){
+    const chosen=$('source-picker').value;
+    if(chosen)try{sessionStorage.setItem('epg-source-module',chosen)}catch{}
+    const nested=[...$('single-source-list').querySelectorAll('button[data-module]')];
+    const isSingle=chosen===SINGLE_SOURCE_TAB||nested.some(b=>b.dataset.module===chosen);
+    $('single-source-panel').hidden=!isSingle;
+    document.querySelectorAll('[data-source]').forEach(card=>card.hidden=card.dataset.source!==chosen);
+    for(const b of $('source-module-list').querySelectorAll('button[data-module]'))b.setAttribute('aria-pressed',String(b.dataset.module===(isSingle?SINGLE_SOURCE_TAB:chosen)));
+    for(const b of nested)b.setAttribute('aria-pressed',String(b.dataset.module===chosen));
+    if(currentPage==='sources'){updateFoldToolbar();const panel=[...document.querySelectorAll('[data-catalogue]')].find(p=>p.dataset.catalogue===chosen);if(panel)catalogueSummary(panel)}
+}
+function renderModuleList(){
+    const root=$('source-module-list'),nested=$('single-source-list'),nav=sourceNavigation(sourceData,$('source-picker').value);
+    root.replaceChildren();nested.replaceChildren();
+    function button(s){
+        const b=el('button',undefined,'secondary module-button');b.type='button';b.dataset.module=s.id;
+        b.append(el('span',s.title),el('small',(s.config.enabled?'Включён':'Выключен')+' · '+s.config.interval_hours+' ч · '+(s.config.inherit_interval?'общий интервал':'свой интервал')+' · '+s.config.days_forward+' дн. вперёд'+(s.catalogue_mode==='single'?' · 1 канал':'')));return b
+    }
+    for(const s of nav.multi)root.append(button(s));
+    const category=el('button',undefined,'secondary module-button');category.type='button';category.dataset.module=SINGLE_SOURCE_TAB;
+    category.append(el('span','Одиночные'),el('small','Источников: '+fmt(nav.single.length)));root.append(category);
+    for(const s of nav.single)nested.append(button(s));
+    if(!nav.single.length)nested.append(el('p','Одиночные модули ещё не установлены.','muted'));
+}
 $('source-picker').onchange=showSource;
 document.querySelectorAll('[data-source-queue]').forEach(a=>a.onclick=()=>selectQueueSource(a.dataset.sourceQueue));
 document.querySelectorAll('[data-source-log]').forEach(a=>a.onclick=()=>{$('log-source').value=a.dataset.sourceLog;renderLogs()});
-$('source-module-list').addEventListener('click',e=>{const b=e.target.closest('button[data-module]');if(!b)return;$('source-picker').value=b.dataset.module;showSource()});
+for(const id of ['source-module-list','single-source-list'])$(id).addEventListener('click',e=>{const b=e.target.closest('button[data-module]');if(!b)return;$('source-picker').value=b.dataset.module;showSource()});
 try{const remembered=sessionStorage.getItem('epg-source-module');if([...$('source-picker').options].some(o=>o.value===remembered))$('source-picker').value=remembered}catch{}
 showSource();
-async function loadSources(){sourceData=await json('/api/sources');const picker=$('source-picker');const chosen=picker.value;options(picker,sourceData.map(s=>[s.id,s.title]),false);if(sourceData.some(s=>s.id===chosen))picker.value=chosen;else if(sourceData.some(s=>s.id==='yandex'))picker.value='yandex';renderModuleList();showSource();options($('channel-source'),sourceData.map(s=>[s.id,s.title]),true);options($('log-source'),sourceData.map(s=>[s.id,s.title]),true);options($('picon-list-source'),sourceData.map(s=>[s.id,s.title]),true);syncQueueTabs();if(currentPage==='queue'){renderQueue();await loadDiagnostics()}renderSources()}
+async function loadSources(){
+    sourceData=await json('/api/sources');const picker=$('source-picker'),nav=sourceNavigation(sourceData,picker.value);
+    options(picker,[...nav.multi,...nav.single].map(s=>[s.id,s.title]).concat([[SINGLE_SOURCE_TAB,'Одиночные']]),false);
+    picker.value=nav.selected;renderModuleList();showSource();
+    options($('channel-source'),sourceData.map(s=>[s.id,s.title]),true);
+    options($('log-source'),sourceData.map(s=>[s.id,s.title]),true);
+    options($('picon-list-source'),sourceData.map(s=>[s.id,s.title]),true);
+    syncQueueTabs();if(currentPage==='queue'){renderQueue();await loadDiagnostics()}renderSources()
+}
 function renderChannels(){
     const q=$('channel-search').value.trim().toLowerCase(),source=$('channel-source').value,sort=$('channel-sort').value,filter=$('channel-custom-filter').value;
     $('channels-total').textContent=fmt(libraryData.length);
