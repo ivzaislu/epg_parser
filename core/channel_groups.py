@@ -181,16 +181,21 @@ class ChannelGroups:
                 db.execute('UPDATE logical_channels SET custom_name=?,revision=revision+1 WHERE id=?',(name,group_id))
             db.execute('UPDATE logical_channels SET primary_member=? WHERE id=?',(priority[0],group_id))
             self._set_priority(db,group_id,priority)
-            metadata=self._alias_metadata(db,group_id)
-            ids=[m['id'] for m in group['members']]
-            for kind,old,new in (('name',group['aliases'],aliases),('tvg_id',group['tvg_ids'],tvg_ids)):
-                before={key(v):v for v in old}; after={key(v):v for v in new}
-                self._set_alias_rejections(db,ids,kind,[before[k] for k in before.keys()-after.keys()],True)
-                self._set_alias_rejections(db,ids,kind,[after[k] for k in after.keys()-before.keys()],False)
-            db.execute('DELETE FROM logical_aliases WHERE logical_id=?',(group_id,))
-            self._write_aliases(db,group_id,aliases,tvg_ids,metadata=metadata,origin='manual')
+            self._replace_aliases(db,group,aliases,tvg_ids)
             # Re-read raw member metadata after writing the offset in this transaction.
             return next(r for r in self._list(db) if r['id']==group_id)
+
+    def _replace_aliases(self,db,group,aliases,tvg_ids):
+        """Shared manual replacement; caller validates and owns transaction."""
+        group_id=group['id']
+        metadata=self._alias_metadata(db,group_id)
+        ids=[m['id'] for m in group['members']]
+        for kind,old,new in (('name',group['aliases'],aliases),('tvg_id',group['tvg_ids'],tvg_ids)):
+            before={key(v):v for v in old}; after={key(v):v for v in new}
+            self._set_alias_rejections(db,ids,kind,[before[k] for k in before.keys()-after.keys()],True)
+            self._set_alias_rejections(db,ids,kind,[after[k] for k in after.keys()-before.keys()],False)
+        db.execute('DELETE FROM logical_aliases WHERE logical_id=?',(group_id,))
+        self._write_aliases(db,group_id,aliases,tvg_ids,metadata=metadata,origin='manual')
 
     @staticmethod
     def _priority(order,members):

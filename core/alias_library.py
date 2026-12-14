@@ -9,6 +9,7 @@ from collections import defaultdict
 from core.channel_groups import key,clean,clean_list,Conflict
 from core.group_guard import holds
 from core.channel_time_versions import compatible
+from core.channel_duplicates import normalized
 
 MAX_BATCH=100
 
@@ -186,3 +187,73 @@ def reject(channel_groups,data):
         else:
             db.execute('UPDATE logical_channels SET revision=revision+1 WHERE id=?',(gid,))
         return {'id':gid,'rejected':data['rejected']}
+
+
+def edit_batch(channel_groups,data,reserved_sources=(),*,preview=False):
+    """Atomic alias-only edits. Existing ambiguous names can be retained or
+    removed; new ambiguous names and implicit transfers are not accepted."""
+    if not isinstance(data,dict) or set(data)!={'channels'}:
+        raise ValueError('Некорректный пакет редактирования')
+    requested=data['channels']
+    if not isinstance(requested,list) or not 1<=len(requested)<=MAX_BATCH:
+        raise ValueError('Выберите от 1 до 100 телеканалов')
+    changes={}
+    for row in requested:
+        if (not isinstance(row,dict) or set(row)!={'id','revision','aliases','tvg_ids'}
+                or not isinstance(row['id'],str) or type(row['revision']) is not int or row['revision']<0
+                or row['id'] in changes):
+            raise ValueError('Некорректная запись или повторяющийся ID')
+        changes[row['id']]={'revision':row['revision'],'aliases':clean_list(row['aliases']),
+                            'tvg_ids':clean_list(row['tvg_ids'])}
+    with channel_groups.store.db() as db:
+        db.execute('PRAGMA foreign_keys=ON')
+        db.execute('BEGIN' if preview else 'BEGIN IMMEDIATE')
+        raw=channel_groups._raw(db)
+        groups={g['id']:g for g in channel_groups._list(db,raw)}
+        held=holds(db)
+        prefixes={key(s)+'.' for s in reserved_sources}|{key(m['source'])+'.' for m in raw.values()}|{'tv.'}
+        internal={key(v) for v in set(raw)|set(groups)}
+        names=defaultdict(set); tvg=defaultdict(set)
+        old_tvg=defaultdict(set)
+        for gid,g in groups.items():
+            final=changes.get(gid,g)
+            for value in [g['name'],*final['aliases'],*(m['name'] for m in g['members'] if not m.get('missing'))]:
+                if value.strip(): names[normalized(value)].add(gid)
+            for value in final['tvg_ids']: tvg[key(value)].add(gid)
+            for value in g['tvg_ids']: old_tvg[key(value)].add(gid)
+        rows=[]
+        for gid,row in changes.items():
+            g=groups.get(gid)
+            if not g or g['revision']!=row['revision']:
+                raise Conflict('Запись изменилась: '+gid+'. Обновите библиотеку.')
+            additions={}; removals={}
+            for field in ('aliases','tvg_ids'):
+                before={key(v):v for v in g[field]}; after={key(v):v for v in row[field]}
+                additions[field]=[v for k,v in after.items() if k not in before]
+                removals[field]=[v for k,v in before.items() if k not in after]
+            if any(additions.values()) and (gid in held or not compatible(g['members']) or any(m.get('missing') for m in g['members'])):
+                raise Conflict('Нельзя добавлять алиасы в защищённую или неполную группу: '+gid)
+            for value in additions['aliases']:
+                rivals=names[normalized(value)]-{gid}
+                if rivals: raise Conflict('Имя «'+value+'» используется: '+', '.join(sorted(rivals)))
+            for value in additions['tvg_ids']:
+                n=key(value)
+                if n in internal or any(n.startswith(p) for p in prefixes):
+                    raise Conflict('Алиас tvg-id пересекается с внутренним ID: '+value)
+                rivals=(tvg[n]|old_tvg[n])-{gid}
+                if rivals: raise Conflict('Алиас tvg-id уже принадлежит: '+', '.join(sorted(rivals)))
+            changed=any(row[f]!=g[f] for f in ('aliases','tvg_ids'))
+            rows.append({'id':gid,'name':g['name'],'revision':g['revision'],'added':additions,'removed':removals,'changed':changed})
+        if not preview:
+            for summary in rows:
+                if not summary['changed']: continue
+                gid=summary['id']; g=groups[gid]; row=changes[gid]
+                if g['revision']==0:
+                    db.execute('INSERT INTO logical_channels VALUES (?,?,?,?)',(gid,g['custom_name'],g['primary'],1))
+                    db.execute('INSERT INTO logical_members(raw_id,logical_id) VALUES (?,?)',(g['primary'],gid))
+                else:
+                    db.execute('UPDATE logical_channels SET revision=revision+1 WHERE id=?',(gid,))
+                channel_groups._replace_aliases(db,g,row['aliases'],row['tvg_ids'])
+        return {'preview':preview,'channels':rows,'changed':sum(r['changed'] for r in rows),
+                'added':sum(len(v) for r in rows for v in r['added'].values()),
+                'removed':sum(len(v) for r in rows for v in r['removed'].values())}

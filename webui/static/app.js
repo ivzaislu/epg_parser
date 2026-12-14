@@ -663,22 +663,26 @@ $('channel-audit-dialog').addEventListener('cancel',e=>{if(auditBusy)e.preventDe
 $('channel-audit-run').onclick=()=>loadGroupAudit(true);
 $('channel-audit-filter').onchange=()=>{resetListPage('channel-audit');renderGroupAudit()};
 let aliasData=null,aliasBusy=false;
-const aliasSelected=new Map();
+const aliasSelected=new Map(),aliasDrafts=new Map();
+const aliasOrigins={manual:'Вручную',provider:'Поставщик',merge:'Объединение',legacy:'Неизвестно'};
 function aliasRows(){
     const q=$('channel-alias-query').value.trim().toLowerCase(),filter=$('channel-alias-filter').value;
     const conflicts=new Set((aliasData?.conflicts||[]).flatMap(c=>c.owners));
     return (aliasData?.channels||[]).filter(g=>
-        (!filter||(filter==='suggestions'?g.suggestions.length:filter==='conflicts'?conflicts.has(g.id):filter==='without'?!g.aliases.length&&!g.tvg_ids.length:filter==='tvg'?g.tvg_ids.length:g.blocked.length))&&
-        [g.name,g.id,...g.aliases,...g.tvg_ids,...g.members.flatMap(m=>[m.id,m.name])].join(' ').toLowerCase().includes(q))
+        (!filter||(filter==='suggestions'?g.suggestions.length:filter==='conflicts'?conflicts.has(g.id):filter==='without'?!g.aliases.length&&!g.tvg_ids.length:filter==='tvg'?g.tvg_ids.length:filter==='blocked'?g.blocked.length:filter==='rejected'?g.rejected?.length:filter==='drafts'?aliasDrafts.has(g.id):g.alias_records?.some(r=>r.provenance.some(p=>p.origin===filter))))&&
+        [g.name,g.id,...g.aliases,...g.tvg_ids,...g.members.flatMap(m=>[m.id,m.name]),...(g.rejected||[]).map(r=>r.value)].join(' ').toLowerCase().includes(q))
 }
 function aliasButtons(){
     const n=[...aliasSelected.values()].reduce((sum,s)=>sum+s.size,0);
     $('channel-alias-selected').textContent='Выбрано: '+fmt(n)+' имён · '+fmt(aliasSelected.size)+' каналов из 100';
-    $('channel-alias-apply').disabled=aliasBusy||!n;
+    $('channel-alias-apply').disabled=aliasBusy||!n||aliasDrafts.size>0;
+    $('channel-alias-draft-save').disabled=aliasBusy||!aliasDrafts.size;
+    $('channel-alias-draft-clear').disabled=aliasBusy||!aliasDrafts.size;
+    $('channel-alias-draft-status').textContent='Подготовлено правок: '+fmt(aliasDrafts.size)+' / 100 каналов';
     for(const id of ['channel-alias-refresh','channel-alias-select','channel-alias-clear'])$(id).disabled=aliasBusy;
 }
 async function setAliasRejection(g,value,kind,rejected){
-    if(aliasBusy)return;
+    if(aliasBusy||aliasDrafts.size)return;
     aliasBusy=true;renderAliasLibrary();
     try{
         await api('/api/channel-groups/aliases/reject',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -695,7 +699,36 @@ function renderAliasLibrary(){
         info.append(el('b',g.name),el('small',g.id));
         for(const m of g.members)info.append(el('small',m.id+' · '+m.name));
         if(g.held)info.append(el('small','Независимый режим','duplicate-warning'));
-        values.append(el('b','Имена'),el('div',g.aliases.join(' · ')||'—'),el('b','tvg-id'),el('div',g.tvg_ids.join(' · ')||'—'));
+        for(const [kind,title] of [['name','Имена'],['tvg_id','tvg-id']]){
+            values.append(el('b',title));
+            const records=(g.alias_records||[]).filter(r=>r.kind===kind);
+            if(!records.length)values.append(el('small','—'));
+            for(const r of records){
+                const d=el('details');d.append(el('summary',r.value));
+                for(const p of r.provenance){
+                    d.append(el('small',(aliasOrigins[p.origin]||p.origin)+' · '+p.owner),
+                        el('small','Добавлен: '+(p.added_at||'неизвестно')),
+                        el('small','Последнее подтверждение: '+(p.last_seen_at||'неизвестно')));
+                    if(p.raw_ids?.length)d.append(el('small',p.raw_ids.join(', ')));
+                }
+                values.append(d)
+            }
+        }
+        const draft=aliasDrafts.get(g.id),editor=el('details');
+        editor.open=!!draft;
+        editor.append(el('summary',draft?'Правки подготовлены':'Изменить списки'));
+        const names=document.createElement('textarea'),ids=document.createElement('textarea');
+        names.rows=3;ids.rows=2;names.value=(draft?.aliases||g.aliases).join('\n');ids.value=(draft?.tvg_ids||g.tvg_ids).join('\n');
+        names.disabled=ids.disabled=aliasBusy;
+        const stage=()=>{
+            if(!aliasDrafts.has(g.id)&&aliasDrafts.size>=100){$('channel-alias-status').textContent='Лимит 100 каналов';return}
+            const parse=t=>t.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+            aliasDrafts.set(g.id,{id:g.id,revision:g.revision,aliases:parse(names),tvg_ids:parse(ids)});
+            editor.querySelector('summary').textContent='Правки подготовлены';aliasButtons()
+        };
+        names.oninput=ids.oninput=stage;
+        const nl=el('label','Имена, по одному в строке'),il=el('label','tvg-id, по одному в строке');
+        nl.append(names);il.append(ids);editor.append(nl,il);values.append(editor);
         for(const p of g.suggestions){
             const row=el('div',undefined,'alias-suggestion'),check=document.createElement('input');
             check.type='checkbox';check.checked=aliasSelected.get(g.id)?.has(p.value)||false;check.disabled=aliasBusy;
@@ -708,7 +741,7 @@ function renderAliasLibrary(){
                 }else{const set=aliasSelected.get(g.id);set?.delete(p.value);if(!set?.size)aliasSelected.delete(g.id)}
                 aliasButtons()
             };
-            const reject=el('button','Отклонить','secondary');reject.type='button';reject.disabled=aliasBusy;
+            const reject=el('button','Отклонить','secondary');reject.type='button';reject.disabled=aliasBusy||aliasDrafts.size>0;
             reject.onclick=()=>setAliasRejection(g,p.value,'name',true);
             row.append(check,el('span',p.value),reject);suggestions.append(row)
         }
@@ -716,12 +749,12 @@ function renderAliasLibrary(){
         const rejected=new Map((g.rejected||[]).map(r=>[r.kind+'\u0000'+r.normalized,r]));
         for(const r of rejected.values()){
             const line=el('div',undefined,'alias-suggestion'),b=el('button','Снять запрет','secondary');
-            b.type='button';b.disabled=aliasBusy;b.onclick=()=>setAliasRejection(g,r.value,r.kind,false);
+            b.type='button';b.disabled=aliasBusy||aliasDrafts.size>0;b.onclick=()=>setAliasRejection(g,r.value,r.kind,false);
             line.append(el('span',r.value+' · отклонён'),b);suggestions.append(line)
         }
         for(const c of aliasData?.conflicts||[]){if(c.owners.includes(g.id))suggestions.append(el('small','Имя «'+c.value+'» используется: '+c.owners.filter(id=>id!==g.id).join(', '),'duplicate-warning'))}
         const b=el('button','Редактировать','secondary');b.type='button';b.disabled=aliasBusy;
-        b.onclick=async()=>{try{await loadChannelLibrary();const row=libraryData.find(x=>x.id===g.id);if(!row)throw Error('Канал изменился');$('channel-alias-dialog').close();openChannelEditor(row)}catch(e){$('channel-alias-status').textContent=e.message}};
+        b.onclick=async()=>{if(aliasDrafts.size){$('channel-alias-status').textContent='Сначала примените или сбросьте правки';return}try{await loadChannelLibrary();const row=libraryData.find(x=>x.id===g.id);if(!row)throw Error('Канал изменился');$('channel-alias-dialog').close();openChannelEditor(row)}catch(e){$('channel-alias-status').textContent=e.message}};
         actions.append(b);tr.append(info,values,suggestions,actions);body.append(tr)
     }
     if(!rows.length){const tr=el('tr'),td=el('td','Нет каналов по фильтру','muted');td.colSpan=4;tr.append(td);body.append(tr)}
@@ -729,7 +762,8 @@ function renderAliasLibrary(){
 }
 async function loadAliasLibrary(){
     if(aliasBusy)return;
-    aliasBusy=true;aliasSelected.clear();aliasData=null;renderAliasLibrary();
+    if(aliasDrafts.size&&!confirm('Отбросить подготовленные правки и обновить список?'))return;
+    aliasDrafts.clear();aliasBusy=true;aliasSelected.clear();aliasData=null;renderAliasLibrary();
     $('channel-alias-status').textContent='Загрузка алиасов…';
     try{
         aliasData=await json('/api/channel-groups/aliases');const c=aliasData.counts;
@@ -739,8 +773,8 @@ async function loadAliasLibrary(){
     finally{aliasBusy=false;renderAliasLibrary()}
 }
 $('channel-alias-open').onclick=()=>{$('channel-alias-dialog').showModal();loadAliasLibrary()};
-$('channel-alias-close').onclick=()=>{if(!aliasBusy)$('channel-alias-dialog').close()};
-$('channel-alias-dialog').addEventListener('cancel',e=>{if(aliasBusy)e.preventDefault()});
+$('channel-alias-close').onclick=()=>{if(!aliasBusy&&(!aliasDrafts.size||confirm('Отбросить подготовленные правки?'))){aliasDrafts.clear();$('channel-alias-dialog').close()}};
+$('channel-alias-dialog').addEventListener('cancel',e=>{if(aliasBusy||(aliasDrafts.size&&!confirm('Отбросить подготовленные правки?')))e.preventDefault();else aliasDrafts.clear()});
 $('channel-alias-refresh').onclick=loadAliasLibrary;
 $('channel-alias-query').oninput=()=>{resetListPage('channel-alias');renderAliasLibrary()};
 $('channel-alias-filter').onchange=()=>{resetListPage('channel-alias');renderAliasLibrary()};
@@ -750,8 +784,23 @@ $('channel-alias-select').onclick=()=>{
     for(const g of aliasRows().filter(g=>g.suggestions.length).slice(0,100))aliasSelected.set(g.id,new Set(g.suggestions.map(p=>p.value)));
     renderAliasLibrary()
 };
+$('channel-alias-draft-clear').onclick=()=>{aliasDrafts.clear();renderAliasLibrary()};
+$('channel-alias-draft-save').onclick=async()=>{
+    if(aliasBusy||!aliasDrafts.size)return;
+    const payload={channels:[...aliasDrafts.values()]};
+    aliasBusy=true;renderAliasLibrary();
+    try{
+        const send=async path=>(await api('/api/channel-groups/aliases/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+        const plan=await send('edit-preview');
+        if(!confirm('Изменить '+plan.changed+' каналов? Добавить '+plan.added+', удалить '+plan.removed+' алиасов. Удалённые имена будут отклонены.'))return;
+        const result=await send('edit-batch');
+        aliasDrafts.clear();feedback('Изменено каналов: '+result.changed);
+        await loadChannelLibrary();aliasBusy=false;await loadAliasLibrary()
+    }catch(e){$('channel-alias-status').textContent=e.message}
+    finally{aliasBusy=false;renderAliasLibrary()}
+};
 $('channel-alias-apply').onclick=async()=>{
-    if(aliasBusy||!aliasSelected.size||!confirm('Добавить выбранные альтернативные имена?'))return;
+    if(aliasBusy||aliasDrafts.size||!aliasSelected.size||!confirm('Добавить выбранные альтернативные имена?'))return;
     const channels=aliasData.channels.filter(g=>aliasSelected.has(g.id)).map(g=>({id:g.id,revision:g.revision,names:[...aliasSelected.get(g.id)]}));
     aliasBusy=true;renderAliasLibrary();
     try{

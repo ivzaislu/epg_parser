@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from webui import render_home
 from core.store import Store, archive_cutoff
 from core.channel_groups import ChannelGroups, Conflict as ChannelGroupConflict
-from core.alias_library import report as alias_report, apply as apply_alias_suggestions, accumulate as accumulate_aliases, reject as reject_alias
+from core.alias_library import report as alias_report, apply as apply_alias_suggestions, accumulate as accumulate_aliases, reject as reject_alias, edit_batch as edit_alias_batch
 from core.channel_lookup import lookup as lookup_channel
 from core.channel_duplicates import scan as scan_channel_duplicates
 from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge, run_periodic, periodic_status, duplicate_diagnostics, periodic_attempt, record_periodic_attempt, idle_readiness
@@ -737,6 +737,18 @@ async def channel_alias_apply(request: Request):
     try:
         disk_guard(settings())
         return await run_in_threadpool(apply_alias_suggestions,channel_groups,data)
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+    except StorageFailure as exc: raise HTTPException(503,str(exc))
+
+@app.post('/api/channel-groups/aliases/edit-preview')
+@app.post('/api/channel-groups/aliases/edit-batch')
+async def channel_alias_edit_batch(request: Request):
+    data=await channel_group_body(request)
+    try:
+        preview=request.url.path.endswith('/edit-preview')
+        if not preview: disk_guard(settings())
+        return await run_in_threadpool(edit_alias_batch,channel_groups,data,tuple(REGISTRY),preview=preview)
     except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
     except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
     except StorageFailure as exc: raise HTTPException(503,str(exc))

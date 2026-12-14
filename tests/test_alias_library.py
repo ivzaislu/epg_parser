@@ -5,7 +5,7 @@ from pathlib import Path
 from core.store import Store
 from core.models import Channel,Programme
 from core.channel_groups import ChannelGroups,Conflict
-from core.alias_library import report,apply,accumulate,reject
+from core.alias_library import report,apply,accumulate,reject,edit_batch
 
 
 class AliasLibraryTests(unittest.TestCase):
@@ -182,3 +182,46 @@ class AliasLibraryTests(unittest.TestCase):
         self.assertNotIn('New provider name',self.row(g['id'])['aliases'])
         self.assertEqual(accumulate(self.groups,cfg)['added'],1)
         self.assertIn('New provider name',self.row(g['id'])['aliases'])
+
+    def test_batch_preview_and_commit_preserve_provenance(self):
+        apply(self.groups,{'channels':[self.request('yandex.1')]})
+        before=self.row('yandex.1')
+        payload={'channels':[{'id':'yandex.1','revision':before['revision'],
+                               'aliases':['Original','Extra'],'tvg_ids':[]},
+                              {'id':'tricolor.2','revision':0,'aliases':['Other name'],'tvg_ids':['other.example']}]}
+        p=edit_batch(self.groups,payload,preview=True)
+        self.assertEqual((p['changed'],p['added'],p['removed']),(2,3,1))
+        self.assertEqual(self.row('yandex.1'),before)
+        self.assertEqual(edit_batch(self.groups,payload)['changed'],2)
+        after=self.row('yandex.1')
+        self.assertEqual(next(r for r in after['alias_records'] if r['value']=='Original'),
+                         next(r for r in before['alias_records'] if r['value']=='Original'))
+        self.assertTrue(any(r['value']=='playlist-id' and r['kind']=='tvg_id' for r in after['rejected']))
+        self.assertEqual(self.row('tricolor.2')['tvg_ids'],['other.example'])
+        with self.assertRaises(Conflict): edit_batch(self.groups,payload)
+
+    def test_batch_rejects_conflict_atomically(self):
+        payload={'channels':[{'id':'yandex.1','revision':1,'aliases':['Extra'],'tvg_ids':['playlist-id']},
+                             {'id':'tricolor.2','revision':0,'aliases':['  CUSTOM  '],'tvg_ids':[]}]}
+        before=self.groups.all()
+        with self.assertRaises(Conflict): edit_batch(self.groups,payload)
+        self.assertEqual(self.groups.all(),before)
+        payload['channels'][1]['aliases']=['Unique']
+        payload['channels'][1]['tvg_ids']=['playlist-id']
+        with self.assertRaises(Conflict): edit_batch(self.groups,payload,preview=True)
+        self.assertEqual(self.groups.all(),before)
+        payload['channels'][1]['tvg_ids']=['future.42']
+        with self.assertRaises(Conflict): edit_batch(self.groups,payload,('future',))
+        self.assertEqual(self.groups.all(),before)
+
+    def test_batch_explicit_removal_resolves_shared_alias(self):
+        for cid in ('yandex.1','tricolor.2'):
+            r=self.row(cid)
+            self.groups.update(cid,{'name':r['name'],'aliases':['Shared'],'tvg_ids':r['tvg_ids'],'revision':r['revision']})
+        row=self.row('tricolor.2')
+        payload={'channels':[{'id':row['id'],'revision':row['revision'],'aliases':[],'tvg_ids':row['tvg_ids']}]}
+        edit_batch(self.groups,payload)
+        self.assertEqual(self.row('yandex.1')['aliases'],['Shared'])
+        self.assertEqual(self.row('tricolor.2')['aliases'],[])
+        self.assertEqual(report(self.groups)['counts']['conflicts'],0)
+        self.assertTrue(any(r['value']=='Shared' for r in self.row('tricolor.2')['rejected']))
