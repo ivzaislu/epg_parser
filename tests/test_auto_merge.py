@@ -211,3 +211,36 @@ class AutoMergeTests(unittest.TestCase):
         self.put('yandex','1','Same',age=49)
         r=duplicate_diagnostics(self.groups,self.config,now=self.now)
         self.assertEqual(r['items'][0]['auto_blocker'],'stale_data')
+
+
+    def test_independent_observations_not_repeated_scans(self):
+        from core.auto_merge import duplicate_diagnostics
+        self.config['auto_channel_merge']=True
+        # Five exact anchors per day; the rest add one-sided subtitles.
+        # The usual 30% contextual threshold is not met.
+        for cycle in range(3):
+            now=self.now+timedelta(days=cycle)
+            for source,cid in [('yandex','1'),('tricolor','2')]:
+                for delta in (-1,0):
+                    day=now.date()+timedelta(days=delta)
+                    start=datetime.combine(day,datetime.min.time(),timezone.utc)
+                    events=[Programme(start+timedelta(hours=i),f'Show {i}'+('. Extra' if source=='yandex' and i>=5 else ''),
+                                      start+timedelta(hours=i+1)) for i in range(24)]
+                    self.store.put(source,Channel(cid,'Same',name_verified=True),day,events,
+                                   cache_scope=collection_scope(self.config['sources'][source]))
+                with self.store.db() as db:
+                    db.execute('UPDATE schedule_updates SET updated_at=? WHERE channel=? AND day>=?',
+                               ((now-timedelta(hours=1)).isoformat(),source+'.'+cid,(now.date()-timedelta(days=1)).isoformat()))
+            r=run_periodic(self.groups,self.config,now)
+            self.assertEqual(r['new_observations'],1)
+            if cycle<2:
+                self.assertEqual(r['merged'],0)
+                for _ in range(2):
+                    report=duplicate_diagnostics(self.groups,self.config,now=now)
+                    self.assertEqual(report['items'][0]['history']['count'],cycle+1)
+                again=run_periodic(self.groups,self.config,now+timedelta(hours=6))
+                self.assertEqual(again['new_observations'],0)
+                self.assertEqual(again['merged'],0)
+            else:
+                self.assertEqual(r['merged'],1)
+        self.assertEqual(len(self.groups.all()),1)

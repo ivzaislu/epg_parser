@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from core.channel_groups import Conflict
 from core.group_guard import holds
 from core.progress import collection_scope
+from core import pair_evidence
 
 MAX_BATCH=50
 
@@ -21,7 +22,7 @@ def pair_id(item):
     return tuple(sorted((item['left']['id'],item['right']['id'])))
 
 
-def auto_blocker(item,groups,config,assignments,db,now,*,extension=False):
+def identity_blocker(item,groups,config,assignments,*,extension=False):
     a,b=(groups[i] for i in pair_id(item))
     ma,mb=a['members'][0],b['members'][0]
     sources={ma['source'],mb['source']}
@@ -38,8 +39,19 @@ def auto_blocker(item,groups,config,assignments,db,now,*,extension=False):
     for member in (ma,mb):
         if member['source']=='yandex' and (assignments.get(member['id'].split('.',1)[1]) or
                 str(config['sources']['yandex'].get('region'))!='213'): return 'region'
+    return None
+
+
+def auto_blocker(item,groups,config,assignments,db,now,*,extension=False):
+    blocked=identity_blocker(item,groups,config,assignments,extension=extension)
+    if blocked: return blocked
+    a,b=(groups[i] for i in pair_id(item))
+    ma,mb=a['members'][0],b['members'][0]
+    ca,cb=(config['sources'][m['source']] for m in (ma,mb))
+    observations=[] if extension else pair_evidence.read(db,(a,b),config,now)
     s=item['schedule']
-    if not safe_for_auto(s,contextual=True): return 'schedule'
+    if not safe_for_auto(s,contextual=True) and not pair_evidence.supported(s,observations):
+        return 'history_pending' if not extension and pair_evidence.strong_content(s) else 'schedule'
     # Historical programmes are no longer refreshed by the normal queue.
     # Require the correct scope for every contributing day; a stale past
     # day may corroborate identity only if a separate fresh subwindow also
@@ -75,7 +87,7 @@ def auto_blocker(item,groups,config,assignments,db,now,*,extension=False):
         if len(days)<2: return 'fresh_overlap'
         x,y=(read_events(db,m['id'],start,end,details=True,days=days) for m in (ma,mb))
         proof=analyse(x,y,compare([r[:3] for r in x],[r[:3] for r in y]),window_end=end.timestamp())
-        if not safe_for_auto(proof,contextual=True): return 'fresh_overlap'
+        if not safe_for_auto(proof,contextual=True) and not pair_evidence.supported(proof,observations): return 'fresh_overlap'
     return None
 
 
@@ -99,12 +111,17 @@ def duplicate_diagnostics(channel_groups,config,query='',now=None):
         for item in report['items']:
             item['auto_blocker']=auto_blocker(item,groups,config,assignments,db,now)
             item['evidence']=auto_evidence(item['schedule'],contextual=True)
+            if not identity_blocker(item,groups,config,assignments):
+                obs=pair_evidence.read(db,tuple(groups[i] for i in pair_id(item)),config,now)
+                item['history']=pair_evidence.view(obs)
+                if item['evidence']=='review' and pair_evidence.supported(item['schedule'],obs): item['evidence']='history'
         return report
 
 
-def preview(channel_groups,config,now=None,*,db=None):
+def preview(channel_groups,config,now=None,*,db=None,record=False):
     now=(now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     if db is None:
+        if record: raise ValueError('Observation recording requires a write transaction')
         with channel_groups.store.db() as conn:
             conn.execute('BEGIN')
             return preview(channel_groups,config,now,db=conn)
@@ -125,13 +142,30 @@ def preview(channel_groups,config,now=None,*,db=None):
     excluded=set(channel_groups.exclusions(db))
     held=holds(db)
     plans=[]
+    new_observations=0
+    if record:
+        db.execute('DELETE FROM logical_pair_evidence WHERE updated_at<?',((now-timedelta(days=pair_evidence.RETENTION)).isoformat(),))
+        # Do not keep history from a pair that has been excluded or merged.
+        db.execute('''DELETE FROM logical_pair_evidence WHERE EXISTS
+            (SELECT 1 FROM logical_merge_exclusions e WHERE e.left_id=logical_pair_evidence.left_id AND e.right_id=logical_pair_evidence.right_id)
+            OR EXISTS (SELECT 1 FROM logical_members m WHERE m.raw_id IN (logical_pair_evidence.left_id,logical_pair_evidence.right_id)
+            AND (SELECT COUNT(*) FROM logical_members n WHERE n.logical_id=m.logical_id)>1)''')
+        if not report['truncated']:
+            for ids,items in edges.items():
+                if any(degree[i]!=1 or i in held for i in ids): continue
+                a,b=(groups[i] for i in ids)
+                if len(a['members'])!=1 or len(b['members'])!=1: continue
+                item=next(iter(items.values()))
+                if identity_blocker(item,groups,config,assignments): continue
+                obs,added=pair_evidence.observe(db,(a,b),config,now)
+                new_observations+=int(added)
     if not report['truncated']:
         for ids,items in edges.items():
             if any(degree[i]!=1 or i in held for i in ids): continue
             a,b=(groups[i] for i in ids)
             if len(a['members'])>1 and len(b['members'])>1: continue
             extension=len(a['members'])>1 or len(b['members'])>1
-            blocker=None
+            blocker=None; observations=[]
             if extension:
                 group,new=(a,b) if len(a['members'])>1 else (b,a)
                 if len(group['members'])>=50 or len(new['members'])!=1: continue
@@ -160,16 +194,20 @@ def preview(channel_groups,config,now=None,*,db=None):
                 keep=next((i for i in ids if groups[i]['custom_name'] or groups[i]['tvg_ids'] or groups[i]['aliases']),order[0])
                 blocker=auto_blocker(item,groups,config,assignments,db,now)
                 auto=blocker is None
+                if not identity_blocker(item,groups,config,assignments):
+                    observations=pair_evidence.read(db,(a,b),config,now)
             try:
                 channel_groups._merged_aliases([groups[keep],b if keep==a['id'] else a])
                 channel_groups._union([groups[keep],b if keep==a['id'] else a],'tvg_ids')
             except ValueError: continue
             s=item['schedule']
+            evidence_kind=auto_evidence(s,contextual=True)
+            if evidence_kind=='review' and pair_evidence.supported(s,observations): evidence_kind='history'
             plans.append({'ids':list(ids),'groups':[{'id':i,'revision':groups[i]['revision']} for i in ids],
                           'keep':keep,'priority':order,'name':groups[keep]['name'],
                           'percent':s['percent'],'matched':s['matched'],'exact_percent':s['exact_percent'],
                           'format_matches':s['format_matches'],'detail_matches':s.get('detail_matches',0),
-                          'episode_detail_matches':s.get('episode_detail_matches',0),'duration_explained':s.get('duration_explained',{}),'evidence':auto_evidence(s,contextual=True),'parts_left':s.get('parts_left',0),'parts_right':s.get('parts_right',0),'reason':item['reason'],'fingerprint':item.get('fingerprint'),
+                          'episode_detail_matches':s.get('episode_detail_matches',0),'duration_explained':s.get('duration_explained',{}),'evidence':evidence_kind,'history':pair_evidence.view(observations),'parts_left':s.get('parts_left',0),'parts_right':s.get('parts_right',0),'reason':item['reason'],'fingerprint':item.get('fingerprint'),
                           'extension':extension,'auto':auto,'auto_blocker':blocker})
     plans.sort(key=lambda p:(not p['auto'],-p['percent'],p['keep']))
     selected=plans[:MAX_BATCH]
@@ -196,7 +234,9 @@ def preview(channel_groups,config,now=None,*,db=None):
                        'manual':all(len(g['members'])==1 and not g['members'][0].get('missing') for g in (a,b))
                                 and not any(i in held for i in ids) and s['status']!='different'})
     review.sort(key=lambda r:(r['match_reason']!='name',ranks[r['status']],-(r['percent'] or 0),r['ids']))
-    return {'plans':selected,'total':len(plans),'truncated':report['truncated'] or len(plans)>MAX_BATCH,
+    blockers=Counter(p['auto_blocker'] for p in plans if not p['auto'])
+    blockers.update(r['reason'] for r in review)
+    return {'plans':selected,'total':len(plans),'new_observations':new_observations,'blockers':dict(blockers),'truncated':report['truncated'] or len(plans)>MAX_BATCH,
             'scan_truncated':report['truncated'],'review':review,'candidate_count':len(edges),
             'exclusions':[list(x) for x in channel_groups.exclusions(db)]}
 
@@ -257,7 +297,7 @@ def run_periodic(channel_groups,config,now=None,*,cancelled=lambda:False):
             previous=periodic_status(channel_groups,db)
             if previous and now<datetime.fromisoformat(previous['finished_at'])+timedelta(hours=AUTO_INTERVAL_HOURS):
                 return {'status':'cooldown'}
-            report=preview(channel_groups,config,now,db=db)
+            report=preview(channel_groups,config,now,db=db,record=True)
             selected=[p for p in report['plans'] if p['auto']]
             for p in selected:
                 if cancelled(): raise PeriodicCancelled()
@@ -266,7 +306,7 @@ def run_periodic(channel_groups,config,now=None,*,cancelled=lambda:False):
             result={'status':'completed','merged':len(selected),
                     'extensions':sum(p['extension'] for p in selected),
                     'review':sum(not p['auto'] for p in report['plans'])+len(report['review']),
-                    'truncated':report['truncated']}
+                    'truncated':report['truncated'],'new_observations':report['new_observations'],'blockers':report['blockers']}
             db.execute('INSERT INTO logical_auto_run VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET finished_at=excluded.finished_at,payload=excluded.payload',
                        (now.isoformat(),json.dumps(result)))
             return result

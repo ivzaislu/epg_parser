@@ -68,6 +68,9 @@ class ChannelGroups:
                 left_id TEXT NOT NULL, right_id TEXT NOT NULL, PRIMARY KEY(left_id,right_id));
             CREATE TABLE IF NOT EXISTS logical_auto_run (
                 id INTEGER PRIMARY KEY CHECK(id=1), finished_at TEXT NOT NULL, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS logical_pair_evidence (
+                left_id TEXT NOT NULL,right_id TEXT NOT NULL,signature TEXT NOT NULL,
+                payload TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(left_id,right_id));
             CREATE TABLE IF NOT EXISTS logical_group_audit (
                 id INTEGER PRIMARY KEY CHECK(id=1), checked_at TEXT NOT NULL, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS logical_group_holds (
@@ -388,6 +391,7 @@ class ChannelGroups:
                 raw=self._raw(db)
                 if a not in raw or b not in raw: raise ValueError('Исходные каналы не найдены')
                 db.execute('INSERT OR IGNORE INTO logical_merge_exclusions VALUES (?,?)',(a,b))
+                db.execute('DELETE FROM logical_pair_evidence WHERE left_id=? AND right_id=?',(a,b))
             else:
                 db.execute('DELETE FROM logical_merge_exclusions WHERE left_id=? AND right_id=?',(a,b))
             return self.exclusions(db)
