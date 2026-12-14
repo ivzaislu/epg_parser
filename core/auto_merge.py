@@ -135,27 +135,61 @@ def components(neighbors):
 
 
 def component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,ignored,channel_groups):
-    # Only new groups of singletons; never join established groups here.
-    if not 3<=len(ids)<=MAX_COMPONENT or any(i in held for i in ids): return None
+    if not 2<=len(ids)<=MAX_COMPONENT or any(i in held for i in ids): return None
     selected=[groups[i] for i in ids]
-    if any(len(g['members'])!=1 or g['id']!=g['members'][0]['id'] or g['members'][0].get('missing') for g in selected):
+    established=[g for g in selected if len(g['members'])>1]
+    if len(ids)==2 and len(established)<2: return None
+    members=[m for g in selected for m in g['members']]
+    if (len(members)>MAX_COMPONENT or any(not g['members'] or g['id'] not in {m['id'] for m in g['members']} for g in selected)
+            or any(m.get('missing') for m in members)):
         return None
-    if {g['members'][0]['source'] for g in selected}!={'tricolor','yandex'}: return None
+    if {m['source'] for m in members}!={'tricolor','yandex'}: return None
     pairs=list(combinations(ids,2))
-    if any(p in excluded or p not in edges for p in pairs): return None
+    if any(p not in edges for p in pairs): return None
     items=[]
+    start=(now-timedelta(days=2)).replace(hour=0,minute=0,second=0,microsecond=0)
+    end=(now+timedelta(days=2)).replace(hour=0,minute=0,second=0,microsecond=0)
+    events={}
+    def raw_group(g,m):
+        if len(g['members'])==1: return g
+        return {'id':m['id'],'members':[m],'custom_name':'','aliases':[],'tvg_ids':[]}
+    def validate(u,x,v,y,item=None):
+        p=tuple(sorted((x['id'],y['id'])))
+        if p in excluded: return False
+        if item is None:
+            # Previously confirmed group members are omitted by the scan;
+            # verify their current raw schedules independently as well.
+            for rid in p:
+                if rid not in events: events[rid]=read_events(db,rid,start,end,details=True)
+            left,right=(events[rid] for rid in p)
+            s=analyse(left,right,compare([r[:3] for r in left],[r[:3] for r in right]),window_end=end.timestamp())
+            item={'left':{'id':p[0]},'right':{'id':p[1]},'schedule':s}
+        if not safe_for_auto(item['schedule']): return False
+        virtual={x['id']:raw_group(u,x),y['id']:raw_group(v,y)}
+        return auto_blocker(item,virtual,config,assignments,db,now,extension=True) is None
     for p in pairs:
-        item=edges[p].get(p)
-        if not item or not safe_for_auto(item['schedule']): return None
-        # Same-source evidence is permissible only inside a fully validated
-        # cross-source component, with the original identity/scope rules.
-        if auto_blocker(item,groups,config,assignments,db,now,extension=True): return None
-        items.append(item)
-    order=sorted(ids,key=lambda i:(groups[i]['members'][0]['source']!='tricolor',i))
-    keep=order[0]
+        u,v=(groups[i] for i in p)
+        for x in u['members']:
+            for y in v['members']:
+                raw_pair=tuple(sorted((x['id'],y['id'])))
+                item=edges[p].get(raw_pair)
+                if not item or not validate(u,x,v,y,item): return None
+                items.append(item)
+    for u in established:
+        for x,y in combinations(u['members'],2):
+            if not validate(u,x,u,y): return None
+    # Retain an existing identity rather than replace it with a singleton.
+    # Prefer the established Tricolor primary; otherwise stable group ID.
+    if established:
+        keep=min(established,key=lambda g:(g['members'][0]['source']!='tricolor',g['id']))['id']
+        group_order=[keep]+[i for i in ids if i!=keep]
+        order=[m['id'] for i in group_order for m in groups[i]['members']]
+    else:
+        group_order=sorted(ids,key=lambda i:(groups[i]['members'][0]['source']!='tricolor',i))
+        keep=group_order[0];order=group_order
     try:
-        channel_groups._merged_aliases([groups[i] for i in order])
-        channel_groups._union([groups[i] for i in order],'tvg_ids')
+        channel_groups._merged_aliases([groups[i] for i in group_order])
+        channel_groups._union([groups[i] for i in group_order],'tvg_ids')
     except ValueError: return None
     # Show the weakest pair, not the most favourable result.
     item=min(items,key=lambda i:(i['schedule']['percent'],i['schedule']['matched'],pair_id(i)))
@@ -167,9 +201,9 @@ def component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,igno
             'episode_detail_matches':s.get('episode_detail_matches',0),
             'duration_explained':s.get('duration_explained',{}),'evidence':'component',
             'history':pair_evidence.view([]),'parts_left':s.get('parts_left',0),'parts_right':s.get('parts_right',0),
-            'reason':item['reason'],'fingerprint':item.get('fingerprint'),'extension':False,
+            'reason':item['reason'],'fingerprint':item.get('fingerprint'),'extension':bool(established),'combination':bool(established),
             'auto':True,'auto_blocker':None,'refuted_alternatives':sum(ignored[i] for i in ids),
-            'pair_count':len(pairs)}
+            'pair_count':len(members)*(len(members)-1)//2,'member_count':len(members)}
 
 
 def preview(channel_groups,config,now=None,*,db=None,record=False):
@@ -273,7 +307,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
                           'refuted_alternatives':sum(ignored[i] for i in ids)})
     if not report['truncated']:
         for ids in components(neighbors):
-            if len(ids)<3: continue
+            if len(ids)<2: continue
             plan=component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,ignored,channel_groups)
             if plan: plans.append(plan)
     plans.sort(key=lambda p:(not p['auto'],-p['percent'],p['keep']))
@@ -303,14 +337,16 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
                        'competitors':[{'id':i,'name':groups[i]['name']} for i in rivals[:12]],'competitor_count':len(rivals),
                        'status':s['status'],'percent':s['percent'],'matched':s['matched'],'overlap_hours':s['overlap_hours'],
                        'shift':s['shift'],'shift_left':item['left'],'shift_right':item['right'],
-                       'manual':all(len(g['members'])==1 and not g['members'][0].get('missing') for g in (a,b))
-                                and not any(i in held for i in ids) and s['status']!='different'})
+                       'manual':all(g['members'] and all(not m.get('missing') for m in g['members']) for g in (a,b))
+                                and sum(len(g['members']) for g in (a,b))<=50
+                                and not any(i in held for i in ids) and s['status']!='different'
+                                and not any(i['schedule']['shift'] or i['schedule']['status']=='different' or i['schedule']['conflicts'] for i in items.values())})
     review.sort(key=lambda r:(r['match_reason']!='name',ranks[r['status']],-(r['percent'] or 0),r['ids']))
     blockers=Counter(p['auto_blocker'] for p in plans if not p['auto'])
     blockers.update(r['reason'] for r in review)
     return {'plans':selected,'total':len(plans),'new_observations':new_observations,'blockers':dict(blockers),'truncated':report['truncated'] or len(plans)>MAX_BATCH,
             'scan_truncated':report['truncated'],'review':review,'candidate_count':len(edges),
-            'refuted_competitors':len(rejected),'component_plans':sum(len(p['ids'])>2 for p in selected),
+            'refuted_competitors':len(rejected),'component_plans':sum(len(p['ids'])>2 for p in selected),'combination_plans':sum(bool(p.get('combination')) for p in selected),
             'exclusions':[list(x) for x in channel_groups.exclusions(db)]}
 
 

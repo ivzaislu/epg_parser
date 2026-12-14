@@ -243,10 +243,12 @@ $('channel-editor-save').onclick=async()=>{
     }catch(e){if($('channel-editor').open)channelEditorError(e.message);else feedback(e.message)}
     finally{channelEditorBusy=false;$('channel-editor-save').disabled=false;$('channel-editor-close').disabled=false;for(const id of ['channel-editor-name','channel-editor-aliases','channel-editor-tvg'])$(id).disabled=false}
 };
-function canSelectChannel(g){return g.members.length===1&&g.id===g.members[0].id&&!g.members[0].missing}
+function canSelectChannel(g){return !g.hold&&g.members.length>0&&g.members.some(m=>m.id===g.id)&&g.members.every(m=>!m.missing)}
+function selectedMemberCount(){return libraryData.filter(g=>channelSelection.has(g.id)).reduce((n,g)=>n+g.members.length,0)}
 function updateChannelSelection(){
-    $('channel-selected-count').textContent='Выбрано: '+fmt(channelSelection.size)+' / 50';
-    $('channel-merge-open').disabled=channelSelection.size<2;
+    const count=selectedMemberCount();
+    $('channel-selected-count').textContent='Выбрано: '+fmt(channelSelection.size)+' · исходных '+fmt(count)+' / 50';
+    $('channel-merge-open').disabled=channelSelection.size<2||count>50;
     $('channel-selection-clear').disabled=!channelSelection.size;
 }
 $('channel-selection-clear').onclick=()=>{channelSelection.clear();renderChannels()};
@@ -278,23 +280,40 @@ $('channel-editor-split').onclick=async()=>{
 function mergeError(message){const out=$('channel-merge-error');out.textContent=message;out.hidden=!message}
 function openChannelMerge(groups){
     if(mergeBusy||$('channel-merge-dialog').open)return;
-    mergeDraft=groups.filter(g=>g&&canSelectChannel(g));
-    if(mergeDraft.length<2)return;
+    if(groups.length<2||groups.some(g=>!g||!canSelectChannel(g))||groups.reduce((n,g)=>n+g.members.length,0)>50)return;
+    mergeDraft=groups;
     const root=$('channel-merge-list');root.replaceChildren();
-    for(const g of mergeDraft)root.append(el('div',g.name+' · '+g.id,'channel-merge-row'));
-    for(const id of ['channel-merge-keep','channel-merge-primary']){
-        const select=$(id);select.replaceChildren();
-        for(const g of mergeDraft){const o=el('option',g.name+' · '+g.id);o.value=g.id;select.append(o)}
+    for(const g of mergeDraft){
+        const row=el('div',g.name+' · '+g.id,'channel-merge-row');
+        if(g.members.length>1)row.append(el('small',g.members.map(m=>m.id).join(' / ')));
+        root.append(row)
     }
+    const established=mergeDraft.filter(g=>g.members.length>1),keep=$('channel-merge-keep');
+    keep.replaceChildren();
+    for(const g of established.length?established:mergeDraft){const o=el('option',g.name+' · '+g.id);o.value=g.id;keep.append(o)}
+    renderMergePrimary();
     mergeError('');$('channel-merge-dialog').showModal()
 }
+function renderMergePrimary(){
+    const select=$('channel-merge-primary'),keep=mergeDraft.find(g=>g.id===$('channel-merge-keep').value);
+    select.replaceChildren();
+    const established=mergeDraft.some(g=>g.members.length>1);
+    for(const m of established?keep.members.slice(0,1):mergeDraft.flatMap(g=>g.members)){
+        const o=el('option',m.name+' · '+m.id);o.value=m.id;select.append(o)
+    }
+    select.disabled=established;
+}
+$('channel-merge-keep').onchange=renderMergePrimary;
 $('channel-merge-open').onclick=()=>openChannelMerge([...channelSelection].map(id=>libraryData.find(g=>g.id===id)));
 $('channel-merge-close').onclick=()=>{if(!mergeBusy)$('channel-merge-dialog').close()};
 $('channel-merge-dialog').addEventListener('cancel',e=>{if(mergeBusy)e.preventDefault()});
 $('channel-merge-save').onclick=async()=>{
     if(mergeBusy)return;
-    const primary=$('channel-merge-primary').value,keep=$('channel-merge-keep').value,ids=mergeDraft.map(g=>g.id);
-    const data={groups:mergeDraft.map(g=>({id:g.id,revision:g.revision})),keep,priority:[primary,...ids.filter(id=>id!==primary)]};
+    const primary=$('channel-merge-primary').value,keep=$('channel-merge-keep').value,groupIds=mergeDraft.map(g=>g.id);
+    const ids=mergeDraft.flatMap(g=>g.members.map(m=>m.id));
+    const established=mergeDraft.some(g=>g.members.length>1);
+    const priority=established?[mergeDraft.find(g=>g.id===keep),...mergeDraft.filter(g=>g.id!==keep)].flatMap(g=>g.members.map(m=>m.id)):[primary,...ids.filter(id=>id!==primary)];
+    const data={groups:mergeDraft.map(g=>({id:g.id,revision:g.revision})),keep,priority};
     mergeBusy=true;mergeError('');
     for(const id of ['channel-merge-save','channel-merge-close','channel-merge-keep','channel-merge-primary'])$(id).disabled=true;
     try{
@@ -302,14 +321,14 @@ $('channel-merge-save').onclick=async()=>{
         // Keep the duplicate workspace behind this confirmation dialog.
         // Consume every cached candidate involving an absorbed raw identity.
         const position=duplicatePosition();
-        libraryData=libraryData.filter(g=>!ids.includes(g.id)).concat(group);
-        for(const id of ids)channelSelection.delete(id);
+        libraryData=libraryData.filter(g=>!groupIds.includes(g.id)).concat(group);
+        for(const id of groupIds)channelSelection.delete(id);
         $('channel-merge-dialog').close();renderChannels();
         consumeDuplicateCandidates(ids,null,position,'Каналы объединены: '+group.name);
         consumeBatchReview(ids);
         feedback('Каналы объединены');await loadChannelLibrary();
     }catch(e){if($('channel-merge-dialog').open)mergeError(e.message);else feedback(e.message)}
-    finally{mergeBusy=false;for(const id of ['channel-merge-save','channel-merge-close','channel-merge-keep','channel-merge-primary'])$(id).disabled=false}
+    finally{mergeBusy=false;for(const id of ['channel-merge-save','channel-merge-close','channel-merge-keep','channel-merge-primary'])$(id).disabled=false;if($('channel-merge-dialog').open)renderMergePrimary()}
 };
 function remainingDuplicateItems(items,mergedIds=[],excludedPair=null){
     const removed=new Set(mergedIds);
@@ -469,7 +488,7 @@ function renderBatch(){
     for(const [i,p] of batchPlans.entries()){
         const tr=el('tr'),pick=el('td'),check=document.createElement('input');check.type='checkbox';check.checked=batchSelected.has(i);check.disabled=batchBusy;
         check.onchange=()=>{if(check.checked)batchSelected.add(i);else batchSelected.delete(i);batchButtons()};pick.append(check);
-        const info=el('td');info.append(el('b',p.name),el('small',p.ids.join(' / ')),el('small','Сохранить: '+p.keep));if(p.extension)info.append(el('small','Расширение группы · добавить '+p.priority[p.priority.length-1]+' в резерв'));if(p.pair_count)info.append(el('small','Новая группа: '+fmt(p.ids.length)+' каналов · '+fmt(p.pair_count)+' подтверждённых сравнений'));
+        const info=el('td');info.append(el('b',p.name),el('small',p.ids.join(' / ')),el('small','Сохранить: '+p.keep));if(p.combination)info.append(el('small','Объединение групп · '+fmt(p.member_count)+' исходных каналов'));else if(p.extension)info.append(el('small','Расширение группы · добавить '+p.priority[p.priority.length-1]+' в резерв'));if(p.pair_count)info.append(el('small',fmt(p.pair_count)+' подтверждённых сравнений · '+fmt(p.member_count||p.ids.length)+' каналов'));
         const score=el('td');score.append(el('b',fmt(p.percent)+'% · '+fmt(p.matched)+' передач'),el('small',p.priority[0]),el('small',p.auto?(p.evidence==='component'?'Все участники попарно подтверждены':p.evidence==='history'?'Подтверждено независимыми наблюдениями':p.evidence==='duration_boundary'?'Подтверждено: границы передач':p.evidence==='gap'?'Подтверждено: пробел в данных':p.evidence==='contextual'?'Подтверждено длительным сравнением':'Строгое совпадение'):'Ручное подтверждение'));if(p.format_matches)score.append(el('small','Точное '+fmt(p.exact_percent)+'% · объяснено '+fmt(p.format_matches)+' различий оформления'));if(p.detail_matches)score.append(el('small','Дополнительные сведения: '+fmt(p.detail_matches)));if(p.episode_detail_matches)score.append(el('small','Совпавшие серии с подзаголовком: '+fmt(p.episode_detail_matches)));if(p.parts_left||p.parts_right)score.append(el('small','Части передач: '+fmt(p.parts_left)+' / '+fmt(p.parts_right)));if(p.history?.count||p.auto_blocker==='history_pending')score.append(el('small','Независимые дни: '+fmt(p.history.count)+' / '+fmt(p.history.required)));if(p.refuted_alternatives)score.append(el('small','Отсеяно подтверждённо других альтернатив: '+fmt(p.refuted_alternatives)));if(!p.auto&&p.auto_blocker)score.append(el('small',autoBlockerLabels[p.auto_blocker]||p.auto_blocker,'duplicate-warning'));if(p.reason==='schedule')score.append(el('small','Найдено по содержанию · разные имена требуют подтверждения'));
         tr.append(pick,info,score);body.append(tr)
     }
@@ -530,13 +549,14 @@ async function loadBatch(){
         $('channel-batch-periodic').textContent='Автообъединение после сбора: '+(plan.periodic_enabled?'включено':'выключено')+(last?' · последняя проверка '+last.finished_at.slice(0,16).replace('T',' ')+' UTC · объединений '+fmt(last.merged)+' · расширений '+fmt(last.extensions):' · ещё не запускалось');
         $('channel-batch-status').textContent=fmt(plan.plans.length)+' операций · '+fmt(plan.plans.filter(p=>p.extension).length)+' расширений групп · '+fmt(plan.plans.filter(p=>p.auto).length)+' строгих'+' · '+fmt(batchReview.length)+' вне пакета'+(plan.scan_truncated?' · Поиск неполный, автоматический пакет заблокирован.':plan.truncated?' · Лимит пакета, повторите после обработки.':'');
         const ex=$('channel-batch-exclusions');ex.replaceChildren();
-        if(plan.component_plans)$('channel-batch-status').textContent+=' · Групп из 3 и более: '+fmt(plan.component_plans);
+        if(plan.component_plans)$('channel-batch-status').textContent+=' · Операций из 3 и более записей: '+fmt(plan.component_plans);
+        if(plan.combination_plans)$('channel-batch-status').textContent+=' · Объединений групп: '+fmt(plan.combination_plans);
         if(plan.refuted_competitors)$('channel-batch-status').textContent+=' · Не блокируют другие пары: '+fmt(plan.refuted_competitors);
         if(plan.blockers&&Object.keys(plan.blockers).length)$('channel-batch-status').textContent+=' · Причины: '+Object.entries(plan.blockers).map(([k,n])=>(autoBlockerLabels[k]||reviewReasons[k]||k)+' '+fmt(n)).join('; ');
         for(const ids of plan.exclusions){const row=el('div',undefined,'channel-priority-row'),b=el('button','Вернуть в поиск','secondary');b.type='button';b.onclick=async()=>{if(batchBusy)return;try{await setMergeExclusion(ids,false);await loadBatch()}catch(e){$('channel-batch-status').textContent=e.message}};row.append(el('div',ids.join(' / ')),b);ex.append(row)}
         if(!plan.exclusions.length)ex.append(el('small','Нет исключений'));
         const log=$('channel-batch-history');log.replaceChildren();
-        for(const item of history.items){const row=el('div',undefined,'channel-priority-row'),info=el('div');info.append(el('b',item.group_id),el('small',item.members.join(' / ')),el('small',item.created_at.slice(0,16).replace('T',' ')+' UTC · '+({manual:'Вручную',batch:'Массовое',auto:'Авто',extend_manual:'Расширение вручную',extend_batch:'Расширение группы',extend_auto:'Авторасширение'}[item.mode]||item.mode)+(item.undone_at?' · отменено':'')));const b=el('button','Отменить','secondary');b.type='button';b.disabled=!item.can_undo;b.onclick=async()=>{if(batchBusy||!confirm('Отменить это объединение?'))return;try{await api('/api/channel-groups/merge-history/'+item.id+'/undo',{method:'POST'});await loadChannelLibrary();await loadBatch()}catch(e){$('channel-batch-status').textContent=e.message}};row.append(info,b);log.append(row)}
+        for(const item of history.items){const row=el('div',undefined,'channel-priority-row'),info=el('div');info.append(el('b',item.group_id),el('small',item.members.join(' / ')),el('small',item.created_at.slice(0,16).replace('T',' ')+' UTC · '+({manual:'Вручную',batch:'Массовое',auto:'Авто',extend_manual:'Расширение вручную',extend_batch:'Расширение группы',extend_auto:'Авторасширение',combine_manual:'Объединение групп вручную',combine_batch:'Массовое объединение групп',combine_auto:'Автообъединение групп'}[item.mode]||item.mode)+(item.undone_at?' · отменено':'')));const b=el('button','Отменить','secondary');b.type='button';b.disabled=!item.can_undo;b.onclick=async()=>{if(batchBusy||!confirm('Отменить это объединение?'))return;try{await api('/api/channel-groups/merge-history/'+item.id+'/undo',{method:'POST'});await loadChannelLibrary();await loadBatch()}catch(e){$('channel-batch-status').textContent=e.message}};row.append(info,b);log.append(row)}
         if(!history.items.length)log.append(el('small','Нет операций'));
     }catch(e){$('channel-batch-status').textContent=e.message}
     finally{batchBusy=false;renderBatch()}

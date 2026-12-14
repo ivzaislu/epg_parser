@@ -148,3 +148,52 @@ class ChannelGroupTests(unittest.TestCase):
         self.assertEqual(self.get(t)['aliases'],['Another'])
         self.assertEqual(self.get(t)['name'],'2x2 HD')
         self.assertIn(tuple(sorted((y,t))),self.groups.exclusions())
+
+
+    def test_combine_groups_and_restore_exact_previous_groups(self):
+        y='yandex.29';t='tricolor.18_2x2'
+        for source,cid in [('yandex','30'),('tricolor','19')]:
+            self.store.put(source,Channel(cid,'2x2 HD',name_verified=True),self.day,self.events)
+        def merge(ids,keep,priority):
+            return self.groups.merge({'groups':[{'id':i,'revision':self.get(i)['revision']} for i in ids],
+                                      'keep':keep,'priority':priority})
+        a=merge([y,'yandex.30'],y,[y,'yandex.30'])
+        b=merge([t,'tricolor.19'],t,[t,'tricolor.19'])
+        self.groups.update(y,self.data(name='First',aliases=['A'],tvg_ids=['a-id'],revision=a['revision']))
+        self.groups.update(t,self.data(name='Second',aliases=['B'],tvg_ids=['b-id'],revision=b['revision']))
+        before={g['id']:g for g in self.groups.all()}
+        raw=self.store.snapshot(now=self.now)
+        combined=merge([y,t],y,[y,'yandex.30',t,'tricolor.19'])
+        self.assertEqual(len(combined['members']),4)
+        self.assertEqual(combined['primary'],y)
+        self.assertEqual(set(combined['aliases']),{'A','B','Second'})
+        self.assertEqual(set(combined['tvg_ids']),{'a-id','b-id'})
+        self.assertEqual(self.store.snapshot(now=self.now),raw)
+        history=self.groups.merge_history()
+        self.assertEqual(history[0]['mode'],'combine_manual')
+        restored=self.groups.undo_merge(history[0]['id'])
+        self.assertEqual(len(restored),2)
+        for v in restored:
+            self.assertGreater(v['revision'],combined['revision'])
+            self.assertEqual({k:x for k,x in v.items() if k!='revision'},
+                             {k:x for k,x in before[v['id']].items() if k!='revision'})
+        self.assertEqual(len(self.groups.exclusions()),4)
+
+    def test_combine_multiple_singletons_and_hold(self):
+        y='yandex.29';t='tricolor.18_2x2'
+        self.groups.merge(self.merge_payload())
+        for cid in ('30','31'):
+            self.store.put('yandex',Channel(cid,'2x2',name_verified=True),self.day,self.events)
+        ids=[y,'yandex.30','yandex.31']
+        data={'groups':[{'id':i,'revision':self.get(i)['revision']} for i in ids],
+              'keep':y,'priority':[y,t,'yandex.30','yandex.31']}
+        with self.store.db() as db:
+            db.execute('INSERT INTO logical_group_holds VALUES (?,?,?)',(y,self.now.isoformat(),'conflict'))
+        before=self.groups.all()
+        with self.assertRaises(Conflict): self.groups.merge(data)
+        self.assertEqual(self.groups.all(),before)
+        with self.store.db() as db:
+            db.execute('DELETE FROM logical_group_holds')
+        group=self.groups.merge(data)
+        self.assertEqual(len(group['members']),4)
+        self.assertEqual(len(self.groups.undo_merge(self.groups.merge_history()[0]['id'])),3)

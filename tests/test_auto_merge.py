@@ -343,3 +343,34 @@ class AutoMergeTests(unittest.TestCase):
         self.put('yandex','3','Same')
         self.put('yandex','4','Same')
         self.assertFalse(self.plan())
+
+
+    def test_strict_existing_groups_can_combine_and_restore(self):
+        self.put('yandex','3','Same')
+        self.put('tricolor','4','Same HD')
+        for ids in (['yandex.1','yandex.3'],['tricolor.2','tricolor.4']):
+            self.groups.merge({'groups':[{'id':i,'revision':0} for i in ids],'keep':ids[0],'priority':ids})
+        report=preview(self.groups,self.config,self.now)
+        p=report['plans'][0]
+        self.assertTrue(p['auto'])
+        self.assertTrue(p['combination'])
+        self.assertEqual(p['pair_count'],6)
+        self.assertEqual(p['priority'],['tricolor.2','tricolor.4','yandex.1','yandex.3'])
+        result=apply(self.groups,self.config,self.payload(),self.now)
+        self.assertEqual(len(result[0]['members']),4)
+        self.assertEqual(len(self.groups.undo_merge(self.groups.merge_history()[0]['id'])),2)
+        self.assertFalse(self.plan())
+
+    def test_established_group_and_two_singletons_can_combine(self):
+        self.groups.merge({'groups':[{'id':'tricolor.2','revision':0},{'id':'yandex.1','revision':0}],
+                           'keep':'tricolor.2','priority':['tricolor.2','yandex.1']})
+        self.put('yandex','3','Same')
+        self.put('tricolor','4','Same HD')
+        p=self.plan()[0]
+        self.assertTrue(p['combination'])
+        self.assertTrue(p['auto'])
+        self.assertEqual(p['member_count'],4)
+        self.assertEqual(p['priority'][:2],['tricolor.2','yandex.1'])
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET title='Different' WHERE channel='yandex.1'")
+        self.assertFalse(any(p.get('combination') for p in self.plan()))

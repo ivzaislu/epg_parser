@@ -201,7 +201,8 @@ class ChannelGroups:
         generated={}
         for i,g in enumerate(groups):
             if i==0 and len(g['members'])>1: continue
-            names=[g['name']]+[m['name'] for m in g['members']]
+            # Do not recreate raw aliases deliberately removed from an established group.
+            names=[g['name']]+([m['name'] for m in g['members']] if len(g['members'])==1 else [])
             for name in names:
                 if not name or key(name)==canonical or key(name) in values: continue
                 try: name=clean(name,160)
@@ -211,7 +212,7 @@ class ChannelGroups:
         return clean_list(list(values.values())),generated
 
     def merge(self,data):
-        """Merge explicitly confirmed singletons, preserving an anchor ID."""
+        """Merge explicitly confirmed channels/groups, preserving an anchor ID."""
         with self.store.db() as db:
             db.execute('PRAGMA foreign_keys=ON')
             db.execute('BEGIN IMMEDIATE')
@@ -223,7 +224,7 @@ class ChannelGroups:
             raise ValueError('Некорректные поля объединения')
         selected=data['groups']; keep=data['keep']
         if not isinstance(selected,list) or not 2<=len(selected)<=50 or not isinstance(keep,str):
-            raise ValueError('Выберите от 2 до 50 одиночных каналов')
+            raise ValueError('Выберите от 2 до 50 каналов или групп')
         if any(not isinstance(x,dict) or set(x)!={'id','revision'} or
                not isinstance(x['id'],str) or type(x['revision']) is not int or x['revision']<0
                for x in selected):
@@ -236,8 +237,12 @@ class ChannelGroups:
         if any(gid not in rows or rows[gid]['revision']!=rev for gid,rev in requested.items()):
             raise Conflict('Состав или версии каналов изменились. Обновите список.')
         groups=[rows[keep]]+[rows[gid] for gid in requested if gid!=keep]
-        if len(groups[0]['members'])>1 and len(groups)==2:
-            return self._extend(db,groups[0],groups[1],data['priority'],mode,raw)
+        if any(len(g['members'])>1 for g in groups):
+            if len(groups[0]['members'])<2:
+                raise ValueError('При объединении групп сохраняйте ID существующей группы')
+            if len(groups)==2 and len(groups[1]['members'])==1:
+                return self._extend(db,groups[0],groups[1],data['priority'],mode,raw)
+            return self._combine_groups(db,groups,data['priority'],mode,raw)
         if any(len(g['members'])!=1 or g['id']!=g['members'][0]['id'] or
                g['members'][0].get('missing') for g in groups):
             raise ValueError('Выберите одиночные каналы; существующую группу сначала разъедините')
@@ -295,6 +300,94 @@ class ChannelGroups:
                    (gid,revision,'extend_'+mode,json.dumps(order),datetime.now(timezone.utc).isoformat(),
                     json.dumps(previous,ensure_ascii=False)))
         return next(g for g in self._list(db,raw) if g['id']==gid)
+
+    def _combine_groups(self,db,groups,order,mode,raw):
+        """Join established identities without flattening their undo history."""
+        anchor=groups[0];gid=anchor['id']
+        members=[m for g in groups for m in g['members']]
+        expected=[m['id'] for m in members]
+        if (len(members)>50 or any(not g['members'] or g['id'] not in {m['id'] for m in g['members']} for g in groups)
+                or any(m.get('missing') for m in members)):
+            raise ValueError('Нужны существующие каналы; максимум 50 участников')
+        if order!=expected:
+            raise ValueError('Сохраните порядок основной группы и порядок участников присоединяемых групп')
+        if any(m['source']=='demo' for m in members) and not all(m['source']=='demo' for m in members):
+            raise ValueError('Демонстрационные и реальные каналы нельзя объединять')
+        if any(db.execute('SELECT 1 FROM logical_group_holds WHERE group_id=?',(g['id'],)).fetchone() for g in groups):
+            raise Conflict('Объединение приостановлено контролем качества')
+        cross={tuple(sorted((x['id'],y['id']))) for u,v in combinations(groups,2) for x in u['members'] for y in v['members']}
+        if mode!='manual' and cross&set(self.exclusions(db)):
+            raise Conflict('Пара исключена из объединения')
+        aliases,generated=self._merged_aliases(groups)
+        tvg_ids=self._union(groups,'tvg_ids')
+        saved=[]; profiles={}
+        for g in groups:
+            old=[list(r) for r in db.execute('''SELECT raw_id,custom_name,aliases,tvg_ids,generated_aliases
+                FROM logical_member_profiles WHERE logical_id=? ORDER BY raw_id''',(g['id'],))]
+            saved.append({'id':g['id'],'custom_name':g['custom_name'],'primary':g['primary'],
+                          'members':[m['id'] for m in g['members']],'aliases':g['aliases'],
+                          'tvg_ids':g['tvg_ids'],'profiles':old})
+            local={r[0]:[r[1],json.loads(r[2]),json.loads(r[3]),json.loads(r[4])] for r in old}
+            for m in g['members']:
+                local.setdefault(m['id'],['',[],[],[]])
+            p=local[g['id']]
+            if len(g['members'])==1:
+                p[:3]=[g['custom_name'],list(g['aliases']),list(g['tvg_ids'])]
+            elif g is not anchor and g['custom_name'] and g['custom_name']!=raw[g['id']]['name']:
+                p[0]=g['custom_name']
+            # Retain provenance for explicit aliases added after a previous
+            # merge. Do not turn old generated aliases into manual ones.
+            for field,index in (('aliases',1),('tvg_ids',2)):
+                known={key(v) for entry in local.values() for v in entry[index]}
+                if field=='aliases': known.update(key(v) for entry in local.values() for v in entry[3])
+                p[index].extend(v for v in g[field] if key(v) not in known)
+            known_generated={key(v) for v in p[3]}
+            p[3].extend(v for v in generated.get(g['id'],[]) if key(v) not in known_generated)
+            profiles.update(local)
+        revision=max(g['revision'] for g in groups)+1
+        db.executemany('DELETE FROM logical_channels WHERE id=?',[(g['id'],) for g in groups])
+        db.execute('INSERT INTO logical_channels VALUES (?,?,?,?)',(gid,anchor['name'],anchor['primary'],revision))
+        db.executemany('INSERT INTO logical_members(raw_id,logical_id,priority) VALUES (?,?,?)',
+                       [(rid,gid,i) for i,rid in enumerate(order)])
+        db.executemany('INSERT INTO logical_member_profiles(raw_id,logical_id,custom_name,aliases,tvg_ids,generated_aliases) VALUES (?,?,?,?,?,?)',
+                       [(rid,gid,p[0],*(json.dumps(v,ensure_ascii=False) for v in p[1:])) for rid,p in profiles.items()])
+        self._write_aliases(db,gid,aliases,tvg_ids)
+        db.execute('INSERT INTO logical_merge_log(group_id,revision,mode,members,created_at,previous) VALUES (?,?,?,?,?,?)',
+                   (gid,revision,'combine_'+mode,json.dumps(order),datetime.now(timezone.utc).isoformat(),
+                    json.dumps({'groups':saved},ensure_ascii=False)))
+        return next(g for g in self._list(db,raw) if g['id']==gid)
+
+    def _undo_combination(self,oid):
+        with self.store.db() as db:
+            db.execute('PRAGMA foreign_keys=ON')
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT group_id,revision,undone_at,previous FROM logical_merge_log WHERE id=?',(oid,)).fetchone()
+            if row is None: raise KeyError(oid)
+            gid,rev,undone,previous=row
+            group=next((g for g in self._list(db) if g['id']==gid),None)
+            if undone or not previous or not group or group['revision']!=rev:
+                raise Conflict('Группа изменилась. Используйте редактор.')
+            saved=json.loads(previous)['groups']
+            expected=[rid for g in saved for rid in g['members']]
+            if expected!=[m['id'] for m in group['members']]:
+                raise Conflict('Состав группы изменился')
+            hold=db.execute('SELECT held_at,reason FROM logical_group_holds WHERE group_id=?',(gid,)).fetchone()
+            db.execute('DELETE FROM logical_group_holds WHERE group_id=?',(gid,))
+            db.execute('DELETE FROM logical_channels WHERE id=?',(gid,))
+            for g in saved:
+                old=g['id']
+                db.execute('INSERT INTO logical_channels VALUES (?,?,?,?)',(old,g['custom_name'],g['primary'],rev+1))
+                db.executemany('INSERT INTO logical_members(raw_id,logical_id,priority) VALUES (?,?,?)',
+                               [(rid,old,i) for i,rid in enumerate(g['members'])])
+                db.executemany('INSERT INTO logical_member_profiles(raw_id,logical_id,custom_name,aliases,tvg_ids,generated_aliases) VALUES (?,?,?,?,?,?)',
+                               [(p[0],old,*p[1:]) for p in g['profiles']])
+                self._write_aliases(db,old,g['aliases'],g['tvg_ids'])
+                if hold and len(g['members'])>1:
+                    db.execute('INSERT INTO logical_group_holds VALUES (?,?,?)',(old,*hold))
+            db.execute('UPDATE logical_merge_log SET undone_at=? WHERE id=?',(datetime.now(timezone.utc).isoformat(),oid))
+            db.executemany('INSERT OR IGNORE INTO logical_merge_exclusions VALUES (?,?)',
+                           {tuple(sorted((x,y))) for u,v in combinations(saved,2) for x in u['members'] for y in v['members']})
+            return [g for g in self._list(db) if g['id'] in {v['id'] for v in saved}]
 
     def _undo_extension(self,oid):
         with self.store.db() as db:
@@ -414,6 +507,8 @@ class ChannelGroups:
             row=db.execute('SELECT group_id,revision,undone_at,previous FROM logical_merge_log WHERE id=?',(oid,)).fetchone()
         if row is None: raise KeyError(oid)
         if row[2]: raise Conflict('Объединение уже отменено')
-        if row[3]: return self._undo_extension(oid)
+        if row[3]:
+            if 'groups' in json.loads(row[3]): return self._undo_combination(oid)
+            return self._undo_extension(oid)
         # split checks the recorded revision under its own write transaction.
         return self.split(row[0],{'revision':row[1]})
