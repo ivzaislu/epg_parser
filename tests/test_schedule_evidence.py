@@ -341,3 +341,49 @@ class ScheduleEvidenceTests(unittest.TestCase):
         c=list(a);c[20]=(*c[20][:3],c[20][0]+900,*c[20][4:])
         self.assertFalse(safe_for_auto(evidence(a,c),contextual=True))
         self.assertFalse(safe_for_auto(evidence(a[:29],b[:29]),contextual=True))
+
+
+    def test_promotional_cast_wrapper_preserves_title_and_numbers(self):
+        from core.schedule_evidence import title_relation
+        promo='Владимир Жеребцов, Леонид Каневский и Мария Берсенева в детективном сериале "Райский. Продолжение".'
+        self.assertEqual(title_relation(promo,'Райский. Продолжение'),'detail')
+        self.assertIsNone(title_relation(promo,'Райский'))
+        self.assertIsNone(title_relation(promo,'Райский. Начало'))
+        self.assertIsNone(title_relation('-2026. Анна Ковальчук в детективном сериале "Тайны следствия".','Тайны следствия-26'))
+        self.assertEqual(title_relation('Анна Ковальчук в сериале «Тайны следствия. Серия 5»','Тайны следствия. Серия 6'),'episode')
+
+    def test_bounded_editorial_variants(self):
+        from core.schedule_evidence import title_relation
+        self.assertEqual(title_relation('Адские перевозки. Сезон 6. Серия 13','Адские грузоперевозки. Сезон 6. 13-я серия'),'detail')
+        self.assertEqual(title_relation('Адские перевозки. Сезон 6. Серия 13','Адские грузоперевозки. Сезон 6. 14-я серия'),'episode')
+        self.assertEqual(title_relation('Адские перевозки. Сезон 6. Серия 13','Адские грузоперевозки. Сезон 5. 13-я серия'),'episode')
+        self.assertIsNone(title_relation('Адские перевозки','Адские грузоперевозки'))
+        self.assertEqual(title_relation('Вне зоны доступа','Россия вне зоны доступа. Китай. Юньнань: душа Поднебесной'),'detail')
+        self.assertIsNone(title_relation('Вне зоны доступа. Байкал','Россия вне зоны доступа. Китай'))
+        self.assertIsNone(title_relation('Учитель в законе. Продолжение. Серия 1','Учитель в законе 2. 1-я серия'))
+
+    def test_sports_team_and_component_order_is_contextual(self):
+        from core.schedule_evidence import title_relation
+        a='Кванджу - Сеул И-Ланд. Футбол. Чемпионат Южной Кореи К-Лига 1. Плей-офф'
+        b='Футбол. Чемпионат Южной Кореи К-Лига 1. Плей-офф. Сеул И-Ланд - Кванджу'
+        self.assertEqual(title_relation(a,b),'reordered')
+        self.assertIsNone(title_relation(a,b.replace('Плей-офф','Финал')))
+        self.assertIsNone(title_relation(a,b.replace('Кванджу','Другой клуб')))
+        c='Вашаш (Венгрия) - Левалуа Париж (Франция). Волейбол. Лига чемпионов. Женщины. Прямая трансляция'
+        d='Волейбол. Лига чемпионов. Женщины. Прямая трансляция. Вашаш (Венгрия) - Левалуа Париж (Франция)'
+        self.assertEqual(title_relation(c,d),'reordered')
+        self.assertIsNone(title_relation(c,d.replace('Женщины','Мужчины')))
+        self.assertIsNone(title_relation(c,d.replace('Прямая трансляция','Повтор')))
+
+    def test_editorial_variants_do_not_create_strict_anchors(self):
+        a,b=rows(),rows()
+        for i in range(len(a)):
+            x=f'Адские перевозки. Сезон 6. Серия {i+1}'
+            y=f'Адские грузоперевозки. Сезон 6. {i+1}-я серия'
+            a[i]=(a[i][0],normalized(x),x,*a[i][3:])
+            b[i]=(b[i][0],normalized(y),y,*b[i][3:])
+        s=evidence(a,b)
+        self.assertEqual(s['percent'],100)
+        self.assertEqual(s['detail_matches'],48)
+        self.assertEqual(s['anchor_count'],0)
+        self.assertFalse(safe_for_auto(s,contextual=True))

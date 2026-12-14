@@ -129,6 +129,39 @@ def title_key(value):
     return content_key(base)+(' | сезон '+str(season) if season is not None else '')+(' | серия '+str(episode) if episode is not None else '')
 
 
+# Explicitly bounded editorial naming variants seen in provider reports.
+# They are contextual only; no global synonym dictionary or fuzzy matching.
+NUMBERED_VARIANTS={frozenset(('адские перевозки','адские грузоперевозки'))}
+CYCLE_VARIANTS={frozenset(('вне зоны доступа','россия вне зоны доступа'))}
+CAST_WRAPPER=re.compile(r'^(?P<cast>[^"«»]{8,180}?)\s+в\s+(?:(?:детективном|комедийном|историческом|драматическом|художественном|приключенческом)\s+)?(?:сериале|фильме)\s+(?:"([^"]{2,160})"|«([^»]{2,160})»)\s*[.!]?\s*$',re.I)
+SPORTS={'футбол','волейбол','баскетбол','гандбол','хоккей','теннис'}
+
+
+def cast_title(value):
+    m=CAST_WRAPPER.fullmatch(value.strip())
+    if not m: return None
+    # The prefix must actually resemble a cast list, not a year, season,
+    # arbitrary review, or an instruction. Require capitalized name pairs.
+    people=re.split(r'\s*,\s*|\s+и\s+',m['cast'])
+    if not all(re.fullmatch(r'[А-ЯЁ][а-яё-]+\s+[А-ЯЁ][а-яё-]+',p) for p in people): return None
+    return m.group(2) or m.group(3)
+
+
+def sports_components(value):
+    # Preserve league, stage, gender and live/replay metadata, and keep
+    # both complete participant names. Only the order of the two teams
+    # and of complete descriptive components can differ.
+    components=value.split('. ')
+    if not 3<=len(components)<=6: return None
+    if sum(content_key(v) in SPORTS for v in components)!=1: return None
+    matches=[i for i,v in enumerate(components) if v.count(' - ')==1]
+    if len(matches)!=1: return None
+    index=matches[0]
+    teams=tuple(sorted(content_key(v) for v in components[index].split(' - ')))
+    if not all(teams) or teams[0]==teams[1]: return None
+    return teams,tuple(sorted(content_key(v) for i,v in enumerate(components) if i!=index))
+
+
 def title_relation(a,b):
     """exact: equivalent explicit identity; detail: missing extra metadata;
     episode: explicit contradiction; None: no evidence of a matching title.
@@ -156,6 +189,30 @@ def title_relation(a,b):
             if contradiction: return 'episode'
             if isinstance(e,int) and e==f and s==t: return 'episode_detail'
             return 'detail'
+    # Cast-led promotional copy is not the original title. Only extract
+    # a single terminal quoted title from a narrowly recognized wrapper.
+    for wrapped,plain in ((a,b),(b,a)):
+        quoted=cast_title(wrapped)
+        if quoted is not None:
+            base,season,episode=title_parts(quoted)
+            other,os,oe=title_parts(plain)
+            if content_key(base)==content_key(other):
+                if (season is not None and os is not None and season!=os) or episode_conflict(episode,oe): return 'episode'
+                return 'detail'
+    # Numbered variants require matching explicit season and episode.
+    # A cycle's shortened title may omit a caption, but two distinct
+    # explicit captions cannot be treated as equal.
+    family=frozenset((px[0],py[0]))
+    same_caption=px[1:]==py[1:] or not px[1:] or not py[1:]
+    if family in NUMBERED_VARIANTS and same_caption and s is not None and t is not None and isinstance(e,int) and isinstance(f,int):
+        return 'episode' if contradiction else 'detail'
+    if family in CYCLE_VARIANTS and same_caption:
+        return 'episode' if contradiction else 'detail'
+    # Structured sports descriptions permit swapped teams only with the
+    # same full set of other components, and remain contextual evidence.
+    sx,sy=sports_components(x),sports_components(y)
+    if sx is not None and sx==sy:
+        return 'episode' if contradiction else 'reordered' if (s,e)==(t,f) else 'detail'
     # A suffix "-2" is compatible with an explicit season 2 only if
     # both providers specify the same episode. Do not turn sequel numbers
     # into seasons globally, or erase a contradictory season number.
