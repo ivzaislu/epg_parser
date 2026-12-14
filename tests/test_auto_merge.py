@@ -409,3 +409,48 @@ class AutoMergeTests(unittest.TestCase):
         for r in report['review']:
             self.assertEqual(r['component_blocker']['reason'],'stale_data')
             self.assertIn('yandex.3',r['component_blocker']['raw_ids'])
+
+
+    def put_shifted_alternative(self,age=1,offset=3):
+        # Distinct titles per broadcast date prevent daily repetition from
+        # voting for spurious offsets; source-day rows use genuine timestamps.
+        for source,cid,name,h in [('yandex','1','Same HD',0),('tricolor','2','Same HD',0),('tricolor','3','Same',offset)]:
+            for delta in (-2,-1,0,1):
+                day=self.now.date()+timedelta(days=delta)
+                start=datetime.combine(day,datetime.min.time(),timezone.utc)
+                events=[Programme(start+timedelta(hours=i+h),f'Show {day.isoformat()} {i}',
+                                  start+timedelta(hours=i+h+1)) for i in range(24)]
+                self.store.put(source,Channel(cid,name,name_verified=True),day,events,
+                               cache_scope=collection_scope(self.config['sources'][source]))
+            with self.store.db() as db:
+                db.execute('UPDATE schedule_updates SET updated_at=? WHERE channel=?',
+                           ((self.now-timedelta(hours=age if cid=='3' else 1)).isoformat(),source+'.'+cid))
+
+    def test_confirmed_shift_does_not_block_same_timeline(self):
+        self.put_shifted_alternative()
+        report=preview(self.groups,self.config,self.now)
+        self.assertEqual(report['shifted_competitors'],2)
+        self.assertEqual(len(report['plans']),1)
+        p=report['plans'][0]
+        self.assertTrue(p['auto'])
+        self.assertEqual(p['ids'],['tricolor.2','yandex.1'])
+        self.assertEqual(p['refuted_alternatives'],2)
+        self.assertEqual({r['reason'] for r in report['review']},{'shifted_competitor'})
+        self.assertTrue(all(not r['manual'] and r['shift'] for r in report['review']))
+        before=self.store.snapshot(now=self.now)
+        self.assertEqual(len(apply(self.groups,self.config,self.payload(),self.now)),1)
+        self.assertEqual(self.store.snapshot(now=self.now),before)
+        self.assertEqual(len(self.groups.all()),2)
+
+    def test_stale_shift_does_not_remove_competition(self):
+        self.put_shifted_alternative(age=72)
+        report=preview(self.groups,self.config,self.now)
+        self.assertEqual(report['shifted_competitors'],0)
+        self.assertFalse(report['plans'])
+
+    def test_shifted_pair_alone_never_becomes_merge_plan(self):
+        self.put_shifted_alternative()
+        self.groups.exclude({'ids':['tricolor.2','yandex.1'],'excluded':True})
+        report=preview(self.groups,self.config,self.now)
+        self.assertEqual(report['shifted_competitors'],2)
+        self.assertFalse(report['plans'])

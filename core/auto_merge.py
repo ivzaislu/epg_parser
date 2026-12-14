@@ -15,7 +15,7 @@ from core.channel_groups import Conflict
 from core.group_guard import holds
 from core.progress import collection_scope
 from core import pair_evidence
-from core.merge_competition import rejected_edges
+from core.merge_competition import classify_edges
 
 MAX_BATCH=50
 MAX_COMPONENT=8
@@ -274,10 +274,11 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
         edges.setdefault(ids,{})[(x,y)]=item
     excluded=set(channel_groups.exclusions(db))
     held=holds(db)
-    rejected=set() if report['truncated'] else rejected_edges(edges,groups,config,assignments,db,now,held)
-    active=[ids for ids in edges if ids not in rejected]
+    rejected,shifted=(set(),set()) if report['truncated'] else classify_edges(edges,groups,config,assignments,db,now,held)
+    nonblocking=rejected|shifted
+    active=[ids for ids in edges if ids not in nonblocking]
     degree=Counter(i for ids in active for i in ids)
-    ignored=Counter(i for ids in rejected for i in ids)
+    ignored=Counter(i for ids in nonblocking for i in ids)
     neighbors={}
     for x,y in active:
         neighbors.setdefault(x,set()).add(y)
@@ -293,7 +294,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
             AND (SELECT COUNT(*) FROM logical_members n WHERE n.logical_id=m.logical_id)>1)''')
         if not report['truncated']:
             for ids,items in edges.items():
-                if ids in rejected or any(degree[i]!=1 or i in held for i in ids): continue
+                if ids in nonblocking or any(degree[i]!=1 or i in held for i in ids): continue
                 a,b=(groups[i] for i in ids)
                 if len(a['members'])!=1 or len(b['members'])!=1: continue
                 item=next(iter(items.values()))
@@ -306,7 +307,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
                 new_observations+=int(added)
     if not report['truncated']:
         for ids,items in edges.items():
-            if ids in rejected or any(degree[i]!=1 or i in held for i in ids): continue
+            if ids in nonblocking or any(degree[i]!=1 or i in held for i in ids): continue
             a,b=(groups[i] for i in ids)
             if len(a['members'])>1 and len(b['members'])>1: continue
             extension=len(a['members'])>1 or len(b['members'])>1
@@ -383,6 +384,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
         elif ids in eligible_ids: reason='batch_limit'
         elif any(i in held for i in ids): reason='held'
         elif ids in rejected: reason='refuted_competitor'
+        elif ids in shifted: reason='shifted_competitor'
         elif any(degree[i]!=1 for i in ids): reason='ambiguous'
         elif len(a['members'])>1 or len(b['members'])>1: reason='group_review'
         elif s['status']!='strong': reason=s['status']
@@ -403,7 +405,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
     blockers.update(r['reason'] for r in review)
     return {'plans':selected,'total':len(plans),'new_observations':new_observations,'blockers':dict(blockers),'truncated':report['truncated'] or len(plans)>MAX_BATCH,
             'scan_truncated':report['truncated'],'review':review,'candidate_count':len(edges),
-            'refuted_competitors':len(rejected),'component_plans':sum(len(p['ids'])>2 for p in selected),'combination_plans':sum(bool(p.get('combination')) for p in selected),
+            'refuted_competitors':len(rejected),'shifted_competitors':len(shifted),'component_plans':sum(len(p['ids'])>2 for p in selected),'combination_plans':sum(bool(p.get('combination')) for p in selected),
             'exclusions':[list(x) for x in channel_groups.exclusions(db)]}
 
 

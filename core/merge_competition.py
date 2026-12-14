@@ -18,6 +18,15 @@ def clearly_different(s):
             and s['overlap_hours']>=24 and min(s['left_count'],s['right_count'])>=20)
 
 
+def confirmed_shift(s):
+    """Strong negative evidence for the same UTC timeline, not identity."""
+    shift=s.get('shift')
+    return (s['status']=='different' and s['percent'] is not None and s['percent']<=10
+            and shift is not None and abs(shift['minutes'])>=30
+            and shift['percent']>=90 and shift['overlap_hours']>=24
+            and shift['matched']>=20 and shift['distinct']>=8)
+
+
 def words(row):
     return set(re.findall(r'[^\W\d_]+',title_key(row[2])))
 
@@ -55,14 +64,15 @@ def incompatible_slots(left,right):
     return count,len(titles)
 
 
-def rejected_edges(edges,groups,config,assignments,db,now,held):
-    """Refute an alternative only if every cross-member pair is confirmed
-    different. An unexamined reserve, hold or missing member stays blocking.
-    A full scan is required by the caller before any merge can be applied."""
+def classify_edges(edges,groups,config,assignments,db,now,held):
+    """Separate different content and different timelines, on fresh data.
+    Every cross-member pair must support the same classification. An
+    unexamined reserve, hold or missing member stays blocking. No time
+    correction or identity inference is performed here."""
     start=(now-timedelta(days=2)).replace(hour=0,minute=0,second=0,microsecond=0)
     end=(now+timedelta(days=2)).replace(hour=0,minute=0,second=0,microsecond=0)
     raw={m['id']:m for g in groups.values() for m in g['members']}
-    configs={}; fresh={}; events={}; rejected=set()
+    configs={}; fresh={}; events={}; rejected=set(); shifted=set()
     def cfg(cid):
         if cid not in configs: configs[cid]=member_config(raw[cid],config,assignments)
         return configs[cid]
@@ -71,7 +81,8 @@ def rejected_edges(edges,groups,config,assignments,db,now,held):
         if key not in events: events[key]=read_events(db,cid,start,end,details=True,days=days)
         return events[key]
     def refuted(a,b,item):
-        if not clearly_different(item['schedule']): return False
+        original=item['schedule']
+        if not (clearly_different(original) or confirmed_shift(original)): return None
         x,y=cfg(a),cfg(b)
         if any(m['source'] not in ('yandex','tricolor') or not m['enabled'] or m['excluded'] or m['missing'] or not m['scope']
                for m in (x,y)): return False
@@ -86,16 +97,34 @@ def rejected_edges(edges,groups,config,assignments,db,now,held):
         finish=min(left[-1][0],right[-1][0])
         if finish-begin<24*3600 or not covered(left,begin,finish) or not covered(right,begin,finish): return False
         s=analyse(left,right,compare([r[:3] for r in left],[r[:3] for r in right]),window_end=end.timestamp())
-        if not clearly_different(s): return False
+        if confirmed_shift(original):
+            if confirmed_shift(s) and s['shift']['minutes']==original['shift']['minutes']:
+                return 'shift',s['shift']['minutes']
+            return None
+        if not clearly_different(s): return None
         arows=[r for r in left if begin<=r[0]<=finish]
         brows=[r for r in right if begin<=r[0]<=finish]
         slots,distinct=incompatible_slots(arows,brows)
-        return slots>=8 and distinct>=8 and slots*4>=min(len(arows),len(brows))
+        return ('different',0) if slots>=8 and distinct>=8 and slots*4>=min(len(arows),len(brows)) else None
     for ids,items in edges.items():
         if any(i in held for i in ids): continue
         a,b=(groups[i] for i in ids)
         pairs={tuple(sorted((x['id'],y['id']))) for x in a['members'] for y in b['members']}
         if not pairs or not pairs<=items.keys(): continue
-        if all(refuted(x,y,items[x,y]) for x,y in sorted(pairs)):
-            rejected.add(ids)
-    return rejected
+        verdicts=[]
+        left_ids={m['id'] for m in a['members']}
+        for x,y in sorted(pairs):
+            result=refuted(x,y,items[x,y])
+            if not result: break
+            kind,offset=result
+            # Normalize offset direction relative to logical group order.
+            verdicts.append((kind,offset if x in left_ids else -offset))
+        if len(verdicts)!=len(pairs) or len(set(verdicts))!=1: continue
+        if verdicts[0][0]=='shift': shifted.add(ids)
+        else: rejected.add(ids)
+    return rejected,shifted
+
+
+def rejected_edges(edges,groups,config,assignments,db,now,held):
+    """Compatibility helper: confirmed different content only."""
+    return classify_edges(edges,groups,config,assignments,db,now,held)[0]
