@@ -179,3 +179,10 @@ class AutoMergeTests(unittest.TestCase):
         with self.store.db() as db:
             db.execute("UPDATE channels SET name='Different name' WHERE id='yandex.1'")
         self.assertFalse(self.plan()[0]['auto'])
+
+
+    def test_auto_blocker_visible_for_stale_evidence(self):
+        self.put('yandex','1','Same',age=49)
+        p=self.plan()[0]
+        self.assertFalse(p['auto'])
+        self.assertEqual(p['auto_blocker'],'stale_data')

@@ -19,25 +19,25 @@ def pair_id(item):
     return tuple(sorted((item['left']['id'],item['right']['id'])))
 
 
-def strict_eligible(item,groups,config,assignments,db,now,*,extension=False):
+def auto_blocker(item,groups,config,assignments,db,now,*,extension=False):
     a,b=(groups[i] for i in pair_id(item))
     ma,mb=a['members'][0],b['members'][0]
     sources={ma['source'],mb['source']}
-    if not sources or not sources<={'yandex','tricolor'} or (not extension and len(sources)!=2): return False
-    if not ma['name_verified'] or not mb['name_verified']: return False
+    if not sources or not sources<={'yandex','tricolor'} or (not extension and len(sources)!=2): return 'source_pair'
+    if not ma['name_verified'] or not mb['name_verified']: return 'unverified_name'
     na,nb=normalized(ma['name']),normalized(mb['name'])
-    if not quality_base(na) or quality_base(na)!=quality_base(nb) or shift(ma['name']) or shift(mb['name']): return False
+    if not quality_base(na) or quality_base(na)!=quality_base(nb) or shift(ma['name']) or shift(mb['name']): return 'name_or_shift'
     # Custom names/aliases are intentional decisions; require manual review.
-    if any(g['custom_name'] or g['aliases'] or g['tvg_ids'] for g in (a,b)): return False
+    if any(g['custom_name'] or g['aliases'] or g['tvg_ids'] for g in (a,b)): return 'custom_metadata'
     ca=config.get('sources',{}).get(ma['source'],{})
     cb=config.get('sources',{}).get(mb['source'],{})
-    if not ca.get('enabled') or not cb.get('enabled') or ca.get('timezone')!=cb.get('timezone'): return False
+    if not ca.get('enabled') or not cb.get('enabled') or ca.get('timezone')!=cb.get('timezone'): return 'source_scope'
     # No automatic merge for individually assigned regional variants.
     for member in (ma,mb):
         if member['source']=='yandex' and (assignments.get(member['id'].split('.',1)[1]) or
-                str(config['sources']['yandex'].get('region'))!='213'): return False
+                str(config['sources']['yandex'].get('region'))!='213'): return 'region'
     s=item['schedule']
-    if not safe_for_auto(s,contextual=True): return False
+    if not safe_for_auto(s,contextual=True): return 'schedule'
     # Require scoped, fresh evidence for every broadcast day contributing
     # to the comparison window, not simply the latest update of a channel.
     for member,cfg in ((ma,ca),(mb,cb)):
@@ -49,15 +49,19 @@ def strict_eligible(item,groups,config,assignments,db,now,*,extension=False):
             WHERE p.channel=? AND p.day BETWEEN ? AND ? AND p.start>=? AND p.start<?''',
             (member['id'],(start.date()-timedelta(days=1)).isoformat(),
              (end.date()+timedelta(days=1)).isoformat(),start.isoformat(),end.isoformat())).fetchall()
-        if len(rows)<2: return False
+        if len(rows)<2: return 'few_days'
         for _,stamp,scope in rows:
-            if scope!=collection_scope(cfg) or not stamp: return False
+            if scope!=collection_scope(cfg) or not stamp: return 'stale_scope'
             try:
                 dt=datetime.fromisoformat(stamp)
-                if not cutoff<=dt<=now: return False
-            except (TypeError,ValueError): return False
-    return True
+                if not cutoff<=dt<=now: return 'stale_data'
+            except (TypeError,ValueError): return 'invalid_stamp'
+    return None
 
+
+
+def strict_eligible(item,groups,config,assignments,db,now,*,extension=False):
+    return auto_blocker(item,groups,config,assignments,db,now,extension=extension) is None
 
 def preview(channel_groups,config,now=None,*,db=None):
     now=(now or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -88,6 +92,7 @@ def preview(channel_groups,config,now=None,*,db=None):
             a,b=(groups[i] for i in ids)
             if len(a['members'])>1 and len(b['members'])>1: continue
             extension=len(a['members'])>1 or len(b['members'])>1
+            blocker=None
             if extension:
                 group,new=(a,b) if len(a['members'])>1 else (b,a)
                 if len(group['members'])>=50 or len(new['members'])!=1: continue
@@ -107,13 +112,15 @@ def preview(channel_groups,config,now=None,*,db=None):
                     if not evidence or not strict_eligible(evidence,{m['id']:virtual,rid:new},
                                                             config,assignments,db,now,extension=True):
                         auto=False
+                        blocker='member_evidence' if not evidence else auto_blocker(evidence,{m['id']:virtual,rid:new},config,assignments,db,now,extension=True)
                         break
             else:
                 item=next(iter(items.values()))
                 if item['schedule']['status']!='strong': continue
                 order=sorted(ids,key=lambda i:(groups[i]['members'][0]['source']!='tricolor',i))
                 keep=next((i for i in ids if groups[i]['custom_name'] or groups[i]['tvg_ids'] or groups[i]['aliases']),order[0])
-                auto=strict_eligible(item,groups,config,assignments,db,now)
+                blocker=auto_blocker(item,groups,config,assignments,db,now)
+                auto=blocker is None
             try:
                 channel_groups._merged_aliases([groups[keep],b if keep==a['id'] else a])
                 channel_groups._union([groups[keep],b if keep==a['id'] else a],'tvg_ids')
@@ -124,7 +131,7 @@ def preview(channel_groups,config,now=None,*,db=None):
                           'percent':s['percent'],'matched':s['matched'],'exact_percent':s['exact_percent'],
                           'format_matches':s['format_matches'],'detail_matches':s.get('detail_matches',0),
                           'episode_detail_matches':s.get('episode_detail_matches',0),'evidence':auto_evidence(s,contextual=True),'parts_left':s.get('parts_left',0),'parts_right':s.get('parts_right',0),'reason':item['reason'],'fingerprint':item.get('fingerprint'),
-                          'extension':extension,'auto':auto})
+                          'extension':extension,'auto':auto,'auto_blocker':blocker})
     plans.sort(key=lambda p:(not p['auto'],-p['percent'],p['keep']))
     selected=plans[:MAX_BATCH]
     planned={tuple(p['ids']) for p in selected}

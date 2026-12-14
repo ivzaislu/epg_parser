@@ -37,6 +37,17 @@ def surface_key(value):
     if value.count('(')==value.count(')')+1:
         value=re.sub(r'\s*\((?=\s*(?:\.|$))','',value)
     value=re.sub(r'\.(?=[^\W\d_])','. ',value)
+    # Correct lookalike Latin characters only in otherwise Cyrillic
+    # words. Do not transliterate English titles or alter pure Latin IDs.
+    confusables=str.maketrans('aceopxykhmtb','асеорхукнмтв')
+    def mixed(m):
+        word=m.group()
+        if re.search(r'[а-я]',word) and re.search(r'[a-z]',word) and all(c in 'aceopxykhmtb' for c in word if 'a'<=c<='z'):
+            return word.translate(confusables)
+        return word
+    value=re.sub(r'[a-zа-я]+',mixed,value)
+    value=re.sub(r'(?<=№)\s+(?=\d)','',value)
+    value=re.sub(r'\s*\|\s*','. ',value)
     return ' '.join(value.split()).rstrip(' .')
 
 
@@ -52,7 +63,7 @@ EPISODE_RANGE=re.compile(r'^(\d{1,4})(?:\s*-\s*(?:я|ая|ья))?\s*(?:-\s*|и\s
 def content_key(value):
     # Keep every word and number. A signed number at the start of a token
     # (e.g. "-2 градуса") and the plus sign are not removed.
-    value=re.sub(r'(?<=\w)\s*-\s*(?=\d)',' ',value)
+    value=re.sub(r'(?<=\w)-\s*(?=\d)',' ',value)
     value=re.sub(r'(?<=\w)-(?=\w)',' ',value)
     value=re.sub(r'\s+-\s+',' ',value)
     return ' '.join(re.sub(r'[.,:!?]+',' ',value).split())
@@ -321,7 +332,7 @@ def analyse(left,right,exact):
     left,parts_left=collapse_parts(left,right)
     right,parts_right=collapse_parts(right,left)
     a,b,pairs,span=matching(left,right)
-    seen_a=set();seen_b=set();good=[];conflicts=[];examples=[]
+    seen_a=set();seen_b=set();good=[];conflicts=[];examples=[];conflict_examples=[]
     format_matches=detail_matches=episode_detail_matches=reordered_matches=duration_known=duration_agree=0
     anchors=set();anchor_count=0
     for i,j in pairs:
@@ -347,12 +358,16 @@ def analyse(left,right,exact):
                 duration_known+=1
                 duration_agree+=int(d)
                 if not d: conflicts.append('duration')
-        if (conflict or d is False or detail or relation=='episode_detail' or x[1]!=y[1]) and len(examples)<12:
-            examples.append({'left':x[2],'right':y[2],'left_start':stamp(x[0]),'right_start':stamp(y[0]),
+        if conflict or d is False or detail or relation=='episode_detail' or x[1]!=y[1]:
+            target=conflict_examples if conflict or d is False else examples
+            if len(target)<12:
+                target.append({'left':x[2],'right':y[2],'left_start':stamp(x[0]),'right_start':stamp(y[0]),
                              'left_stop':stamp(x[3]) if duration(x) is not None else None,
                              'right_stop':stamp(y[3]) if duration(y) is not None else None,
                              'duration_delta_seconds':abs(duration(x)-duration(y)) if d is not None else None,
                              'kind':conflict or ('duration' if d is False else relation if relation in ('detail','reordered','episode_detail') else 'format')})
+    # Always surface real contradictions before harmless presentation variants.
+    examples=(conflict_examples+examples)[:12]
     unmatched_a=[r for i,r in enumerate(a) if i not in seen_a]
     unmatched_b=[r for j,r in enumerate(b) if j not in seen_b]
     for side,rows in (('left',unmatched_a),('right',unmatched_b)):
@@ -421,6 +436,16 @@ def auto_evidence(s,*,contextual=False):
             and seconds is not None and 0<seconds<=min(3600,s['overlap_hours']*3600*.02)
             and s['overlap_hours']>=48 and s.get('anchor_count',0)>=20
             and s.get('anchor_count',0)*10>=s['matched']*7 and s.get('anchor_distinct',0)>=8
+            and s['duration_known']==s['matched']
+            and s.get('median_start_delta_seconds') is not None and s['median_start_delta_seconds']<=120
+            and s.get('p95_start_delta_seconds') is not None and s['p95_start_delta_seconds']<=300):
+        return 'gap'
+    # A missing complete feature film can exceed an hour. Use coverage,
+    # not just the number of records, and require overwhelming exact support.
+    if (left+right==1 and s.get('missing_intervals_only') is True
+            and seconds is not None and 0<seconds<=min(10800,s['overlap_hours']*3600*.04)
+            and s['overlap_hours']>=60 and s['matched']>=30
+            and s.get('anchor_count',0)*10>=s['matched']*9 and s.get('anchor_distinct',0)>=12
             and s['duration_known']==s['matched']
             and s.get('median_start_delta_seconds') is not None and s['median_start_delta_seconds']<=120
             and s.get('p95_start_delta_seconds') is not None and s['p95_start_delta_seconds']<=300):

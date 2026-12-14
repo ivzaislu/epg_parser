@@ -206,3 +206,30 @@ class ScheduleEvidenceTests(unittest.TestCase):
         b[9]=(*r[:3],a[10][3],*r[4:])
         self.assertFalse(evidence(a,b)['missing_intervals_only'])
         self.assertFalse(safe_for_auto(evidence(a,b),contextual=True))
+
+
+    def test_mixed_script_and_symbols_from_reports(self):
+        from core.schedule_evidence import title_relation
+        self.assertEqual(title_relation('Смешарики. Пин-код. Серия 19','Смешарики. Пин-Kод. 19-я серия'),'exact')
+        self.assertEqual(title_relation('Любовный напиток №9','Любовный напиток № 9'),'exact')
+        self.assertEqual(title_relation('Плейлист | ЗИМА','Плейлист. Зима'),'exact')
+        self.assertNotEqual(title_key('Температура -2'),title_key('Температура 2'))
+        self.assertNotEqual(title_key('Семь дней+'),title_key('Семь дней'))
+
+    def test_duration_conflict_visible_before_formatting(self):
+        a,b=rows(),rows(formatting=True)
+        b[-1]=(*b[-1][:3],b[-1][3]+3600,*b[-1][4:])
+        s=evidence(a,b)
+        self.assertEqual(s['percent'],100)
+        self.assertEqual(s['differences'][0]['kind'],'duration')
+        self.assertFalse(safe_for_auto(s,contextual=True))
+
+    def test_long_confirmed_film_gap(self):
+        from core.schedule_evidence import auto_evidence
+        a=[(i*7200,normalized(f'Film {i}'),f'Film {i}',i*7200+6540,'','') for i in range(35)]
+        b=[r for i,r in enumerate(a) if i!=10]
+        s=evidence(a,b)
+        self.assertEqual(auto_evidence(s,contextual=True),'gap')
+        self.assertFalse(safe_for_auto(s))
+        b.insert(10,(a[10][0],'other','Other',a[10][3],'',''))
+        self.assertFalse(safe_for_auto(evidence(a,b),contextual=True))
