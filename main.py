@@ -25,6 +25,7 @@ from core.group_routing import GroupRouter, routing_enabled
 from core.export_selection import current_selection, validate_selection, included
 from core.export_cache import ExportCache
 from core.alias_export import AliasExport
+from core.schedule_quality import recommend as recommend_schedule_quality
 from core.recovery import Recovery
 from core.overview import Overview
 from core.quality import Quality
@@ -809,6 +810,14 @@ async def channel_group_body(request):
     if len(body)>65536: raise HTTPException(400,'Слишком большой запрос')
     try: return json.loads(body)
     except (ValueError,TypeError) as exc: raise HTTPException(400,'Некорректный JSON') from exc
+
+@app.post('/api/channel-groups/schedule-quality')
+async def channel_schedule_quality(request: Request):
+    data=await channel_group_body(request)
+    try:
+        return await run_in_threadpool(recommend_schedule_quality,channel_groups,data,settings())
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
 
 @app.post('/api/channel-groups/merge')
 async def merge_channel_groups(request: Request):

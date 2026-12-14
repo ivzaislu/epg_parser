@@ -16,6 +16,7 @@ from core.group_guard import holds
 from core.progress import collection_scope
 from core import pair_evidence
 from core.merge_competition import classify_edges
+from core.schedule_quality import compare_quality
 
 MAX_BATCH=50
 MAX_COMPONENT=8
@@ -257,8 +258,8 @@ def component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,igno
     for u in established:
         for x,y in combinations(u['members'],2):
             if not validate(u,x,u,y): return None
-    # Retain an existing identity rather than replace it with a singleton.
-    # Prefer the established Tricolor primary; otherwise stable group ID.
+    # Retain existing identities and saved priorities; compare quality
+    # only to choose the primary of a newly formed component.
     if established:
         keep=min(established,key=lambda g:(g['members'][0]['source']!='tricolor',g['id']))['id']
         group_order=[keep]+[i for i in ids if i!=keep]
@@ -266,6 +267,9 @@ def component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,igno
     else:
         group_order=sorted(ids,key=lambda i:(groups[i]['members'][0]['source']!='tricolor',i))
         keep=group_order[0];order=group_order
+    quality=compare_quality(db,[next(m for m in members if m['id']==rid) for rid in order],config,now,assignments)
+    if not established: order=quality['order']
+    quality['applied']=not established and quality['reason']=='better_quality'
     try:
         channel_groups._merged_aliases([groups[i] for i in group_order],db)
         channel_groups._union([groups[i] for i in group_order],'tvg_ids')
@@ -274,7 +278,7 @@ def component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,igno
     item=min(items,key=lambda i:(i['schedule']['percent'],i['schedule']['matched'],pair_id(i)))
     s=item['schedule']
     return {'ids':list(ids),'groups':[{'id':i,'revision':groups[i]['revision']} for i in ids],
-            'keep':keep,'priority':order,'name':groups[keep]['name'],
+            'keep':keep,'priority':order,'name':groups[keep]['name'],'schedule_quality':quality,
             'percent':s['percent'],'matched':s['matched'],'exact_percent':s['exact_percent'],
             'format_matches':s['format_matches'],'detail_matches':s.get('detail_matches',0),
             'episode_detail_matches':s.get('episode_detail_matches',0),
@@ -403,6 +407,10 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
                 auto=blocker is None
                 if not identity_blocker(item,groups,config,assignments):
                     observations=pair_evidence.read(db,(a,b),config,now)
+            members={m['id']:m for g in (a,b) for m in g['members']}
+            quality=compare_quality(db,[members[rid] for rid in order],config,now,assignments)
+            if not extension: order=quality['order']
+            quality['applied']=not extension and quality['reason']=='better_quality'
             try:
                 channel_groups._merged_aliases([groups[keep],b if keep==a['id'] else a],db)
                 channel_groups._union([groups[keep],b if keep==a['id'] else a],'tvg_ids')
@@ -413,7 +421,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
                 evidence_kind='renamed_history' if names_relation(a['members'][0],b['members'][0])=='different' else 'name_variant'
             elif evidence_kind=='review' and pair_evidence.supported(s,observations): evidence_kind='history'
             plans.append({'ids':list(ids),'groups':[{'id':i,'revision':groups[i]['revision']} for i in ids],
-                          'keep':keep,'priority':order,'name':groups[keep]['name'],
+                          'keep':keep,'priority':order,'name':groups[keep]['name'],'schedule_quality':quality,
                           'percent':s['percent'],'matched':s['matched'],'exact_percent':s['exact_percent'],
                           'format_matches':s['format_matches'],'detail_matches':s.get('detail_matches',0),
                           'episode_detail_matches':s.get('episode_detail_matches',0),'duration_explained':s.get('duration_explained',{}),'evidence':evidence_kind,'history':pair_evidence.view(observations),'parts_left':s.get('parts_left',0),'parts_right':s.get('parts_right',0),'reason':item['reason'],'fingerprint':item.get('fingerprint'),

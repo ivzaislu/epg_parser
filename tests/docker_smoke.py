@@ -78,7 +78,14 @@ audit=group_post('/api/channel-groups/audit',{})
 assert audit['checked_at'] and len(audit['groups'])==1
 assert audit['groups'][0]['id']=='demo.1'
 assert len(json.loads(get('/api/channel-groups'))['channels'])==1
-assert len(ET.fromstring(get('/epg.xml')).findall('channel'))==2
+alias_xml=ET.fromstring(get('/epg.xml'))
+assert {n.get('id') for n in alias_xml.findall('channel')}=={'demo.1','demo.2','demo-playlist-id'}
+assert alias_xml.find("channel[@id='demo-playlist-id']/display-name").text=='Custom demo'
+def exported_events(root,cid):
+    return [(p.get('start'),p.get('stop'),p.findtext('title')) for p in root.findall('programme') if p.get('channel')==cid]
+assert exported_events(alias_xml,'demo-playlist-id')==exported_events(alias_xml,'demo.2')
+assert exported_events(alias_xml,'demo-playlist-id')
+assert ET.tostring(alias_xml)==ET.tostring(ET.fromstring(gzip.decompress(get('/epg.xml.gz'))))
 restored=group_post('/api/channel-groups/demo.1/split',{'revision':merged['revision']})
 assert len(restored['channels'])==2
 assert next(g for g in restored['channels'] if g['id']=='demo.1')['tvg_ids']==['demo-playlist-id']

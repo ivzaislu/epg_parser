@@ -336,6 +336,24 @@ $('channel-editor-split').onclick=async()=>{
     }catch(e){if(!$('channel-editor').hidden)channelEditorError(e.message);else feedback(e.message)}
     finally{channelEditorBusy=false;$('channel-editor-split').disabled=false;$('channel-editor-save').disabled=false;$('channel-editor-close').disabled=false}
 };
+function qualitySummary(q){
+    if(!q||!q.scores?.length)return 'Недостаточно одинаковых свежих дней для оценки качества.';
+    return q.scores.map(s=>s.id+': '+s.score+' / 100 · покрытие '+s.coverage_percent+'% · описания '+s.description_percent+'% · пропуски '+s.gap_minutes+' мин').join('\n')
+        +'\nРекомендация: '+q.recommended+(q.reason==='comparable_quality'?' (существенного преимущества нет)':'');
+}
+async function loadMergeQuality(draft){
+    const out=$('channel-merge-quality'),save=$('channel-merge-save'),primary=$('channel-merge-primary');
+    out.textContent='Сравнение качества исходных расписаний…';save.disabled=true;primary.disabled=true;
+    try{
+        const q=await (await api('/api/channel-groups/schedule-quality',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({groups:draft.map(g=>({id:g.id,revision:g.revision}))})})).json();
+        if(mergeDraft!==draft||!$('channel-merge-dialog').open)return;
+        const established=draft.some(g=>g.members.length>1);
+        out.textContent=qualitySummary(q)+(established?'\nСуществующие приоритеты сохранены; изменить их можно в редакторе.':'');
+        if(!established&&q.scores.length&&q.recommended)primary.value=q.recommended;
+    }catch(e){if(mergeDraft===draft&&$('channel-merge-dialog').open)out.textContent='Оценка недоступна: '+e.message}
+    finally{if(mergeDraft===draft){save.disabled=false;primary.disabled=draft.some(g=>g.members.length>1)}}
+}
 function mergeError(message){const out=$('channel-merge-error');out.textContent=message;out.hidden=!message}
 function openChannelMerge(groups){
     if(mergeBusy||$('channel-merge-dialog').open)return;
@@ -351,16 +369,18 @@ function openChannelMerge(groups){
     keep.replaceChildren();
     for(const g of established.length?established:mergeDraft){const o=el('option',g.name+' · '+g.id);o.value=g.id;keep.append(o)}
     renderMergePrimary();
-    mergeError('');$('channel-merge-dialog').showModal()
+    mergeError('');$('channel-merge-dialog').showModal();loadMergeQuality(mergeDraft)
 }
 function renderMergePrimary(){
     const select=$('channel-merge-primary'),keep=mergeDraft.find(g=>g.id===$('channel-merge-keep').value);
+    const previous=select.value;
     select.replaceChildren();
     const established=mergeDraft.some(g=>g.members.length>1);
     for(const m of established?keep.members.slice(0,1):mergeDraft.flatMap(g=>g.members)){
         const o=el('option',m.name+' · '+m.id);o.value=m.id;select.append(o)
     }
-    select.disabled=established;
+    if(!established&&[...select.options].some(o=>o.value===previous))select.value=previous;
+    select.disabled=established||$('channel-merge-save').disabled;
 }
 $('channel-merge-keep').onchange=renderMergePrimary;
 $('channel-merge-open').onclick=()=>openChannelMerge([...channelSelection].map(id=>libraryData.find(g=>g.id===id)));
@@ -552,6 +572,7 @@ function renderBatch(){
         check.onchange=()=>{if(check.checked)batchSelected.add(i);else batchSelected.delete(i);batchButtons()};pick.append(check);
         const info=el('td');info.append(el('b',p.name),el('small',p.ids.join(' / ')),el('small','Сохранить: '+p.keep));if(p.combination)info.append(el('small','Объединение групп · '+fmt(p.member_count)+' исходных каналов'));else if(p.extension)info.append(el('small','Расширение группы · добавить '+p.priority[p.priority.length-1]+' в резерв'));if(p.pair_count)info.append(el('small',fmt(p.pair_count)+' подтверждённых сравнений · '+fmt(p.member_count||p.ids.length)+' каналов'));
         const score=el('td');score.append(el('b',fmt(p.percent)+'% · '+fmt(p.matched)+' передач'),el('small',p.priority[0]),el('small',p.auto?(p.evidence==='name_variant'?'Вариант названия подтверждён расписанием':p.evidence==='renamed_history'?'Разные названия подтверждены историей':p.evidence==='component'?'Все участники попарно подтверждены':p.evidence==='history'?'Подтверждено независимыми наблюдениями':p.evidence==='duration_tail_gap'?'Подтверждено: пропуск окончания передачи':p.evidence==='duration_boundary'?'Подтверждено: границы передач':p.evidence==='gap'?'Подтверждено: пробел в данных':p.evidence==='sequence'?'Подтверждено последовательностью и границами':p.evidence==='contextual'?'Подтверждено длительным сравнением':'Строгое совпадение'):'Ручное подтверждение'));if(p.format_matches)score.append(el('small','Точное '+fmt(p.exact_percent)+'% · объяснено '+fmt(p.format_matches)+' различий оформления'));if(p.detail_matches)score.append(el('small','Дополнительные сведения: '+fmt(p.detail_matches)));if(p.episode_detail_matches)score.append(el('small','Совпавшие серии с подзаголовком: '+fmt(p.episode_detail_matches)));if(p.parts_left||p.parts_right)score.append(el('small','Части передач: '+fmt(p.parts_left)+' / '+fmt(p.parts_right)));if(p.history?.count||p.auto_blocker==='history_pending')score.append(el('small','Независимые дни: '+fmt(p.history.count)+' / '+fmt(p.history.required)));if(p.refuted_alternatives)score.append(el('small','Отсеяно альтернатив с другим содержанием или временем: '+fmt(p.refuted_alternatives)));if(!p.auto&&p.auto_blocker)score.append(el('small',autoBlockerLabels[p.auto_blocker]||p.auto_blocker,'duplicate-warning'));if(p.reason==='schedule')score.append(el('small','Найдено по содержанию'));if(p.reason==='variant')score.append(el('small','Вариант названия'));if(p.diagnostic?.sequence_distinct_transitions!==undefined&&p.detail_matches)score.append(el('small','Переходы: '+fmt(p.diagnostic.sequence_distinct_transitions)+' · длительности: '+fmt(p.diagnostic.sequence_duration_bands)+' · покрытие '+fmt(p.diagnostic.sequence_coverage_percent)+'%'));
+        if(p.schedule_quality){const d=el('details');d.append(el('summary',p.schedule_quality.applied?'Основной по качеству EPG':'Оценка качества EPG'),el('small',qualitySummary(p.schedule_quality)));score.append(d)}
         tr.append(pick,info,score);body.append(tr)
     }
     batchButtons();renderBatchReview()

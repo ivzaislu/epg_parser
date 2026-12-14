@@ -629,3 +629,59 @@ class AutoMergeTests(unittest.TestCase):
         report=preview(self.groups,self.config,self.now)
         self.assertEqual(report['refuted_competitors'],0)
         self.assertFalse(report['plans'])
+
+    def test_primary_prefers_richer_fresh_epg_without_changing_identity(self):
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET description='Programme details', category='Documentary' WHERE channel='yandex.1'")
+        p=self.plan()[0]
+        self.assertTrue(p['auto'])
+        self.assertEqual(p['keep'],'tricolor.2')
+        self.assertEqual(p['priority'],['yandex.1','tricolor.2'])
+        q=p['schedule_quality']
+        self.assertTrue(q['applied'])
+        self.assertEqual(q['reason'],'better_quality')
+        self.assertEqual(len(q['days']),2)
+        self.assertEqual({s['id']:s['score'] for s in q['scores']},{'yandex.1':100.0,'tricolor.2':90.0})
+        before=self.store.snapshot(now=self.now)
+        g=apply(self.groups,self.config,self.payload(),self.now)[0]
+        self.assertEqual(g['id'],'tricolor.2')
+        self.assertEqual(g['primary'],'yandex.1')
+        self.assertEqual(self.store.snapshot(now=self.now),before)
+
+    def test_quality_missing_fresh_comparison_does_not_change_fallback(self):
+        from core.schedule_quality import recommend
+        request={'groups':[{'id':'tricolor.2','revision':0},{'id':'yandex.1','revision':0}]}
+        q=recommend(self.groups,request,self.config,self.now)
+        self.assertEqual(q['reason'],'comparable_quality')
+        self.assertEqual(q['recommended'],'tricolor.2')
+        self.put('yandex','1','Same',age=49)
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET description='Programme details' WHERE channel='yandex.1'")
+        q=recommend(self.groups,request,self.config,self.now)
+        self.assertEqual(q['reason'],'insufficient_data')
+        self.assertEqual(q['order'],['tricolor.2','yandex.1'])
+
+    def test_quality_coverage_penalizes_gaps_and_overlap(self):
+        from core.schedule_quality import measurements
+        from zoneinfo import ZoneInfo
+        day='2026-12-13'
+        rows=[(day+'T00:00:00+00:00',day+'T08:00:00+00:00','Description',''),
+              (day+'T07:00:00+00:00',day+'T12:00:00+00:00','',''),
+              (day+'T14:00:00+00:00',day+'T23:00:00+00:00','',''),
+              (day+'T23:00:00+00:00',None,'','')]
+        length,coverage,overlap,count,known,described,categorized=measurements(rows,day,ZoneInfo('UTC'))
+        self.assertEqual((length,coverage,overlap),(24*3600,21*3600,3600))
+        self.assertEqual((count,known,described,categorized),(4,3,1,0))
+
+    def test_quality_of_new_reserve_does_not_override_established_priority(self):
+        self.groups.merge({'groups':[{'id':'tricolor.2','revision':0},{'id':'yandex.1','revision':0}],
+                           'keep':'tricolor.2','priority':['tricolor.2','yandex.1']})
+        self.put('yandex','3','Same')
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET description='Programme details',category='Documentary' WHERE channel='yandex.3'")
+        plans=self.plan()
+        self.assertEqual(len(plans),1)
+        p=plans[0]
+        self.assertEqual(p['priority'],['tricolor.2','yandex.1','yandex.3'])
+        self.assertEqual(p['schedule_quality']['recommended'],'yandex.3')
+        self.assertFalse(p['schedule_quality']['applied'])
