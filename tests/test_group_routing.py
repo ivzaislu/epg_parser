@@ -129,3 +129,78 @@ class RoutingTests(unittest.TestCase):
         stats=report(self.groups,self.cfg,self.cfg['sources'],self.now)
         self.assertEqual(stats['held_groups'],1)
         self.assertEqual(stats['routing']['channel_days'],0)
+
+    def set_export_aliases(self):
+        g=next(g for g in self.groups.all() if g['id']==self.t)
+        return self.groups.update(self.t,{'name':'Unified','revision':g['revision'],
+                  'aliases':['Search only'],'tvg_ids':['epg.example','other.example']})
+
+    def alias_xml(self,targets=None,route=True):
+        from core.alias_export import AliasExport
+        return ET.fromstring(self.store.xml({'yandex','tricolor'},now=self.now,
+            router=GroupRouter(self.groups,self.cfg,self.cfg['sources'],self.now) if route else None,
+            alias_export=AliasExport(self.groups,self.cfg['sources']),
+            picon_url=lambda cid:'https://local.example/'+cid+'.png',
+            channel_filter=lambda cid,s:targets is None or cid in targets))
+
+    def test_alias_export_preserves_originals_and_routed_programmes(self):
+        self.set_export_aliases()
+        self.put(self.y,self.day+timedelta(days=1),'Next reserve')
+        before=self.store.snapshot(now=self.now)
+        root=self.alias_xml()
+        channels={n.get('id'):n for n in root.findall('channel')}
+        self.assertEqual(set(channels),{self.t,self.y,'epg.example','other.example'})
+        self.assertEqual(channels['epg.example'].findtext('display-name'),'Unified')
+        self.assertEqual(channels[self.t].findtext('display-name'),'Name 1')
+        self.assertEqual(channels['epg.example'].find('icon').get('src'),channels[self.t].find('icon').get('src'))
+        def events(cid):
+            return [(p.get('start'),p.get('stop'),p.findtext('title')) for p in root.findall('programme') if p.get('channel')==cid]
+        self.assertEqual(events('epg.example'),events(self.t))
+        self.assertEqual(events('other.example'),events(self.t))
+        self.assertEqual([x[2] for x in events('epg.example')],['Primary','Next reserve'])
+        self.assertEqual(self.store.snapshot(now=self.now),before)
+
+    def test_alias_export_respects_selection_and_disabled_routing(self):
+        self.set_export_aliases()
+        root=self.alias_xml({self.y},route=False)
+        self.assertEqual({n.get('id') for n in root.findall('channel')},{self.y,'epg.example','other.example'})
+        self.assertEqual(root.find("programme[@channel='epg.example']/title").text,'Reserve')
+        self.assertEqual(self.alias_xml(set()).findall('channel'),[])
+        root=self.alias_xml({self.t,self.y},route=False)
+        self.assertEqual(root.find("programme[@channel='epg.example']/title").text,'Primary')
+
+    def test_protected_or_incompatible_group_does_not_export_aliases(self):
+        self.set_export_aliases()
+        with self.store.db() as db:
+            db.execute('INSERT INTO logical_group_holds VALUES (?,?,?)',
+                       (self.t,self.now.isoformat(),'conflict'))
+        self.assertEqual({n.get('id') for n in self.alias_xml().findall('channel')},{self.t,self.y})
+        with self.store.db() as db:
+            db.execute('DELETE FROM logical_group_holds')
+            db.execute("UPDATE channels SET name='Name +2' WHERE id=?",(self.y,))
+        self.assertEqual({n.get('id') for n in self.alias_xml().findall('channel')},{self.t,self.y})
+
+    def test_alias_export_skips_rejected_or_future_internal_ids(self):
+        self.set_export_aliases()
+        with self.store.db() as db:
+            self.groups._set_alias_rejections(db,[self.y],'tvg_id',['epg.example'],True)
+            db.execute("INSERT INTO channels(id,source,name) VALUES ('other.example','other','New source')")
+        self.assertEqual({n.get('id') for n in self.alias_xml().findall('channel')},{self.t,self.y})
+
+    def test_alias_export_cache_updates_for_alias_edits(self):
+        import gzip
+        from core.alias_export import AliasExport
+        from core.export_cache import ExportCache
+        cache=ExportCache(self.store.path,Path(self.store.path).parent/'picons')
+        self.addCleanup(cache.close)
+        def prepare():
+            return ('test',),lambda:self.store.xml({'yandex','tricolor'},now=self.now,
+                 alias_export=AliasExport(self.groups,self.cfg['sources']))
+        before=cache.get(prepare,compressed=False)
+        self.assertNotIn(b'epg.example',before)
+        g=self.set_export_aliases()
+        after=cache.get(prepare,compressed=True)
+        self.assertIn(b'epg.example',gzip.decompress(after))
+        self.assertEqual(gzip.decompress(after),cache.get(prepare,compressed=False))
+        self.groups.update(self.t,{'name':'Unified','revision':g['revision'],'aliases':[],'tvg_ids':[]})
+        self.assertNotIn(b'epg.example',cache.get(prepare,compressed=False))

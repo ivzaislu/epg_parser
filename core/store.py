@@ -121,10 +121,11 @@ class Store:
         with self.db() as c:
             c.execute('UPDATE channels SET name=?,name_verified=1 WHERE id=?',(name,cid))
 
-    def snapshot(self, archive_days=7, now=None, *, router=None, corrected=False):
+    def snapshot(self, archive_days=7, now=None, *, router=None, corrected=False,on_channels=None):
         with self.db() as c:
             c.execute('BEGIN')
             ch=c.execute('SELECT id,source,name,logo FROM channels ORDER BY id').fetchall()
+            if on_channels is not None: on_channels(c,ch)
             cutoff=archive_cutoff(archive_days,now)
             offsets=dict(c.execute('SELECT channel,minutes FROM channel_time_offsets')) if corrected else {}
             # Read enough retained raw data for positive corrections at
@@ -164,27 +165,36 @@ class Store:
         with self.db() as c:
             c.execute('DELETE FROM programmes WHERE start<? AND (stop IS NULL OR stop<=?)',(cutoff,cutoff))
             c.execute('DELETE FROM schedule_updates WHERE NOT EXISTS (SELECT 1 FROM programmes p WHERE p.channel=schedule_updates.channel AND p.day=schedule_updates.day)')
-    def xml(self,enabled,picon_url=None,remote_channel_icons=True,channel_filter=None,archive_days=7,now=None,*,router=None,corrected=True):
-        channels,rows=self.snapshot(archive_days,now,router=router,corrected=corrected); allowed={c[0] for c in channels if c[1] in enabled and (channel_filter is None or channel_filter(c[0],c[1]))}
+    def xml(self,enabled,picon_url=None,remote_channel_icons=True,channel_filter=None,archive_days=7,now=None,*,router=None,corrected=True,alias_export=None):
+        allowed=set(); aliases={}
+        def select(db,channels):
+            allowed.update(c[0] for c in channels if c[1] in enabled and (channel_filter is None or channel_filter(c[0],c[1])))
+            if alias_export is not None: aliases.update(alias_export(db,channels,allowed))
+        channels,rows=self.snapshot(archive_days,now,router=router,corrected=corrected,on_channels=select)
         root=ET.Element('tv',{'generator-info-name':'Modular EPG'})
         for cid,source,name,logo in channels:
-            if cid in allowed:
-                node=ET.SubElement(root,'channel',id=cid)
-                ET.SubElement(node,'display-name').text=name
-                icon=(picon_url(cid) if picon_url else '') or (image_url(logo) if remote_channel_icons else '')
+            if cid not in allowed: continue
+            icon=(picon_url(cid) if picon_url else '') or (image_url(logo) if remote_channel_icons else '')
+            for output_id,output_name in [(cid,name),*aliases.get(cid,[])]:
+                node=ET.SubElement(root,'channel',id=output_id)
+                ET.SubElement(node,'display-name').text=output_name
                 if icon: ET.SubElement(node,'icon',src=icon)
         def stamp(s): return datetime.fromisoformat(s).strftime('%Y%m%d%H%M%S +0000')
-        rows=[r for r in rows if r[0] in allowed]
         for cid,start,stop,title,desc,cat,subtitle,episode,rating,image in rows:
+            if cid not in allowed: continue
+            # Repeat serialized programme metadata only; the database and
+            # normalized/routed timeline are untouched. No extra collection.
             attrs={'channel':cid,'start':stamp(start)}
             if stop: attrs['stop']=stamp(stop)
-            p=ET.SubElement(root,'programme',attrs)
-            ET.SubElement(p,'title',lang='ru').text=title
-            if subtitle: ET.SubElement(p,'sub-title',lang='ru').text=subtitle
-            if desc: ET.SubElement(p,'desc',lang='ru').text=desc
-            if cat: ET.SubElement(p,'category',lang='ru').text=cat
-            if image: ET.SubElement(p,'icon',src=image)
-            if episode: ET.SubElement(p,'episode-num',system='onscreen').text=episode
-            if rating: ET.SubElement(ET.SubElement(p,'rating'),'value').text=rating
+            for output_id in [cid,*(v for v,_ in aliases.get(cid,[]))]:
+                attrs['channel']=output_id
+                p=ET.SubElement(root,'programme',attrs)
+                ET.SubElement(p,'title',lang='ru').text=title
+                if subtitle: ET.SubElement(p,'sub-title',lang='ru').text=subtitle
+                if desc: ET.SubElement(p,'desc',lang='ru').text=desc
+                if cat: ET.SubElement(p,'category',lang='ru').text=cat
+                if image: ET.SubElement(p,'icon',src=image)
+                if episode: ET.SubElement(p,'episode-num',system='onscreen').text=episode
+                if rating: ET.SubElement(ET.SubElement(p,'rating'),'value').text=rating
         ET.indent(root)
         return ET.tostring(root,encoding='utf-8',xml_declaration=True)

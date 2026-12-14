@@ -24,6 +24,7 @@ from core.group_guard import holds, latest_updates
 from core.group_routing import GroupRouter, routing_enabled
 from core.export_selection import current_selection, validate_selection, included
 from core.export_cache import ExportCache
+from core.alias_export import AliasExport
 from core.recovery import Recovery
 from core.overview import Overview
 from core.quality import Quality
@@ -617,7 +618,7 @@ def prepare_export(request):
         router=GroupRouter(channel_groups,cfg,sources,now) if routing_enabled(cfg) else None
         raw=store.xml(sources,lambda cid: export_picon(base,cid),remote_channel_icons=False,
                          channel_filter=lambda cid,source: included(cid,source,active,selection),
-                         archive_days=days,now=now,router=router)
+                         archive_days=days,now=now,router=router,alias_export=AliasExport(channel_groups,sources))
         return raw,router.expires_at if router else None
     return key,build
 
