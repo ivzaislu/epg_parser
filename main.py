@@ -13,6 +13,8 @@ from core.store import Store, archive_cutoff
 from core.channel_groups import ChannelGroups, Conflict as ChannelGroupConflict
 from core.alias_library import report as alias_report, apply as apply_alias_suggestions, accumulate as accumulate_aliases, reject as reject_alias, edit_batch as edit_alias_batch
 from core.channel_lookup import lookup as lookup_channel
+from core.alias_transfer import export as export_aliases, transfer as transfer_aliases, MAX_BYTES as MAX_ALIAS_BYTES
+import csv
 from core.channel_duplicates import scan as scan_channel_duplicates
 from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge, run_periodic, periodic_status, duplicate_diagnostics, periodic_attempt, record_periodic_attempt, idle_readiness
 from core.group_collection import GroupCollection
@@ -726,6 +728,32 @@ def channel_lookup(name: str='',tvg_id: str=''):
     try:
         return lookup_channel(channel_groups,name,tvg_id)
     except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+
+@app.get('/api/channel-groups/aliases/export')
+def channel_alias_export(fmt: str='json'):
+    try:
+        data=export_aliases(channel_groups,fmt)
+        return Response(data,media_type='application/json' if fmt=='json' else 'text/csv',
+                        headers={'Content-Disposition':f'attachment; filename="epg-aliases.{fmt}"'})
+    except ValueError as exc: raise HTTPException(400,str(exc))
+
+@app.post('/api/channel-groups/aliases/import-preview')
+@app.post('/api/channel-groups/aliases/import-apply')
+async def channel_alias_import(request: Request,fmt: str='json',token: str=''):
+    payload=bytearray()
+    async for chunk in request.stream():
+        if len(payload)+len(chunk)>MAX_ALIAS_BYTES: raise HTTPException(413,'Файл больше 4 МиБ')
+        payload.extend(chunk)
+    try:
+        preview=request.url.path.endswith('/import-preview')
+        if not preview:
+            if not re.fullmatch(r'[0-9a-f]{64}',token): raise ValueError('Требуется предварительная проверка')
+            disk_guard(settings())
+        return await run_in_threadpool(transfer_aliases,channel_groups,bytes(payload),fmt,tuple(REGISTRY),
+                                       token=None if preview else token)
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except (ValueError,TypeError,csv.Error,RecursionError) as exc: raise HTTPException(400,str(exc))
+    except StorageFailure as exc: raise HTTPException(503,str(exc))
 
 @app.get('/api/channel-groups/aliases')
 def channel_alias_library():

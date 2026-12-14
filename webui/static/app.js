@@ -716,7 +716,7 @@ $('channel-audit-run').onclick=()=>loadGroupAudit(true);
 $('channel-audit-filter').onchange=()=>{resetListPage('channel-audit');renderGroupAudit()};
 let aliasData=null,aliasBusy=false;
 const aliasSelected=new Map(),aliasDrafts=new Map();
-const aliasOrigins={manual:'Вручную',provider:'Поставщик',merge:'Объединение',legacy:'Неизвестно'};
+const aliasOrigins={manual:'Вручную',provider:'Поставщик',merge:'Объединение',legacy:'Неизвестно',import:'Импорт'};
 function aliasRows(){
     const q=$('channel-alias-query').value.trim().toLowerCase(),filter=$('channel-alias-filter').value;
     const conflicts=new Set((aliasData?.conflicts||[]).flatMap(c=>c.owners));
@@ -869,13 +869,55 @@ $('channel-alias-apply').onclick=async()=>{
     }catch(e){$('channel-alias-status').textContent=e.message}
     finally{aliasBusy=false;renderAliasLibrary()}
 };
+let transferPlan=null,transferFile=null,transferBusy=false;
+const transferLabels={new:'Можно добавить',known:'Уже известно',duplicate:'Повтор в файле',unknown_channel:'Неизвестный канал',changed_members:'Состав группы изменился',missing_member:'Нет участника',rejected:'Ранее отклонено',protected_group:'Защищённая группа',name_conflict:'Конфликт имени',id_conflict:'Конфликт tvg-id',internal_id:'Внутренний ID',limit:'Лимит',accepted_conflict:'Противоречит принятому алиасу'};
+function renderAliasTransfer(){
+    const body=$('alias-transfer-rows');body.replaceChildren();
+    $('alias-transfer-apply').hidden=!transferPlan?.applicable;
+    $('alias-transfer-apply').disabled=transferBusy||aliasBusy||aliasDrafts.size>0;
+    $('alias-transfer-preview').disabled=transferBusy||aliasBusy||!$('alias-transfer-file').files.length;
+    $('alias-transfer-file').disabled=transferBusy;
+    $('alias-transfer-close').disabled=transferBusy;
+    for(const r of paginate('alias-transfer',transferPlan?.rows||[],$('alias-transfer-pager'),renderAliasTransfer)){
+        const tr=el('tr'),info=el('td',r.group_id);info.append(el('small',r.kind+' · '+(r.status==='rejected'?'отказ':'алиас')));
+        tr.append(info,el('td',r.value),el('td',transferLabels[r.result]||r.result));body.append(tr)
+    }
+}
+$('alias-transfer-open').onclick=()=>{$('alias-transfer-panel').hidden=false;renderAliasTransfer()};
+$('alias-transfer-close').onclick=()=>{if(!transferBusy)$('alias-transfer-panel').hidden=true};
+$('alias-transfer-file').onchange=()=>{transferPlan=null;transferFile=null;$('alias-transfer-status').textContent='';resetListPage('alias-transfer');renderAliasTransfer()};
+$('alias-transfer-preview').onclick=async()=>{
+    if(transferBusy||aliasBusy)return;
+    const file=$('alias-transfer-file').files[0];if(!file)return;
+    if(file.size>4*1024*1024){$('alias-transfer-status').textContent='Файл больше 4 МиБ';return}
+    const fmt=file.name.toLowerCase().endsWith('.csv')?'csv':'json';
+    transferPlan=null;transferFile=null;transferBusy=true;renderAliasTransfer();
+    try{
+        const result=await (await api('/api/channel-groups/aliases/import-preview?fmt='+fmt,{method:'POST',body:file})).json();
+        transferFile={file,fmt};transferPlan=result;resetListPage('alias-transfer');
+        $('alias-transfer-status').textContent='Всего '+fmtNumber(result.total)+' · '+Object.entries(result.counts).map(([k,v])=>(transferLabels[k]||k)+': '+v).join(' · ');
+    }catch(e){$('alias-transfer-status').textContent=e.message}
+    finally{transferBusy=false;renderAliasTransfer()}
+};
+function fmtNumber(n){return fmt(n)}
+$('alias-transfer-apply').onclick=async()=>{
+    if(!transferPlan?.applicable||!transferFile||transferBusy||aliasBusy||aliasDrafts.size)return;
+    if(!confirm('Добавить '+transferPlan.applicable+' безопасных записей? Остальные будут пропущены.'))return;
+    transferBusy=true;renderAliasTransfer();
+    try{
+        const result=await (await api('/api/channel-groups/aliases/import-apply?fmt='+transferFile.fmt+'&token='+transferPlan.token,{method:'POST',body:transferFile.file})).json();
+        transferPlan=null;transferFile=null;$('alias-transfer-status').textContent='Импортировано '+result.applied+' записей · каналов '+result.changed_channels;
+        await loadAliasLibrary();await loadChannelLibrary();
+    }catch(e){transferPlan=null;$('alias-transfer-status').textContent=e.message}
+    finally{transferBusy=false;renderAliasTransfer()}
+};
 const channelWorkspaces={list:'channel-list-panel',duplicates:'channel-duplicates-dialog',batch:'channel-batch-dialog',alias:'channel-alias-dialog',conflicts:'channel-alias-dialog',audit:'channel-audit-dialog'};
 let channelWorkspace='list';
 const channelPositions=new Map();
 function switchChannelWorkspace(next){
     if(!Object.hasOwn(channelWorkspaces,next))return false;
     if(channelWorkspace===next)return true;
-    if(channelEditorBusy||mergeBusy||duplicateBusy||batchBusy||aliasBusy||auditBusy)return false;
+    if(channelEditorBusy||mergeBusy||duplicateBusy||batchBusy||aliasBusy||auditBusy||transferBusy)return false;
     if(!$('channel-editor').hidden){closeChannelEditor();if(!$('channel-editor').hidden)return false}
     channelPositions.set(channelWorkspace,window.scrollY);
     channelWorkspace=next;

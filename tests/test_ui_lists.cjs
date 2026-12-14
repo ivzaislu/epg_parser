@@ -66,7 +66,7 @@ const buttons=Object.keys(panels).map(workspace=>({dataset:{workspace},setAttrib
 nodes['channel-workspace-tabs']={querySelectorAll:()=>buttons};
 let y=120;
 const context={channelWorkspaces:panels,channelWorkspace:'list',channelPositions:new Map(),$:id=>nodes[id],
-    channelEditorBusy:false,mergeBusy:false,duplicateBusy:false,batchBusy:false,aliasBusy:false,auditBusy:false,
+    channelEditorBusy:false,mergeBusy:false,duplicateBusy:false,batchBusy:false,aliasBusy:false,auditBusy:false,transferBusy:false,
     closeChannelEditor:()=>{},window:{get scrollY(){return y},scrollTo:(x,v)=>{y=v}}};
 const switchView=vm.runInNewContext(switchSource+';switchChannelWorkspace',context);
 assert.equal(switchView('alias'),true);
