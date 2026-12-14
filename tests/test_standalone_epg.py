@@ -89,6 +89,10 @@ class StandaloneTests(unittest.TestCase):
         raw=b'#EXTM3U\n#EXTINF:-1 tvg-id="yandex.1",News\nhttps://example.invalid/stream\n'
         pid=self.library.save('IPTV',raw,parse(raw)['token'])['id']
         self.iptv.update(pid,{'archive_days':0,'forward_days':5,'revision':0},self.config)
+        # Both independent raw channels are named News. The exact ID is
+        # deliberately not auto-matched when a second group owns the name.
+        self.assertEqual(demands(self.iptv,self.config,self.config['sources'],self.epg),{self.a:3})
+        self.matches.edit(pid,dict(index=1,action='bind',group_id=self.a,revision=0,expected=None))
         self.assertEqual(demands(self.iptv,self.config,self.config['sources'],self.epg),{self.a:6})
         self.assertEqual(self.library.original(pid),raw)
         self.config['sources']['yandex']['enabled']=False

@@ -1048,7 +1048,7 @@ async function loadIptvProfile(){
         $('iptv-gzip-link').href='/epg/iptv/'+encodeURIComponent(id)+'.xml.gz';
         $('iptv-epg-archive').value=p.options.archive_days;$('iptv-epg-forward').value=p.options.forward_days;
         const q=p.quality;
-        $('iptv-quality-summary').textContent=q?'Ближайшие '+q.window_hours+' ч · '+Object.entries(q.counts).map(([k,v])=>(iptvQualityLabels[k]||k)+': '+fmt(v)).join(' · ')+' · Не включено записей: '+fmt(q.not_exported_entries):'';
+        $('iptv-quality-summary').textContent=q?'Ближайшие '+q.window_hours+' ч · '+Object.entries(q.counts).map(([k,v])=>(iptvQualityLabels[k]||k)+': '+fmt(v)).join(' · ')+' · Не включено записей: '+fmt(q.not_exported_entries)+(q.horizon_counts?' · Вся глубина ('+q.horizon_hours+' ч): '+Object.entries(q.horizon_counts).map(([k,v])=>(iptvQualityLabels[k]||k)+': '+fmt(v)).join(' · ')+' · Выбор более полного дня: '+fmt(q.coverage_routed_ids)+' ID':''):'';
         $('iptv-epg-summary').textContent='Подобрано '+fmt(p.channels)+' уникальных ID · архив доступен до '+p.options.effective_archive_days+' дн. · '+Object.entries(p.counts).map(([k,v])=>(iptvProfileLabels[k]||iptvMatchLabels[k]||k)+': '+fmt(v)).join(' · ');
     }catch(e){if(id===iptvViewId){resetIptvProfile();$('iptv-match-summary').textContent=e.message}}
 }
@@ -1099,7 +1099,7 @@ async function openStandalone(id,force=false){
         $('standalone-search').value='';$('standalone-editor').hidden=false;
         const links=$('standalone-links');links.replaceChildren();
         standaloneLink(links,'XMLTV',p.xml_url,'/epg/profiles/'+id+'.xml');standaloneLink(links,'XMLTV.GZ',p.gzip_url,'/epg/profiles/'+id+'.xml.gz');
-        $('standalone-summary').textContent='В сохранённой выдаче: '+fmt(p.channels)+' · '+Object.entries(p.quality.counts).map(([k,v])=>k+': '+fmt(v)).join(' · ');
+        $('standalone-summary').textContent='В сохранённой выдаче: '+fmt(p.channels)+' · '+Object.entries(p.quality.counts).map(([k,v])=>(iptvQualityLabels[k]||k)+': '+fmt(v)).join(' · ')+(p.quality.horizon_counts?' · Вся глубина ('+p.quality.horizon_hours+' ч): '+Object.entries(p.quality.horizon_counts).map(([k,v])=>(iptvQualityLabels[k]||k)+': '+fmt(v)).join(' · '):'');
         renderStandalone();standaloneStatus('');
     }catch(e){standaloneStatus(e.message)}
     finally{standaloneBusy=false}
@@ -1128,7 +1128,11 @@ function renderStandalone(){
     for(const r of standaloneDraft.values()){
         const tr=el('tr'),info=el('td'),id=el('td'),state=el('td'),actions=el('td'),input=el('input'),remove=el('button','Убрать','secondary');
         info.append(el('b',r.name),el('small',r.group_id));input.value=r.output_id;input.maxLength=200;input.setAttribute('aria-label','Выходной ID '+r.name);input.oninput=()=>{r.output_id=input.value;standaloneDirty=true};id.append(input);
-        state.append(el('span',labels[r.status]||r.status));if(r.quality)state.append(el('small',fmt(r.quality.coverage_percent)+'% покрытия · '+r.quality.status));
+        state.append(el('span',labels[r.status]||r.status));if(r.quality){
+            const q=r.quality;state.append(el('small',fmt(q.coverage_percent)+'% покрытия · '+(iptvQualityLabels[q.status]||q.status)));
+            if(q.horizon)state.append(el('small','Вся глубина: '+fmt(q.horizon.coverage_percent)+'% · свежие '+fmt(q.horizon.fresh_coverage_percent)+'%'));
+            if(q.coverage_choices?.length)state.append(el('small','Более полный день: '+q.coverage_choices.map(c=>c.day+' · '+c.to).join('; ')));
+        }
         remove.type='button';remove.onclick=()=>{if(standaloneBusy)return;standaloneDraft.delete(r.group_id);standaloneDirty=true;renderStandalone()};actions.append(remove);
         const g=byId.get(r.group_id);
         if(r.status==='stale'&&g&&standaloneEligible(g)){
@@ -1311,6 +1315,8 @@ function renderPlaylist(){
             const q=profile.quality;
             target.append(el('small',(iptvQualityLabels[q.status]||q.status)+' · покрытие '+q.coverage_percent+'% · свежие '+q.fresh_coverage_percent+'%'));
             target.append(el('small','Пропуски '+q.gap_minutes+' мин · '+(iptvQualityLabels[q.freshness]||q.freshness)+(q.reserve_used?' · резерв':'')+(q.missing_stops?' · без окончания: '+q.missing_stops:'')));
+            if(q.horizon)target.append(el('small','Вся глубина: '+q.horizon.coverage_percent+'% · свежие '+q.horizon.fresh_coverage_percent+'%'));
+            if(q.coverage_choices?.length)target.append(el('small','Более полный свежий день: '+q.coverage_choices.map(c=>c.day+' · '+c.to+' (+ '+fmt(c.gain_minutes)+' мин)').join('; ')));
         }
         if(!match?.binding?.name&&match?.selected){const c=match.candidates.find(c=>c.id===match.selected);if(c)target.append(el('small',c.name))}
         if(iptvViewId){const b=el('button',match?.binding?'Изменить':'Выбрать','secondary');b.type='button';b.disabled=iptvBusy||!iptvMatchData;b.onclick=()=>editPlaylistMatch(r);target.append(b)}

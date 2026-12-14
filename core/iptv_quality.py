@@ -79,20 +79,34 @@ def measure(rows,provenance,begin,end,primary):
                 sources=sorted(sources),reserve_used=reserve,last_update=min(stamps) if stamps else None)
 
 
-def attach(report,rows,provenance,now,until):
-    end=min(now+timedelta(hours=24),datetime.fromisoformat(until))
+def attach(report,rows,provenance,now,until,coverage_choices=None):
+    horizon_end=datetime.fromisoformat(until)
+    end=min(now+timedelta(hours=24),horizon_end)
+    choices=defaultdict(list)
+    for (cid,day),choice in sorted((coverage_choices or {}).items()):
+        if datetime.fromisoformat(choice['window_end'])>now and datetime.fromisoformat(choice['window_start'])<horizon_end:
+            choices[cid].append({'day':day,**choice})
     by_source=defaultdict(list)
     for r in rows: by_source[r[0]].append(r)
-    metrics={}; counts=Counter()
+    metrics={}; counts=Counter(); horizon_counts=Counter(); cached={}
     for r in report['rows']:
         if r['status']!='ready': continue
-        q=measure(by_source[r['source_id']],provenance,now,end,r['primary_id'])
-        metrics[r['output_id']]=q;counts[q['status']]+=1
+        cid=r['source_id']; k=(cid,r['primary_id'])
+        if k not in cached:
+            q=measure(by_source[cid],provenance,now,end,r['primary_id'])
+            horizon=q.copy() if end==horizon_end else measure(by_source[cid],provenance,now,horizon_end,r['primary_id'])
+            q={**q,'horizon':horizon,'coverage_choices':choices[cid]}
+            cached[k]=q
+        q=cached[k]
+        metrics[r['output_id']]=q;counts[q['status']]+=1;horizon_counts[q['horizon']['status']]+=1
     for r in report['rows']:
         r['quality']=metrics.get(r['output_id']) if r['status'] in ('ready','duplicate') else None
     report['quality']={'checked_at':now.isoformat(),'window_end':end.isoformat(),
                        'window_hours':round((end-now).total_seconds()/3600,2),
                        'counts':dict(counts),'checked_ids':len(metrics),
+                       'horizon_end':horizon_end.isoformat(),'horizon_hours':round((horizon_end-now).total_seconds()/3600,2),
+                       'horizon_counts':dict(horizon_counts),
+                       'coverage_routed_ids':sum(bool(q['coverage_choices']) for q in metrics.values()),
                        'total_entries':len(report['rows']),
                        'not_exported_entries':sum(r['status'] not in ('ready','duplicate') for r in report['rows'])}
     return report

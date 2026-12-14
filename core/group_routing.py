@@ -13,12 +13,32 @@ from core.group_guard import holds
 from core.channel_time_versions import compatible
 
 
+def day_coverage(rows,day,tz):
+    """Known programme intervals clipped to the local broadcast day."""
+    start=datetime.fromisoformat(day).replace(tzinfo=tz)
+    end=start+timedelta(days=1)
+    lo,hi=start.timestamp(),end.timestamp()
+    intervals=[]
+    for r in rows:
+        try:
+            a=datetime.fromisoformat(r[1]); b=datetime.fromisoformat(r[2]) if r[2] else None
+            if a.tzinfo is None or b is None or b.tzinfo is None: continue
+            left,right=max(lo,a.timestamp()),min(hi,b.timestamp())
+            if right>left: intervals.append((left,right))
+        except (ValueError,TypeError,OverflowError): continue
+    covered=0; last=lo
+    for left,right in sorted(intervals):
+        covered+=max(0,right-max(last,left))
+        last=max(last,right)
+    return covered,hi-lo
+
+
 def routing_enabled(config):
     return config.get('group_routing',True) is True
 
 
 class GroupRouter:
-    def __init__(self,groups,config,known_sources,now=None,targets=None,*,measure=False):
+    def __init__(self,groups,config,known_sources,now=None,targets=None,*,measure=False,prefer_complete=False):
         self.groups=groups
         self.config=config
         self.known=set(known_sources)
@@ -26,6 +46,8 @@ class GroupRouter:
         self.targets=None if targets is None else set(targets)
         self.expires_at=None
         self.measure=measure
+        self.prefer_complete=prefer_complete
+        self.coverage_choices={}
         self.metrics={}
         self.trace=False
         self.origins={}
@@ -38,6 +60,7 @@ class GroupRouter:
     def __call__(self,db,channels,rows):
         # Called inside the same read transaction as the raw snapshot.
         self.metrics={'channel_days':0,'from_other_id':0,'from_reserve':0,'own_unverified':0}
+        self.coverage_choices={}
         held=holds(db)
         groups=[g for g in self.groups._list(db) if len(g['members'])>1 and g['id'] not in held and compatible(g['members'])]
         if not groups:
@@ -80,6 +103,8 @@ class GroupRouter:
                         updates[cid,day]=value
                 except (TypeError,ValueError):
                     continue
+        quality_allowed={}
+        coverage_cache={}
         for target in sorted(targets):
             own=day_rows.get(target,{})
             if target not in local:
@@ -95,7 +120,15 @@ class GroupRouter:
                 if other_cfg['timezone']!=cfg['timezone']: continue
                 if other==source and other_scope!=scope: continue
                 members.append(rid)
-            today=self.now.astimezone(ZoneInfo(cfg['timezone'])).date().isoformat()
+            tz=ZoneInfo(cfg['timezone'])
+            today=self.now.astimezone(tz).date().isoformat()
+            g=by_group[target]
+            prefer=False
+            if self.prefer_complete and not any(m.get('missing') or m.get('time_offset_minutes') for m in g['members']):
+                # Lazy import avoids the group_quality -> group_routing dependency.
+                from core.group_quality import policy
+                if g['id'] not in quality_allowed: quality_allowed[g['id']]=policy(db,g)[0]
+                prefer=quality_allowed[g['id']]
             days=set(own)
             for rid in members: days.update(day_rows.get(rid,{}))
             for day in sorted(days):
@@ -110,7 +143,24 @@ class GroupRouter:
                         stamp=updates[rid,day]
                         self._expire(stamp,hours)
                         if self.now<stamp+timedelta(hours=hours): fresh.append(rid)
-                    if fresh: selected=fresh[0]
+                    if fresh:
+                        selected=fresh[0]
+                        if prefer and len(fresh)>1:
+                            def coverage(rid):
+                                k=(rid,day,cfg['timezone'])
+                                if k not in coverage_cache: coverage_cache[k]=day_coverage(day_rows[rid][day],day,tz)
+                                return coverage_cache[k]
+                            baseline,length=coverage(selected)
+                            best=max(fresh,key=lambda rid:coverage(rid)[0])
+                            gain=coverage(best)[0]-baseline
+                            # Stay with the established priority for small
+                            # differences. Never combine programmes within a day.
+                            if best!=selected and gain>=max(1800,.05*length):
+                                boundary=datetime.fromisoformat(day).replace(tzinfo=tz)
+                                self.coverage_choices[target,day]={'from':selected,'to':best,'gain_minutes':round(gain/60,1),
+                                    'window_start':boundary.astimezone(timezone.utc).isoformat(),
+                                    'window_end':(boundary+timedelta(days=1)).astimezone(timezone.utc).isoformat()}
+                                selected=best
                     elif valid: selected=max(valid,key=lambda rid:updates[rid,day])
                 elif valid:
                     selected=valid[0]

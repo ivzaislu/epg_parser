@@ -99,10 +99,10 @@ class PlaylistEPG:
     def report(self,pid,config,known,now=None):
         now=(now or datetime.now(timezone.utc)).astimezone(timezone.utc)
         context,_,rows,_=self._snapshot(pid,config,known,now,quality=True)
-        return attach(context['report'],rows,context['provenance'],now,context['until'])
+        return attach(context['report'],rows,context['provenance'],now,context['until'],context.get('coverage_choices',{}))
 
     def _snapshot(self,pid,config,known,now,*,quality=False):
-        router=GroupRouter(self.matches.groups,config,known,now) if routing_enabled(config) else None
+        router=GroupRouter(self.matches.groups,config,known,now,prefer_complete=True) if routing_enabled(config) else None
         if router is not None: router.trace=quality
         context={}
         def select(db,channels):
@@ -121,6 +121,7 @@ class PlaylistEPG:
                 state,stamp=origin_status(cid,source,day,context['local'],context['updates'],now)
                 provenance[cid,start]=(source,state,stamp)
             context['provenance']=provenance
+            context['coverage_choices']=router.coverage_choices if router is not None else {}
             return result
         channels,rows=self.store.snapshot(int(config.get('archive_days',7)),now,
                                          router=routed if quality else router,corrected=True,on_channels=select)

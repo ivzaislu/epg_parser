@@ -216,3 +216,42 @@ class ProfileTests(unittest.TestCase):
         pid=self.playlist('tvg-id="shared",News','tvg-id="shared",Sports')
         self.bind(pid,1,'yandex.1');self.bind(pid,2,'tricolor.2')
         self.assertEqual(demands(self.epg,self.cfg,self.cfg['sources']),{})
+
+    def test_profile_prefers_full_fresh_day_only_with_auto_quality(self):
+        self.full_day('yandex.1','News',0)
+        self.full_day('yandex.1','News',1)
+        self.put('tricolor.4','News',0,'Partial primary')
+        self.put('tricolor.4','News',1,'Partial tomorrow')
+        g=self.groups.merge({'groups':[{'id':'tricolor.4','revision':0},{'id':'yandex.1','revision':0}],
+                             'keep':'tricolor.4','priority':['tricolor.4','yandex.1']})
+        pid=self.playlist('tvg-id="client.news",News')
+        self.bind(pid,1,g['id'],g['revision'])
+        self.epg.update(pid,dict(archive_days=0,forward_days=1,revision=0),self.cfg)
+        self.assertEqual(self.quality_report(pid)['rows'][0]['quality']['coverage_percent'],50)
+        updated=self.groups.update(g['id'],dict(name=g['custom_name'],aliases=g['aliases'],tvg_ids=g['tvg_ids'],
+                                   revision=g['revision'],priority=['tricolor.4','yandex.1'],auto_quality=True))
+        q=self.quality_report(pid)['rows'][0]['quality']
+        self.assertEqual(q['coverage_percent'],100)
+        self.assertEqual(q['sources'],['yandex.1'])
+        self.assertTrue(q['reserve_used'])
+        self.assertEqual(len([c for c in q['coverage_choices'] if c['day']>=self.now.date().isoformat()]),2)
+        self.assertEqual(next(v for v in self.groups.all() if v['id']==g['id'])['primary'],'tricolor.4')
+        self.assertEqual({p.findtext('title') for p in self.xml(pid).findall('programme')},{'Day 0','Day 1'})
+        with self.store.db() as db:
+            db.execute("UPDATE schedule_updates SET updated_at=? WHERE channel='yandex.1'",((self.now-timedelta(hours=49)).isoformat(),))
+        q=self.quality_report(pid)['rows'][0]['quality']
+        self.assertEqual(q['coverage_choices'],[])
+        self.assertEqual(q['coverage_percent'],50)
+
+    def test_full_horizon_reports_future_gaps_separately(self):
+        pid=self.playlist('tvg-id="yandex.1",News')
+        self.full_day('yandex.1','News',0)
+        self.full_day('yandex.1','News',1)
+        self.epg.update(pid,dict(archive_days=0,forward_days=3,revision=0),self.cfg)
+        report=self.quality_report(pid)
+        q=report['rows'][0]['quality']
+        self.assertEqual(q['status'],'complete')
+        self.assertEqual(q['horizon']['status'],'incomplete')
+        self.assertEqual(report['quality']['horizon_hours'],84)
+        self.assertEqual(report['quality']['horizon_counts'],{'incomplete':1})
+        self.assertLess(q['horizon']['coverage_percent'],100)
