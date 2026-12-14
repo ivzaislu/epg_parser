@@ -517,6 +517,84 @@ def duration_context(rows,index,raw):
             'last_compared':index==len(rows)-1,'last_available':rows[index]==raw[-1]}
 
 
+def sequence_metrics(a,b,good):
+    """Measure an observed common timeline without filling any gaps.
+
+    Count diverse transitions on BOTH providers, using the less informative
+    side as a bound. Repeated slots and a uniform hourly cadence alone cannot
+    constitute independent contextual evidence.
+    """
+    close=0; transitions=0; left_changes=set(); right_changes=set()
+    bands_left=set(); bands_right=set(); anchor_days=set()
+    coverage=0; previous=None; last=None; largest=0
+    begin=max(a[0][0],b[0][0]) if a and b else 0
+    end=min(a[-1][0],b[-1][0]) if a and b else begin
+    for i,j in good:
+        x,y=a[i],b[j]
+        if duration(x) is None or duration(y) is None:
+            previous=None
+            continue
+        delta=max(abs(x[0]-y[0]),abs(x[3]-y[3]))
+        largest=max(largest,delta)
+        if delta>60 or duration_ok(x,y) is not True:
+            previous=None
+            continue
+        close+=1
+        bands_left.add(round(duration(x)/300))
+        bands_right.add(round(duration(y)/300))
+        if title_relation(x[2],y[2]) in ('exact','episode_detail'):
+            anchor_days.add(datetime.fromtimestamp(max(x[0],y[0]),timezone.utc).date())
+        # Union of actual intersecting intervals; clip to the common span.
+        lo=max(begin,x[0],y[0]); hi=min(end,x[3],y[3])
+        if hi>lo:
+            coverage+=max(0,hi-max(lo,last if last is not None else begin))
+            last=max(hi,last if last is not None else begin)
+        # Compare base programme names rather than counting consecutive
+        # episodes of a single repeating cycle as different transitions.
+        lx,ry=content_key(title_parts(x[2])[0]),content_key(title_parts(y[2])[0])
+        if previous is not None:
+            pi,pj,pl,pr=previous
+            if (i==pi+1 and j==pj+1
+                    and abs(x[0]-a[pi][3])<=120 and abs(y[0]-b[pj][3])<=120):
+                transitions+=1
+                if pl!=lx: left_changes.add((pl,lx))
+                if pr!=ry: right_changes.add((pr,ry))
+        previous=(i,j,lx,ry)
+    return {'sequence_close_count':close,'sequence_transitions':transitions,
+            'sequence_distinct_transitions':min(len(left_changes),len(right_changes)),
+            'sequence_duration_bands':min(len(bands_left),len(bands_right)),
+            'sequence_coverage_percent':round(100*coverage/(end-begin),3) if end>begin else 0,
+            'sequence_max_boundary_delta_seconds':largest,
+            'sequence_anchor_days':len(anchor_days)}
+
+
+def sequence_proof(s,*,fresh=False):
+    """An additional initial-merge path for verified SAME channel names.
+
+    Only completely aligned, diverse, uncollapsed sequences qualify. A
+    separate shorter but still substantial fresh subwindow is allowed only
+    when the full window already passes the stronger test.
+    """
+    matched=s['matched']
+    return (s['status']=='strong' and s['percent']==100
+            and not s['shift'] and not s['conflicts'] and not s.get('duration_explained')
+            and not s.get('parts_left') and not s.get('parts_right') and not s.get('inferred_blocks')
+            and not s['unmatched_left'] and not s['unmatched_right']
+            and s['left_count']==s['right_count']==matched
+            and s['duration_known']==s['duration_agree']==matched
+            and s['overlap_hours']>=(36 if fresh else 72)
+            and matched>=(40 if fresh else 80)
+            and s.get('anchor_count',0)>=(6 if fresh else 12)
+            and s.get('anchor_distinct',0)>=(4 if fresh else 6)
+            and s.get('sequence_anchor_days',0)>=2
+            and s.get('sequence_close_count',0)*100>=matched*98
+            and s.get('sequence_transitions',0)*100>=(matched-1)*90
+            and s.get('sequence_distinct_transitions',0)>=(8 if fresh else 12)
+            and s.get('sequence_duration_bands',0)>=6
+            and s.get('sequence_coverage_percent',0)>=90
+            and s.get('sequence_max_boundary_delta_seconds',float('inf'))<=120)
+
+
 def analyse(left,right,exact,*,window_end=None):
     raw_left,raw_right=len(left),len(right)
     # Range alignment precedes generic repeated-title block alignment.
@@ -595,7 +673,7 @@ def analyse(left,right,exact,*,window_end=None):
     if conflicts and status=='strong': status='uncertain'
     offsets=sorted(abs(a[i][0]-b[j][0]) for i,j in good)
     unmatched_durations=[duration(r) for r in unmatched_a+unmatched_b]
-    return {**exact,'status':status,'exact_percent':exact['percent'],'percent':percent,
+    return {**exact,**sequence_metrics(a,b,good),'status':status,'exact_percent':exact['percent'],'percent':percent,
             'matched':len(good),'left_count':len(a),'right_count':len(b),
             'overlap_hours':round(span/3600,1),'distinct':distinct,
             'format_matches':format_matches,'detail_matches':detail_matches,
@@ -651,6 +729,7 @@ def auto_evidence(s,*,contextual=False):
         return 'review'
     if not s.get('detail_matches',0) and not left and not right: return 'strict'
     if not contextual: return 'review'
+    if sequence_proof(s): return 'sequence'
     # Sparse film schedules are unfairly penalized by event counts. Allow
     # one confirmed gap (at most an hour and 2% of the common period) when
     # the remaining records have especially strong independent anchors.

@@ -8,7 +8,7 @@ from collections import Counter
 from itertools import combinations
 from datetime import datetime,timedelta,timezone
 from core.channel_duplicates import scan,normalized,shift,quality_base,read_events,compare,name_family
-from core.schedule_evidence import safe_for_auto, auto_evidence, analyse
+from core.schedule_evidence import safe_for_auto, auto_evidence, analyse, sequence_proof
 from core.group_audit import contiguous
 from zoneinfo import ZoneInfo
 from core.channel_groups import Conflict
@@ -82,7 +82,8 @@ def auto_blocker(item,groups,config,assignments,db,now,*,extension=False):
     def qualifies(s):
         if relation=='variant': return variant_proof(s) or (not extension and renamed_proof(s,observations))
         if relation=='different': return not extension and renamed_proof(s,observations)
-        return safe_for_auto(s,contextual=True) or pair_evidence.supported(s,observations)
+        kind=auto_evidence(s,contextual=True)
+        return (kind!='review' and (not extension or kind!='sequence')) or pair_evidence.supported(s,observations)
     if not qualifies(s):
         if relation=='different': return 'renamed_pending' if variant_proof(s) else 'renamed_schedule'
         if relation=='variant': return 'variant_schedule'
@@ -119,10 +120,11 @@ def auto_blocker(item,groups,config,assignments,db,now,*,extension=False):
         fresh.append(days)
     days=contiguous(fresh[0]&fresh[1])
     if len(days)<2: return 'fresh_overlap'
-    if archive:
+    sequence=relation=='same' and not extension and auto_evidence(s,contextual=True)=='sequence'
+    if archive or sequence:
         x,y=(read_events(db,m['id'],start,end,details=True,days=days) for m in (ma,mb))
         proof=analyse(x,y,compare([r[:3] for r in x],[r[:3] for r in y]),window_end=end.timestamp())
-        if not qualifies(proof): return 'fresh_overlap'
+        if not (qualifies(proof) or (sequence and sequence_proof(proof,fresh=True))): return 'fresh_overlap'
     return None
 
 
@@ -259,9 +261,11 @@ def diagnostic_metrics(s):
     fields=('left_count','right_count','duration_known','duration_agree','duration_explained',
             'conflicts','unmatched_left','unmatched_right','unmatched_seconds','missing_intervals_only',
             'anchor_count','anchor_distinct','distinct','median_start_delta_seconds','p95_start_delta_seconds',
-            'inferred_blocks','raw_left_count','raw_right_count')
+            'inferred_blocks','raw_left_count','raw_right_count',
+            'sequence_close_count','sequence_transitions','sequence_distinct_transitions',
+            'sequence_duration_bands','sequence_coverage_percent','sequence_max_boundary_delta_seconds','sequence_anchor_days')
     return {**{k:s.get(k) for k in fields},
-            'differences':s.get('differences',[])[:12]}
+            'differences':s.get('differences',[])[:24]}
 
 
 def preview(channel_groups,config,now=None,*,db=None,record=False):

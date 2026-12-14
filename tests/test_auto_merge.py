@@ -493,3 +493,38 @@ class AutoMergeTests(unittest.TestCase):
         p=self.plan()[0]
         self.assertFalse(p['auto'])
         self.assertEqual(p['auto_blocker'],'fresh_overlap')
+
+
+    def test_sequence_requires_same_verified_name_and_fresh_subwindow(self):
+        for source,cid in [('yandex','1'),('tricolor','2')]:
+            for delta in (-2,-1,0,1):
+                day=self.now.date()+timedelta(days=delta)
+                start=datetime.combine(day,datetime.min.time(),timezone.utc)
+                events=[]
+                for i in range(48):
+                    n=(delta+2)*48+i
+                    title=f'Цикл {n%13}'
+                    if source=='yandex' and n%10: title+=f'. Выпуск {n}'
+                    stop=start+timedelta(minutes=[15,20,25,30,35,45,55,15][i%8])
+                    events.append(Programme(start,title,stop))
+                    start=stop
+                self.store.put(source,Channel(cid,'Same',name_verified=True),day,events,
+                               cache_scope=collection_scope(self.config['sources'][source]))
+            with self.store.db() as db:
+                db.execute('UPDATE schedule_updates SET updated_at=? WHERE channel=?',((self.now-timedelta(hours=1)).isoformat(),source+'.'+cid))
+                db.execute('UPDATE schedule_updates SET updated_at=? WHERE channel=? AND day<?',
+                           ((self.now-timedelta(hours=72)).isoformat(),source+'.'+cid,self.now.date().isoformat()))
+        p=self.plan()[0]
+        self.assertTrue(p['auto'])
+        self.assertEqual(p['evidence'],'sequence')
+        request=self.payload()
+        with self.store.db() as db:
+            db.execute("UPDATE schedule_updates SET updated_at=? WHERE channel='yandex.1' AND day=?",((self.now-timedelta(hours=72)).isoformat(),self.now.date().isoformat()))
+        self.assertFalse(self.plan()[0]['auto'])
+        with self.assertRaises(Conflict): apply(self.groups,self.config,request,self.now)
+        with self.store.db() as db:
+            db.execute("UPDATE schedule_updates SET updated_at=? WHERE channel='yandex.1'",((self.now-timedelta(hours=1)).isoformat(),))
+            db.execute("UPDATE channels SET name='Other name' WHERE id='yandex.1'")
+        # A renamed channel may not be found at all without enough exact
+        # fingerprints; if found, the sequence may not authorize a merge.
+        self.assertFalse(any(p['auto'] for p in self.plan()))

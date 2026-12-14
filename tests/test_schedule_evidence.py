@@ -387,3 +387,49 @@ class ScheduleEvidenceTests(unittest.TestCase):
         self.assertEqual(s['detail_matches'],48)
         self.assertEqual(s['anchor_count'],0)
         self.assertFalse(safe_for_auto(s,contextual=True))
+
+
+    def test_diverse_aligned_sequence_with_few_exact_anchors(self):
+        from core.schedule_evidence import auto_evidence,sequence_proof
+        a=[];b=[];start=0
+        for i in range(120):
+            seconds=[20,25,30,35,40,45,50,55][i%8]*60
+            title=f'Цикл передач {i%13}'
+            detailed=title if i%8==0 else title+f'. Выпуск о городе {i}'
+            a.append((start,normalized(title),title,start+seconds,'',''))
+            b.append((start,normalized(detailed),detailed,start+seconds,'',''))
+            start+=seconds
+        s=evidence(a,b)
+        self.assertEqual(s['anchor_count'],15)
+        self.assertEqual(s['sequence_distinct_transitions'],13)
+        self.assertEqual(s['sequence_duration_bands'],8)
+        self.assertEqual(s['sequence_coverage_percent'],100)
+        self.assertEqual(auto_evidence(s,contextual=True),'sequence')
+        self.assertFalse(safe_for_auto(s))
+        self.assertFalse(sequence_proof(evidence(a[:64],b[:64])))
+        self.assertTrue(sequence_proof(evidence(a[:64],b[:64]),fresh=True))
+        c=list(b);c[60]=(*c[60][:1],'other','Other',*c[60][3:])
+        self.assertFalse(sequence_proof(evidence(a,c)))
+        c=list(b);c[60]=(*c[60][:3],None,*c[60][4:])
+        self.assertFalse(sequence_proof(evidence(a,c)))
+        c=list(b);c[60]=(*c[60][:3],c[60][3]-180,*c[60][4:])
+        self.assertFalse(sequence_proof(evidence(a,c)))
+
+    def test_uniform_cadence_or_repeated_single_cycle_is_not_sequence_proof(self):
+        from core.schedule_evidence import sequence_proof
+        a=[];b=[]
+        for i in range(100):
+            title=f'Цикл {i%13}'
+            detailed=title if i%8==0 else title+'. Описание'
+            a.append((i*3600,normalized(title),title,(i+1)*3600,'',''))
+            b.append((i*3600,normalized(detailed),detailed,(i+1)*3600,'',''))
+        self.assertFalse(sequence_proof(evidence(a,b)))
+        a=[];b=[];start=0
+        for i in range(120):
+            seconds=[20,25,30,35,40,45,50,55][i%8]*60
+            title='Единственный цикл'
+            detailed=title if i%8==0 else title+f'. Выпуск {i}'
+            a.append((start,normalized(title),title,start+seconds,'',''))
+            b.append((start,normalized(detailed),detailed,start+seconds,'',''))
+            start+=seconds
+        self.assertFalse(sequence_proof(evidence(a,b)))
