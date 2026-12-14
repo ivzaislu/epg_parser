@@ -130,7 +130,7 @@ def preview(channel_groups,config,now=None,*,db=None):
                           'keep':keep,'priority':order,'name':groups[keep]['name'],
                           'percent':s['percent'],'matched':s['matched'],'exact_percent':s['exact_percent'],
                           'format_matches':s['format_matches'],'detail_matches':s.get('detail_matches',0),
-                          'episode_detail_matches':s.get('episode_detail_matches',0),'evidence':auto_evidence(s,contextual=True),'parts_left':s.get('parts_left',0),'parts_right':s.get('parts_right',0),'reason':item['reason'],'fingerprint':item.get('fingerprint'),
+                          'episode_detail_matches':s.get('episode_detail_matches',0),'duration_explained':s.get('duration_explained',{}),'evidence':auto_evidence(s,contextual=True),'parts_left':s.get('parts_left',0),'parts_right':s.get('parts_right',0),'reason':item['reason'],'fingerprint':item.get('fingerprint'),
                           'extension':extension,'auto':auto,'auto_blocker':blocker})
     plans.sort(key=lambda p:(not p['auto'],-p['percent'],p['keep']))
     selected=plans[:MAX_BATCH]

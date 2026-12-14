@@ -233,3 +233,44 @@ class ScheduleEvidenceTests(unittest.TestCase):
         self.assertFalse(safe_for_auto(s))
         b.insert(10,(a[10][0],'other','Other',a[10][3],'',''))
         self.assertFalse(safe_for_auto(evidence(a,b),contextual=True))
+
+
+    def test_explicit_comparison_boundary_not_arbitrary_last_row(self):
+        from core.schedule_evidence import auto_evidence
+        a=[(i*3600,normalized(f'Film {i}'),f'Film {i}',(i+1)*3600,'','') for i in range(72)]
+        b=list(a)
+        end=a[-1][0]+1200
+        b[-1]=(*b[-1][:3],end,*b[-1][4:])
+        exact=compare([r[:3] for r in a],[r[:3] for r in b])
+        s=analyse(a,b,exact,window_end=end)
+        self.assertEqual(s['duration_explained'],{'boundary':1})
+        self.assertEqual(s['duration_agree'],71)
+        self.assertEqual(s['duration_known'],72)
+        self.assertEqual(auto_evidence(s,contextual=True),'duration_boundary')
+        self.assertFalse(safe_for_auto(s))
+        self.assertFalse(safe_for_auto(analyse(a,b,exact),contextual=True))
+        self.assertFalse(safe_for_auto(analyse(a,b,exact,window_end=end+60),contextual=True))
+
+    def test_small_internal_end_difference_requires_both_neighbours(self):
+        from core.schedule_evidence import auto_evidence
+        a=[(i*3600,normalized(f'Film {i}'),f'Film {i}',(i+1)*3600,'','') for i in range(72)]
+        b=list(a)
+        b[20]=(*b[20][:3],b[20][3]-480,*b[20][4:])
+        s=evidence(a,b)
+        self.assertEqual(s['duration_explained'],{'adjacent':1})
+        self.assertEqual(auto_evidence(s,contextual=True),'duration_boundary')
+        self.assertFalse(safe_for_auto(s))
+        b[21]=(b[21][0],'other','Other',b[21][3],'','')
+        s=evidence(a,b)
+        self.assertFalse(s['duration_explained'])
+        self.assertEqual(s['conflicts'],{'duration':1})
+        self.assertFalse(safe_for_auto(s,contextual=True))
+
+    def test_multiple_explanations_do_not_auto_merge(self):
+        a=[(i*3600,normalized(f'Film {i}'),f'Film {i}',(i+1)*3600,'','') for i in range(72)]
+        b=list(a)
+        for i in (20,40):
+            b[i]=(*b[i][:3],b[i][3]-480,*b[i][4:])
+        s=evidence(a,b)
+        self.assertEqual(s['duration_explained'],{'adjacent':2})
+        self.assertFalse(safe_for_auto(s,contextual=True))

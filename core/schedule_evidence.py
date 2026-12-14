@@ -18,7 +18,9 @@ MIN_SPAN=6*3600
 
 
 def surface_key(value):
-    value=unicodedata.normalize('NFKC',value or '').casefold().replace('ё','е')
+    # NFKC expands № to "No"; handle spacing before that expansion.
+    value=re.sub(r'№\s*(?=\d)','№',value or '')
+    value=unicodedata.normalize('NFKC',value).casefold().replace('ё','е')
     # Strip only explicit presentation prefixes; never remove a season,
     # episode, year, age rating or a substantive suffix from a title.
     value=re.sub(r'^(?:(?:х|т|м|д)\s*/\s*(?:ф|с)|(?:художественный|документальный)\s+фильм|телесериал|мультфильм)\s*[:.]?\s+(?=\S)','',value)
@@ -327,7 +329,46 @@ def missing_intervals_only(missing,opposing):
     return True
 
 
-def analyse(left,right,exact):
+def explained_duration(a,b,i,j,pair_set,left,right,window_end):
+    """Classify a known duration disagreement without inventing an end time.
+
+    An exact title/episode identity and a verified observation boundary or
+    tightly agreeing adjacent broadcasts are required. Merely being the
+    final row is not evidence that a provider truncated its programme.
+    """
+    x,y=a[i],b[j]
+    if (duration(x) is None or duration(y) is None or
+            title_relation(x[2],y[2]) not in ('exact','episode_detail') or
+            metadata_conflict(x,y)):
+        return None
+    if (window_end is not None and x==left[-1] and y==right[-1]
+            and abs(x[0]-y[0])<=120
+            and min(x[3],y[3])==window_end<max(x[3],y[3])
+            and window_end-max(x[0],y[0])>=300
+            and max(x[3],y[3])-window_end<=10800):
+        return 'boundary'
+    # Within the comparison, a small discrepancy can be corroborated
+    # by the immediate preceding and succeeding broadcasts on BOTH sides.
+    if not ((i-1,j-1) in pair_set and (i+1,j+1) in pair_set):
+        return None
+    before=(a[i-1],b[j-1]); after=(a[i+1],b[j+1])
+    for u,v in (before,after):
+        if (title_relation(u[2],v[2]) not in ('exact','episode_detail')
+                or metadata_conflict(u,v) or duration_ok(u,v) is not True
+                or abs(u[0]-v[0])>120):
+            return None
+    if (abs(x[0]-y[0])>120 or abs(x[3]-y[3])>600
+            or abs(duration(x)-duration(y))>600
+            or not -60<=after[0][0]-x[3]<=600
+            or not -60<=after[1][0]-y[3]<=600
+            or not -60<=x[0]-before[0][3]<=120
+            or not -60<=y[0]-before[1][3]<=120):
+        return None
+    overlap=max(0,min(x[3],y[3])-max(x[0],y[0]))
+    return 'adjacent' if overlap>=.85*max(duration(x),duration(y)) else None
+
+
+def analyse(left,right,exact,*,window_end=None):
     raw_left,raw_right=len(left),len(right)
     left,parts_left=collapse_parts(left,right)
     right,parts_right=collapse_parts(right,left)
@@ -335,11 +376,13 @@ def analyse(left,right,exact):
     seen_a=set();seen_b=set();good=[];conflicts=[];examples=[];conflict_examples=[]
     format_matches=detail_matches=episode_detail_matches=reordered_matches=duration_known=duration_agree=0
     anchors=set();anchor_count=0
+    duration_explained=Counter();pair_set=set(pairs)
     for i,j in pairs:
         x,y=a[i],b[j]
         seen_a.add(i);seen_b.add(j)
         conflict=metadata_conflict(x,y)
         d=duration_ok(x,y)
+        explanation=explained_duration(a,b,i,j,pair_set,left,right,window_end) if d is False and not conflict else None
         relation=title_relation(x[2],y[2])
         detail=relation in ('detail','reordered')
         if conflict:
@@ -357,7 +400,9 @@ def analyse(left,right,exact):
             if d is not None:
                 duration_known+=1
                 duration_agree+=int(d)
-                if not d: conflicts.append('duration')
+                if not d:
+                    if explanation: duration_explained[explanation]+=1
+                    else: conflicts.append('duration')
         if conflict or d is False or detail or relation=='episode_detail' or x[1]!=y[1]:
             target=conflict_examples if conflict or d is False else examples
             if len(target)<12:
@@ -365,7 +410,7 @@ def analyse(left,right,exact):
                              'left_stop':stamp(x[3]) if duration(x) is not None else None,
                              'right_stop':stamp(y[3]) if duration(y) is not None else None,
                              'duration_delta_seconds':abs(duration(x)-duration(y)) if d is not None else None,
-                             'kind':conflict or ('duration' if d is False else relation if relation in ('detail','reordered','episode_detail') else 'format')})
+                             'kind':conflict or (('duration_'+explanation if explanation else 'duration') if d is False else relation if relation in ('detail','reordered','episode_detail') else 'format')})
     # Always surface real contradictions before harmless presentation variants.
     examples=(conflict_examples+examples)[:12]
     unmatched_a=[r for i,r in enumerate(a) if i not in seen_a]
@@ -405,7 +450,7 @@ def analyse(left,right,exact):
             'p95_start_delta_seconds':offsets[(len(offsets)*95+99)//100-1] if offsets else None,
             'parts_left':parts_left,'parts_right':parts_right,'raw_left_count':raw_left,'raw_right_count':raw_right,
             'duration_known':duration_known,
-            'duration_agree':duration_agree,'conflicts':dict(Counter(conflicts)),
+            'duration_agree':duration_agree,'duration_explained':dict(duration_explained),'conflicts':dict(Counter(conflicts)),
             'unmatched_left':len(unmatched_a),'unmatched_right':len(unmatched_b),
             'median_start_delta_seconds':round(median(offsets),1) if offsets else None,
             'shift':shift,'differences':examples,
@@ -418,13 +463,26 @@ def auto_evidence(s,*,contextual=False):
     Contextual evidence is for initial merging of verified matching names;
     a held group's recovery continues to require strict evidence.
     """
+    explained=sum(s.get('duration_explained',{}).values())
     if not (s['status']=='strong' and s['percent'] is not None and s['percent']>=95
             and s['matched']>=20 and s['distinct']>=8 and s['overlap_hours']>=24
             and not s['shift'] and not s['conflicts']
             and s['duration_known']*5>=s['matched']*4
-            and s['duration_agree']==s['duration_known']):
+            and s['duration_agree']+explained==s['duration_known']):
         return 'review'
     left,right=s['unmatched_left'],s['unmatched_right']
+    if explained:
+        # Never use an explained duration to release a held group. Allow
+        # precisely one such discrepancy for otherwise complete, strongly
+        # corroborated initial comparisons, not in addition to missing rows.
+        if (contextual and explained==1 and not left and not right and s['percent']==100
+                and s['overlap_hours']>=48 and s['duration_known']==s['matched']
+                and s.get('anchor_count',0)>=20 and s.get('anchor_count',0)*10>=s['matched']*7
+                and s.get('anchor_distinct',0)>=8
+                and s.get('median_start_delta_seconds') is not None and s['median_start_delta_seconds']<=120
+                and s.get('p95_start_delta_seconds') is not None and s['p95_start_delta_seconds']<=300):
+            return 'duration_boundary'
+        return 'review'
     if not s.get('detail_matches',0) and not left and not right: return 'strict'
     if not contextual: return 'review'
     # Sparse film schedules are unfairly penalized by event counts. Allow

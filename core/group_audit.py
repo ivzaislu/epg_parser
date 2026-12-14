@@ -84,7 +84,7 @@ def assess(db,left,right,now,start,end,cache):
     def events(member):
         return read_events(db,member['id'],start,end,details=True,days=days)
     a,b=events(left),events(right)
-    s=analyse(a,b,compare([r[:3] for r in a],[r[:3] for r in b]))
+    s=analyse(a,b,compare([r[:3] for r in a],[r[:3] for r in b]),window_end=end.timestamp())
     result['schedule']=s
     if s['percent'] is None: return finish('insufficient','not_enough_events')
     if safe_for_auto(s): return finish('verified','strict_match')

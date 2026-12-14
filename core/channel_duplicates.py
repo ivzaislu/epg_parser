@@ -212,7 +212,7 @@ def scan(channel_groups,query='',now=None,*,db=None,include_members=False):
     def evidence(a,b):
         left,right=events[a],events[b]
         exact=compare([r[:3] for r in left],[r[:3] for r in right])
-        return analyse(left,right,exact)
+        return analyse(left,right,exact,window_end=end.timestamp())
     def describe(g):
         member=g['members'][0]
         return {'id':g['id'],'revision':g['revision'],'name':g['name'],
