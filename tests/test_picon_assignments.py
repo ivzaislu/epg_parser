@@ -155,3 +155,51 @@ class AssignmentTests(unittest.TestCase):
         self.assertFalse(self.picons.path('yandex.1','auto').exists())
         self.assertTrue(self.picons.path('yandex.2','auto').exists())
         self.assertEqual(self.picons.cleanup_assigned(),0)
+
+
+    def test_health_and_exact_restore(self):
+        from core.picon_health import audit,restore
+        change(self.picons,self.lib,self.groups,'yandex.1',self.request())
+        path,_=self.picons.get('yandex.1')
+        first=audit(self.picons,self.groups,{'yandex'})
+        self.assertEqual(first['channels'],{'library':1,'broken':0,'manual':0,'provider':1,'missing':0})
+        self.assertEqual(first['coverage_percent'],50)
+        self.assertEqual(first['groups']['complete'],1)
+        self.assertEqual(first['checked_digests'],1)
+        path.write_bytes(b'wrong')
+        broken=audit(self.picons,self.groups,{'yandex'})
+        self.assertEqual(broken['channels']['broken'],1)
+        self.assertEqual(broken['problems'][0]['problem'],'invalid')
+        self.assertEqual(broken['groups']['broken'],1)
+        self.assertEqual(restore(self.picons,self.lib,self.groups,{'yandex'})['restored'],1)
+        self.assertEqual(path.read_bytes(),self.raw)
+        path.unlink()
+        self.assertEqual(audit(self.picons,self.groups,{'yandex'})['problems'][0]['problem'],'missing')
+        self.assertEqual(self.picons.select(['yandex.1'],'scope',24,10),[])
+        self.assertEqual(restore(self.picons,self.lib,self.groups,{'yandex'})['restored_channels'],1)
+        self.assertEqual(restore(self.picons,self.lib,self.groups,{'yandex'})['restored'],0)
+        self.assertEqual(audit(self.picons,self.groups,set())['disabled_bindings'],1)
+        path.unlink()
+        (self.lib.root/'News.png').unlink()
+        self.assertEqual(restore(self.picons,self.lib,self.groups,{'yandex'})['unavailable'],1)
+        self.assertFalse(path.exists())
+        self.assertTrue(self.picons.covered('yandex.1'))
+
+    def test_health_partial_group_and_shared_digest(self):
+        from core.picon_health import audit,restore
+        change(self.picons,self.lib,self.groups,'yandex.1',self.request())
+        # Construct a second member without changing the existing binding.
+        group=self.groups.merge({'groups':[{'id':'yandex.1','revision':0},{'id':'yandex.2','revision':0}],
+                                 'keep':'yandex.1','priority':['yandex.1','yandex.2']})
+        partial=audit(self.picons,self.groups,{'yandex'})
+        self.assertEqual(partial['group_total'],1)
+        self.assertEqual(partial['groups']['partial'],1)
+        self.assertEqual(partial['group_problems'][0]['members'],2)
+        change(self.picons,self.lib,self.groups,'yandex.1',self.request())
+        path,_=self.picons.get('yandex.1')
+        path.unlink()
+        broken=audit(self.picons,self.groups,{'yandex'})
+        self.assertEqual(broken['checked_digests'],1)
+        self.assertEqual(broken['channels']['broken'],2)
+        self.assertEqual(restore(self.picons,self.lib,self.groups,{'yandex'})['restored_channels'],2)
+        self.assertEqual(audit(self.picons,self.groups,{'yandex'})['groups']['complete'],1)

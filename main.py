@@ -47,6 +47,7 @@ from core.http_source import wait_request
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
 from core.picon_library import PiconLibrary
+from core.picon_health import audit as audit_picon_health, restore as restore_picon_health
 from core.picon_storage import optimize as optimize_picon_storage
 from core.picon_import import import_images, MAX_UPLOAD as MAX_PICON_IMPORT
 from core.picon_output import PiconOutput
@@ -1247,6 +1248,22 @@ def get_picon_library(q: str='',status: str='all',page: int=1,limit: int=50):
     except ValueError as exc: raise HTTPException(400,str(exc))
 
 
+@app.get('/api/picon-library/health')
+def picon_library_health():
+    return audit_picon_health(picons,channel_groups,enabled())
+
+
+@app.post('/api/picon-library/restore-assigned')
+async def restore_assigned_picons(request: Request):
+    if request.headers.get('x-epg-upload')!='1': raise HTTPException(400,'Upload header required')
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    try:
+        disk_guard(settings())
+        return await run_in_threadpool(restore_picon_health,picons,picon_library,channel_groups,enabled())
+    except (OSError,StorageFailure) as exc: raise HTTPException(507,'Ошибка восстановления пиконов') from exc
+    finally: lock.release()
+
+
 @app.post('/api/picon-library/optimize')
 async def optimize_picon_library(request: Request):
     if request.headers.get('x-epg-upload')!='1': raise HTTPException(400,'Upload header required')
@@ -1357,6 +1374,11 @@ def picon_list():
         processing=meta.get((row['id'],kind),{})
         row.update(kind=kind,processing=processing,background_override=backgrounds.get(row['id']),standard=bool(row['picon'] and (kind=='library' or picon_is_current(processing,current_profile))),**attempts.get(row['id'],{}))
     return {'channels':rows,'total':len(rows),'local':sum(bool(r['picon']) for r in rows),
+            'coverage':{'assigned':sum(r['kind']=='library' for r in rows),
+                        'assigned_missing':sum(r['kind']=='library' and not r['picon'] for r in rows),
+                        'manual':sum(r['kind']=='manual' and bool(r['picon']) for r in rows),
+                        'provider':sum(r['kind']=='auto' and bool(r['picon']) for r in rows),
+                        'unassigned_missing':sum(r['kind']!='library' and not r['picon'] for r in rows)},
             'verified_names':sum(r['name_verified'] for r in rows),'profile':current_profile,
             'standard':sum(r['standard'] for r in rows),'output':picon_output.report(),'background':picons.background(),
             'custom_background':(picons.root/'custom-background.bin').is_file(),

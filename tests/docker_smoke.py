@@ -332,6 +332,13 @@ assert next(c for c in json.loads(get('/api/picons'))['channels'] if c['id']=='d
 channel=next(c for c in json.loads(get('/api/channels')) if c['id']=='demo.1')
 assert channel['logo']==channel['picon']=='/picons/demo.1.png'
 assert channel['picon_kind']=='library' and channel['remote_logo']==''
+with urlopen(BASE+'/api/picon-library/health',timeout=120) as r:
+    health=json.load(r)
+assert health['total']==2 and health['channels']['library']==1
+assert health['channels']['broken']==0 and health['groups']['complete']==1
+assert json.loads(get('/api/picons'))['coverage']['assigned']==1
+with urlopen(Request(BASE+'/api/picon-library/restore-assigned',data=b'',method='POST',headers={'X-EPG-Upload':'1'}),timeout=120) as r:
+    assert json.load(r)['restored']==0
 assert channel['picon_revision']==digest+'-96x96'
 group_member=next(m for g in json.loads(get('/api/channel-groups'))['channels'] for m in g['members'] if m['id']=='demo.1')
 assert group_member['picon']==channel['picon'] and group_member['picon_revision']==channel['picon_revision']
