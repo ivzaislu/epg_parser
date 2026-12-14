@@ -92,3 +92,18 @@ class AssignmentTests(unittest.TestCase):
             change(self.picons,self.lib,self.groups,'yandex.1',{'digest':None,'revision':row['revision'],'expected':row['expected']})
         self.assertEqual(self.picons.get('yandex.1')[1],'library')
         self.assertEqual(self.picons.get('yandex.2')[1],'library')
+
+    def test_provider_previews_disappear_only_after_approval(self):
+        rows=report(self.lib,self.groups,picons=self.picons)['items']
+        row=next(r for r in rows if r['id']=='yandex.1')
+        self.assertEqual([p['id'] for p in row['provider_picons']],['yandex.1'])
+        self.picons.save('yandex.1',self.raw,'manual')
+        self.assertEqual(self.picons.get('yandex.1')[1],'manual')
+        row=next(r for r in report(self.lib,self.groups,picons=self.picons)['items'] if r['id']=='yandex.1')
+        self.assertEqual(len(row['provider_picons']),1)
+        change(self.picons,self.lib,self.groups,'yandex.1',self.request())
+        rows=report(self.lib,self.groups,picons=self.picons)['items']
+        row=next(r for r in rows if r['id']=='yandex.1')
+        self.assertEqual(row['provider_picons'],[])
+        self.assertEqual(row['status'],'assigned')
+        self.assertEqual(len(next(r for r in rows if r['id']=='yandex.2')['provider_picons']),1)

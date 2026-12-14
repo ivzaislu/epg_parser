@@ -38,6 +38,14 @@ assert struct.unpack('>II',resized[16:24])==(400,240)
 with urlopen(BASE+'/api/picon-library/matches',timeout=120) as response:
     picon_matches=json.load(response)
 assert sum(picon_matches['counts'].values())==2
+assert all('provider_picons' in row for row in picon_matches['items'])
+from urllib.error import HTTPError
+try:
+    get('/api/picon-library/provider/demo.1.png')
+except HTTPError as exc:
+    assert exc.code==404
+else:
+    raise AssertionError('Provider endpoint must not invent a missing file')
 root = ET.fromstring(get("/epg.xml"))
 assert len(root.findall("channel")) == 2
 assert root.findall("programme")
@@ -304,6 +312,12 @@ with urlopen(Request(BASE+'/api/picon-library/assignments/demo.1',data=json.dump
 assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(96,96)
 assert get('/picons/demo.1.png')==get('/api/picon-library/images/'+digest+'.png?width=96&height=96')
 assert next(c for c in json.loads(get('/api/picons'))['channels'] if c['id']=='demo.1')['kind']=='library'
+try:
+    get('/api/picon-library/provider/demo.1.png')
+except HTTPError as exc:
+    assert exc.code==404
+else:
+    raise AssertionError('Provider preview must not fall back to library PNG')
 assert ET.fromstring(get('/epg.xml')).find("channel[@id='demo.1']/icon").get('src').endswith(digest+'-96x96')
 payload.update(digest=None,expected={'demo.1':digest})
 with urlopen(Request(BASE+'/api/picon-library/assignments/demo.1',data=json.dumps(payload).encode(),method='PUT',headers={'Content-Type':'application/json'}),timeout=10) as r:

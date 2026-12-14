@@ -231,3 +231,14 @@ dialog.channel-editor .actions{position:sticky;bottom:-20px;background:var(--pan
 #iptv-match-editor{margin:12px 0;background:var(--soft)}
 #iptv-match-target{width:100%;margin:6px 0}
 #iptv-entries td:last-child button{margin-top:5px}
+
+/* Equal-size local comparison thumbnails, with visible transparency. */
+.picon-match-table th:nth-child(1){width:23%}
+.picon-match-table th:nth-child(2){width:16%}
+.picon-match-table th:nth-child(3){width:16%}
+.picon-match-table td{vertical-align:top}
+.picon-match-table td:first-child small{display:block;overflow-wrap:anywhere}
+.picon-match-table .picon-preview{width:112px;height:80px;flex-shrink:0;background:repeating-conic-gradient(#737b86 0% 25%,#aeb4bd 0% 50%) 0 0/16px 16px}
+.picon-provider-item{margin:0 0 8px;display:grid;gap:3px;justify-items:start}
+.picon-provider-item small{overflow-wrap:anywhere;max-width:180px}
+@media(max-width:850px){.picon-match-table{min-width:660px!important}.picon-match-table .picon-preview{width:88px;height:64px}}

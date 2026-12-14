@@ -1070,6 +1070,27 @@ async function changeLibraryAssignment(row,digest,button){
     }catch(e){feedback(e.message)}
     finally{button.disabled=false}
 }
+function providerPictures(row){
+    const cell=el('td',undefined,'picon-provider-cell');
+    const previews=row.provider_picons||[];
+    if(!previews.length){
+        cell.append(el('span',row.assigned_digest?'Заменён':'Нет локального пикона','muted'));
+        return cell
+    }
+    const names={yandex:'Яндекс',tricolor:'Триколор'};
+    for(const provider of previews){
+        const item=el('div',undefined,'picon-provider-item'),wrap=el('span',undefined,'picon-preview'),img=el('img');
+        img.src='/api/picon-library/provider/'+encodeURIComponent(provider.id)+'.png?v='+encodeURIComponent(provider.revision)+'&size='+piconOutputSize;
+        img.alt='Провайдерский пикон';img.loading='lazy';
+        img.onerror=()=>wrap.replaceChildren(el('span','Нет файла','muted'));
+        wrap.append(img);
+        const label=el('small',(names[provider.source]||provider.source)+' · '+provider.id);
+        item.append(wrap,label);
+        if(row.expected[provider.id])item.append(el('small','Остаток после замены','muted'));
+        cell.append(item)
+    }
+    return cell
+}
 function assignmentChoice(row,candidate){
     const item=el('div',undefined,'channel-priority-row'),info=el('div');
     info.append(el('div',candidate.filename),el('small','Совпадение: '+(candidate.matched_name||'ручной выбор')));
@@ -1114,7 +1135,7 @@ async function loadPiconMatches(page=1){
                 options.append(search,find,results)
             }
             if(row.candidate_count>row.candidates.length)options.append(el('small','Всего вариантов: '+fmt(row.candidate_count)));
-            tr.append(channel,state,options);body.append(tr)
+            tr.append(channel,providerPictures(row),state,options);body.append(tr)
         }
         piconMatchPage=data.page;$('picon-match-page').textContent=data.page+' / '+data.pages+' · '+fmt(data.total);
         prev.disabled=data.page<=1;next.disabled=data.page>=data.pages

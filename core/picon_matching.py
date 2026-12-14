@@ -31,7 +31,21 @@ def variants(filename):
     return out
 
 
-def report(library,groups,query='',status='all',page=1,limit=25):
+def provider_previews(picons,group):
+    """Describe only existing provider files, not effective/manual/library icons."""
+    result=[]
+    for cid in group['expected']:
+        try:
+            path=picons.path(cid,'auto')
+            stat=path.stat()
+            if not path.is_file(): continue
+        except (ValueError,OSError): continue
+        result.append({'id':cid,'source':cid.split('.',1)[0],
+                       'revision':str(stat.st_mtime_ns)+'-'+str(stat.st_size)})
+    return result
+
+
+def report(library,groups,query='',status='all',page=1,limit=25,*,picons=None):
     if not isinstance(query,str) or len(query)>200 or status not in ('all','suggested','review','ambiguous','blocked','not_found','assigned','partial'):
         raise ValueError('Invalid search or filter')
     if type(page) is not int or page<1 or type(limit) is not int or not 1<=limit<=50:
@@ -105,5 +119,8 @@ def report(library,groups,query='',status='all',page=1,limit=25):
           (not q or q in normalized(r['name']) or q in normalized(r['id']) or
            any(q in normalized(c['filename']) for c in r['candidates']))]
     total=len(rows);pages=max(1,(total+limit-1)//limit);page=min(page,pages)
+    visible=rows[(page-1)*limit:page*limit]
+    if picons is not None:
+        for row in visible: row['provider_picons']=provider_previews(picons,row)
     return {'library':summary,'counts':dict(counts),'total':total,'page':page,'pages':pages,
-            'items':rows[(page-1)*limit:page*limit]}
+            'items':visible}

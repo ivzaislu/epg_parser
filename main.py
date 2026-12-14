@@ -1243,9 +1243,20 @@ def picon_library_image(digest: str,width: int|None=None,height: int|None=None):
                     'X-Content-Type-Options':'nosniff'})
 
 
+@app.get('/api/picon-library/provider/{cid}.png')
+def picon_provider_preview(cid: str):
+    known_channel(cid)
+    # Never resolve through get(): a manual/library icon is not a
+    # provider preview. Only read an existing local auto file.
+    try: raw=picon_output.render(picons.path(cid,'auto'))
+    except FileNotFoundError: raise HTTPException(404,'Провайдерский пикон отсутствует')
+    except (ValueError,OSError) as exc: raise HTTPException(422,'Invalid local picon') from exc
+    return Response(raw,media_type='image/png',headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+
+
 @app.get('/api/picon-library/matches')
 def get_picon_matches(q: str='',status: str='all',page: int=1,limit: int=25):
-    try: return picon_match_report(picon_library,channel_groups,q,status,page,limit)
+    try: return picon_match_report(picon_library,channel_groups,q,status,page,limit,picons=picons)
     except ValueError as exc: raise HTTPException(400,str(exc))
 
 
