@@ -1,11 +1,13 @@
-"""Read-only index of the bundled, already prepared PNG collection.
+"""Index packaged and persistent user PNGs without altering originals.
 
-No background removal, database writes, provider requests or
-automatic channel assignments. The packaged directory is immutable for
-the lifetime of a server process; one lazy scan is shared by all requests.
+Imports invalidate the shared index. No background removal, provider
+requests or automatic channel assignments are performed here.
 """
 import hashlib
 import io
+import os
+import tempfile
+from itertools import chain
 import re
 import unicodedata
 from pathlib import Path
@@ -44,8 +46,9 @@ def inspect_png(raw):
 
 
 class PiconLibrary:
-    def __init__(self,root):
+    def __init__(self,root,import_root=None):
         self.root=Path(root)
+        self.import_root=Path(import_root) if import_root is not None else None
         self.lock=RLock()
         self._index=None
 
@@ -53,12 +56,13 @@ class PiconLibrary:
         with self.lock:
             if self._index is not None: return self._index
             entries={}; rejected=[]; files=0; total=0; truncated=False
-            available=self.root.is_dir() and not self.root.is_symlink()
+            bundled=self.root.is_dir() and not self.root.is_symlink()
+            imported=self.import_root is not None and self.import_root.is_dir() and not self.import_root.is_symlink()
+            available=bundled or imported
             if available:
-                # The bundled collection is flat. Never recurse or follow
-                # links; unusual names, including leading dots, are valid.
+                # Bundled names are flat; uploaded names live in digest directories.
                 paths=[]
-                for path in self.root.iterdir():
+                for path in chain(self.root.iterdir() if bundled else (),self.import_paths()):
                     if path.suffix.casefold()!='.png': continue
                     if len(paths)>=MAX_FILES:
                         truncated=True;break
@@ -71,13 +75,20 @@ class PiconLibrary:
                             files-=1;truncated=True;break
                         total+=len(raw)
                         digest=hashlib.sha256(raw).hexdigest()
+                        if path.parent!=self.root and path.parent.name!=digest:
+                            raise ValueError('Imported PNG digest mismatch')
                         if digest not in entries:
                             details=inspect_png(raw)
                             entries[digest]={'sha256':digest,'names':[],'bytes':len(raw),**details}
-                        entries[digest]['names'].append(path.name)
+                        if path.name not in entries[digest]['names']:
+                            entries[digest]['names'].append(path.name)
+                        else:
+                            # Same alias and bytes in both roots count once in
+                            # the logical index, but retain physical scan totals.
+                            pass
                     except (ValueError,OSError,UnidentifiedImageError,Image.DecompressionBombError):
                         rejected.append(path.name)
-            valid=sum(len(e['names']) for e in entries.values())
+            valid=files-len(rejected)
             counts={status:sum(e['status']==status for e in entries.values())
                     for status in ('transparent','opaque','empty')}
             summary={'available':available,'files_scanned':files,'valid_files':valid,
@@ -87,6 +98,37 @@ class PiconLibrary:
                      'truncated':truncated,**counts}
             self._index=(summary,entries,rejected)
             return self._index
+
+    def import_paths(self):
+        root=self.import_root
+        if root is None or root.is_symlink() or not root.is_dir(): return
+        for directory in root.iterdir():
+            if not DIGEST.fullmatch(directory.name) or directory.is_symlink() or not directory.is_dir():
+                continue
+            yield from directory.iterdir()
+
+    def save_import(self,digest,name,raw):
+        """Caller holds the library lock and validates digest/name/PNG."""
+        root=self.import_root
+        if root is None: raise ValueError('Импорт не настроен')
+        root.mkdir(parents=True,exist_ok=True)
+        if root.is_symlink(): raise OSError('Unsafe import directory')
+        directory=root/digest
+        directory.mkdir(exist_ok=True)
+        if directory.is_symlink(): raise OSError('Unsafe digest directory')
+        target=directory/name
+        if target.exists() or target.is_symlink():
+            if read_png(target)==raw: return False
+            raise OSError('Existing import does not match')
+        tmp=None
+        try:
+            with tempfile.NamedTemporaryFile(dir=directory,prefix='.import-',delete=False) as stream:
+                tmp=Path(stream.name)
+                stream.write(raw)
+            os.replace(tmp,target)
+        finally:
+            if tmp is not None: tmp.unlink(missing_ok=True)
+        return True
 
     def report(self,query='',status='all',page=1,limit=50):
         if not isinstance(query,str) or len(query)>200:
@@ -117,10 +159,15 @@ class PiconLibrary:
         entry=entries.get(digest)
         if entry is None: raise KeyError(digest)
         for name in entry['names']:
-            try:
-                raw=read_png(self.root/name)
-                if hashlib.sha256(raw).hexdigest()==digest: return raw
-            except (ValueError,OSError): continue
+            paths=[self.root/name]
+            root=self.import_root
+            if root is not None and not root.is_symlink() and not (root/digest).is_symlink():
+                paths.append(root/digest/name)
+            for path in paths:
+                try:
+                    raw=read_png(path)
+                    if hashlib.sha256(raw).hexdigest()==digest: return raw
+                except (ValueError,OSError): continue
         raise KeyError(digest)
 
     def resized(self,digest,width,height):

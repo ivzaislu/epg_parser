@@ -47,6 +47,7 @@ from core.http_source import wait_request
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
 from core.picon_library import PiconLibrary
+from core.picon_import import import_images, MAX_UPLOAD as MAX_PICON_IMPORT
 from core.picon_output import PiconOutput
 from core.picon_assignments import change as change_picon_assignment, batch_change as batch_picon_assignment, AssignmentConflict
 from core.picon_matching import report as picon_match_report, bulk_preview as picon_bulk_preview
@@ -76,7 +77,7 @@ playlist_matches=PlaylistMatches(channel_groups)
 playlist_epg=PlaylistEPG(playlist_matches)
 standalone_epg=StandaloneEPG(playlist_matches)
 picons=Picons(store,DATA/'picons')
-picon_library=PiconLibrary(Path(__file__).with_name('picon_220x132'))
+picon_library=PiconLibrary(Path(__file__).with_name('picon_220x132'),DATA/'picons'/'imports')
 picon_output=PiconOutput(store)
 export_cache=ExportCache(store.path,picons.root)
 overview=Overview(store,DATA)
@@ -1243,6 +1244,25 @@ def picon_file(cid: str):
 def get_picon_library(q: str='',status: str='all',page: int=1,limit: int=50):
     try: return picon_library.report(q,status,page,limit)
     except ValueError as exc: raise HTTPException(400,str(exc))
+
+
+@app.post('/api/picon-library/import')
+async def import_picon_library(request: Request,filename: str):
+    if request.headers.get('x-epg-upload')!='1': raise HTTPException(400,'Upload header required')
+    if request.headers.get('content-type','').split(';')[0] not in ('image/png','application/zip','application/x-zip-compressed','application/octet-stream'):
+        raise HTTPException(415,'PNG or ZIP required')
+    if len(filename)>240: raise HTTPException(400,'Invalid filename')
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>MAX_PICON_IMPORT: raise HTTPException(413,'Maximum 64 MiB')
+        raw.extend(chunk)
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    try:
+        disk_guard(settings())
+        return await run_in_threadpool(import_images,picon_library,filename,bytes(raw))
+    except ValueError as exc: raise HTTPException(400,str(exc))
+    except (OSError,StorageFailure) as exc: raise HTTPException(507,'Ошибка записи; ранее сохранённые PNG остаются в библиотеке') from exc
+    finally: lock.release()
 
 
 @app.get('/api/picon-library/images/{digest}.png')

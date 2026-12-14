@@ -1238,6 +1238,25 @@ async function loadPiconLibrary(page=1){
 $('picon-library-load').onclick=()=>{piconLibraryQuery=$('picon-library-query').value;piconLibraryFilter=$('picon-library-filter').value;loadPiconLibrary(1)};
 $('picon-library-prev').onclick=()=>loadPiconLibrary(piconLibraryPage-1);
 $('picon-library-next').onclick=()=>loadPiconLibrary(piconLibraryPage+1);
+$('picon-library-import').onclick=async()=>{
+    const input=$('picon-library-import-file'),button=$('picon-library-import'),msg=$('picon-library-import-status');
+    const file=input.files[0];if(!file){msg.textContent='Выберите PNG или ZIP';return}
+    if(button.disabled||piconLibraryBusy||piconMatchBusy||piconBulkBusy)return;
+    if(file.size>64*1024*1024){msg.textContent='Максимум 64 МиБ';return}
+    button.disabled=input.disabled=true;msg.textContent='Импорт в библиотеку…';
+    try{
+        const r=await api('/api/picon-library/import?filename='+encodeURIComponent(file.name),{method:'POST',headers:{'Content-Type':'application/octet-stream','X-EPG-Upload':'1'},body:file});
+        const data=await r.json();
+        msg.textContent='Добавлено: '+fmt(data.imported)+' · уже есть: '+fmt(data.skipped)+' · отклонено: '+fmt(data.rejected)+' · пропущено других файлов: '+fmt(data.ignored);
+        for(const item of data.errors)msg.append(el('div',item.name+': '+item.reason,'muted'));
+        if(data.rejected>data.errors.length)msg.append(el('div','Показаны первые '+fmt(data.errors.length)+' ошибок','muted'));
+        input.value='';
+        piconBulkSelected.clear();piconBulkRows=[];piconBulkReady=false;refreshPiconBulk();
+        await loadPiconLibrary(piconLibraryPage);
+        if($('fold-picon-matches').open)await loadPiconMatches(piconMatchPage);
+    }catch(e){msg.textContent=e.message}
+    finally{button.disabled=input.disabled=false}
+};
 let piconData=[],piconSignature='',piconLoading=false,profileLoaded=false,backgroundLoaded=false,previewUrl='',previewSeq=0;
 const selectedPicons=new Set();
 function currentPiconUrl(c){return c?.picon&&c.picon.startsWith('/picons/')?c.picon+'?v='+encodeURIComponent(c.picon_revision||c.processing?.last_processed_at||piconOutputSize):''}

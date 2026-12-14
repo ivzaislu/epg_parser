@@ -252,6 +252,17 @@ png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!2I5B',1,1,8,6,0,0,0))+chunk
 with urlopen(Request(BASE+'/api/picons/demo.1',data=png,method='PUT',headers={'X-EPG-Upload':'1','Content-Type':'image/png'}),timeout=5) as r:
     assert json.load(r)['picon']=='/picons/demo.1.png'
 assert get('/picons/demo.1.png').startswith(b'\x89PNG')
+# A ready-made, partially transparent PNG, without Pillow on the runner.
+import hashlib
+ready=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!2I5B',2,1,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(b'\x00\xff\x00\x00\xff\x00\x00\x00\x00'))+chunk(b'IEND',b'')
+ready_digest=hashlib.sha256(ready).hexdigest()
+request=Request(BASE+'/api/picon-library/import?filename=SmokeImport.png',data=ready,method='POST',headers={'Content-Type':'application/octet-stream','X-EPG-Upload':'1'})
+with urlopen(request,timeout=120) as r:
+    assert json.load(r)['imported']==1
+assert get('/api/picon-library/images/'+ready_digest+'.png')==ready
+assert json.loads(get('/api/picon-library?q=SmokeImport'))['items'][0]['sha256']==ready_digest
+with urlopen(request,timeout=120) as r:
+    assert json.load(r)['skipped']==1
 assert json.loads(get('/api/picon-output'))=={'width':256,'height':256}
 assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(256,256)
 assert json.loads(get('/api/picon-profile'))['width']==400
