@@ -20,4 +20,5 @@ def render_home(version, panels, reserve, config, modules):
         group_collection_checked='checked' if config.get('group_collection') is True else '',
         group_routing_checked='checked' if config.get('group_routing',True) is True else '',
         auto_channel_merge_checked='checked' if config.get('auto_channel_merge') is True else '',
+        auto_channel_aliases_checked='checked' if config.get('auto_channel_aliases') is True else '',
         module_buttons=''.join(buttons),module_options=''.join(options))

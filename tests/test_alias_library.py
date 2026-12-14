@@ -5,7 +5,7 @@ from pathlib import Path
 from core.store import Store
 from core.models import Channel,Programme
 from core.channel_groups import ChannelGroups,Conflict
-from core.alias_library import report,apply
+from core.alias_library import report,apply,accumulate,reject
 
 
 class AliasLibraryTests(unittest.TestCase):
@@ -62,6 +62,9 @@ class AliasLibraryTests(unittest.TestCase):
         g=self.groups.merge({'groups':[{'id':'yandex.1','revision':1},{'id':'tricolor.2','revision':0}],
                              'keep':'yandex.1','priority':['yandex.1','tricolor.2']})
         g=self.groups.update(g['id'],{'name':'Custom','aliases':[],'tvg_ids':g['tvg_ids'],'revision':g['revision']})
+        self.assertEqual(set(self.request(g['id'])['names']),{'Original'})
+        row=self.row(g['id'])
+        reject(self.groups,{'id':g['id'],'revision':row['revision'],'kind':'name','value':'Other HD','rejected':False})
         self.assertEqual(set(self.request(g['id'])['names']),{'Original','Other HD'})
         apply(self.groups,{'channels':[self.request(g['id'])]})
         row=self.row(g['id'])
@@ -129,3 +132,49 @@ class AliasLibraryTests(unittest.TestCase):
         merge([a,c])
         self.groups.undo_merge(self.groups.merge_history()[0]['id'])
         for cid in before: self.assertEqual(self.row(cid)['alias_records'],before[cid])
+
+    def test_auto_accumulation_only_established_groups_and_opt_in(self):
+        g=self.groups.merge({'groups':[{'id':'yandex.1','revision':1},{'id':'tricolor.2','revision':0}],
+                             'keep':'yandex.1','priority':['yandex.1','tricolor.2']})
+        self.put('yandex','3','Standalone')
+        self.groups.update('yandex.3',{'name':'Custom three','aliases':[],'tvg_ids':[],'revision':0})
+        self.assertEqual(accumulate(self.groups,{}),{'channels':0,'added':0})
+        cfg={'auto_channel_aliases':True}
+        self.assertEqual(accumulate(self.groups,cfg),{'channels':1,'added':1})
+        self.assertIn('Original',self.row(g['id'])['aliases'])
+        self.assertEqual(self.row('yandex.3')['aliases'],[])
+        self.assertEqual(accumulate(self.groups,cfg),{'channels':0,'added':0})
+
+    def test_rejection_survives_restart_merge_split_and_explicit_restore(self):
+        row=self.row('yandex.1')
+        reject(self.groups,{'id':row['id'],'revision':row['revision'],'kind':'name','value':'Original','rejected':True})
+        self.groups=ChannelGroups(self.store)
+        self.assertFalse(self.row('yandex.1')['suggestions'])
+        g=self.groups.merge({'groups':[{'id':'yandex.1','revision':self.row('yandex.1')['revision']},
+                                       {'id':'tricolor.2','revision':0}],
+                             'keep':'yandex.1','priority':['yandex.1','tricolor.2']})
+        self.assertNotIn('Original',g['aliases'])
+        cfg={'auto_channel_aliases':True}
+        self.assertEqual(accumulate(self.groups,cfg)['added'],0)
+        self.groups.split(g['id'],{'revision':g['revision']})
+        row=self.row('yandex.1')
+        self.assertFalse(row['suggestions'])
+        reject(self.groups,{'id':row['id'],'revision':row['revision'],'kind':'name','value':'Original','rejected':False})
+        self.assertEqual(self.request('yandex.1')['names'],['Original'])
+
+    def test_auto_accumulation_respects_conflict_hold_and_cancellation(self):
+        g=self.groups.merge({'groups':[{'id':'yandex.1','revision':1},{'id':'tricolor.2','revision':0}],
+                             'keep':'yandex.1','priority':['yandex.1','tricolor.2']})
+        cfg={'auto_channel_aliases':True}
+        self.put('tricolor','3','Original')
+        self.assertEqual(accumulate(self.groups,cfg)['added'],0)
+        self.put('tricolor','3','Different')
+        with self.store.db() as db:
+            db.execute('INSERT INTO logical_group_holds VALUES (?,?,?)',(g['id'],self.now.isoformat(),'conflict'))
+        self.assertEqual(accumulate(self.groups,cfg)['added'],0)
+        with self.store.db() as db:
+            db.execute('DELETE FROM logical_group_holds')
+        calls=iter([False,False,True])
+        self.assertEqual(accumulate(self.groups,cfg,cancelled=lambda:next(calls))['added'],0)
+        self.assertNotIn('Original',self.row(g['id'])['aliases'])
+        self.assertEqual(accumulate(self.groups,cfg)['added'],1)

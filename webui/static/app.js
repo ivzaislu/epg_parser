@@ -677,6 +677,16 @@ function aliasButtons(){
     $('channel-alias-apply').disabled=aliasBusy||!n;
     for(const id of ['channel-alias-refresh','channel-alias-select','channel-alias-clear'])$(id).disabled=aliasBusy;
 }
+async function setAliasRejection(g,value,kind,rejected){
+    if(aliasBusy)return;
+    aliasBusy=true;renderAliasLibrary();
+    try{
+        await api('/api/channel-groups/aliases/reject',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({id:g.id,revision:g.revision,value,kind,rejected})});
+        aliasBusy=false;await loadAliasLibrary()
+    }catch(e){$('channel-alias-status').textContent=e.message}
+    finally{aliasBusy=false;renderAliasLibrary()}
+}
 function renderAliasLibrary(){
     const body=$('channel-alias-rows');body.replaceChildren();
     const rows=aliasRows();
@@ -698,9 +708,17 @@ function renderAliasLibrary(){
                 }else{const set=aliasSelected.get(g.id);set?.delete(p.value);if(!set?.size)aliasSelected.delete(g.id)}
                 aliasButtons()
             };
-            row.append(check,el('span',p.value));suggestions.append(row)
+            const reject=el('button','Отклонить','secondary');reject.type='button';reject.disabled=aliasBusy;
+            reject.onclick=()=>setAliasRejection(g,p.value,'name',true);
+            row.append(check,el('span',p.value),reject);suggestions.append(row)
         }
-        for(const p of g.blocked)suggestions.append(el('small',p.value+' · '+(p.conflicts.length?'Совпадает с '+p.conflicts.join(', '):g.held?'Группа приостановлена':'Лимит алиасов'),'duplicate-warning'));
+        for(const p of g.blocked)suggestions.append(el('small',p.value+' · '+(p.rejected?'Отклонено':p.conflicts.length?'Совпадает с '+p.conflicts.join(', '):g.held?'Группа приостановлена':g.incompatible?'Несовместимый или неполный состав':'Лимит алиасов'),'duplicate-warning'));
+        const rejected=new Map((g.rejected||[]).map(r=>[r.kind+'\u0000'+r.normalized,r]));
+        for(const r of rejected.values()){
+            const line=el('div',undefined,'alias-suggestion'),b=el('button','Снять запрет','secondary');
+            b.type='button';b.disabled=aliasBusy;b.onclick=()=>setAliasRejection(g,r.value,r.kind,false);
+            line.append(el('span',r.value+' · отклонён'),b);suggestions.append(line)
+        }
         for(const c of aliasData?.conflicts||[]){if(c.owners.includes(g.id))suggestions.append(el('small','Имя «'+c.value+'» используется: '+c.owners.filter(id=>id!==g.id).join(', '),'duplicate-warning'))}
         const b=el('button','Редактировать','secondary');b.type='button';b.disabled=aliasBusy;
         b.onclick=async()=>{try{await loadChannelLibrary();const row=libraryData.find(x=>x.id===g.id);if(!row)throw Error('Канал изменился');$('channel-alias-dialog').close();openChannelEditor(row)}catch(e){$('channel-alias-status').textContent=e.message}};
@@ -715,7 +733,7 @@ async function loadAliasLibrary(){
     $('channel-alias-status').textContent='Загрузка алиасов…';
     try{
         aliasData=await json('/api/channel-groups/aliases');const c=aliasData.counts;
-        $('channel-alias-status').textContent=fmt(c.channels)+' каналов · '+fmt(c.names)+' алиасов имени · '+fmt(c.tvg_ids)+' дополнительных tvg-id · '+fmt(c.suggestions)+' предложений · '+fmt(c.conflicts)+' общих имён';
+        $('channel-alias-status').textContent=fmt(c.channels)+' каналов · '+fmt(c.names)+' алиасов имени · '+fmt(c.tvg_ids)+' дополнительных tvg-id · '+fmt(c.suggestions)+' предложений · '+fmt(c.conflicts)+' общих имён · '+fmt(c.rejected||0)+' отклонений';
         resetListPage('channel-alias')
     }catch(e){$('channel-alias-status').textContent=e.message}
     finally{aliasBusy=false;renderAliasLibrary()}

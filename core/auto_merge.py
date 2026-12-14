@@ -267,7 +267,7 @@ def component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,igno
         group_order=sorted(ids,key=lambda i:(groups[i]['members'][0]['source']!='tricolor',i))
         keep=group_order[0];order=group_order
     try:
-        channel_groups._merged_aliases([groups[i] for i in group_order])
+        channel_groups._merged_aliases([groups[i] for i in group_order],db)
         channel_groups._union([groups[i] for i in group_order],'tvg_ids')
     except ValueError: return fail('alias_limit')
     # Show the weakest pair, not the most favourable result.
@@ -404,7 +404,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
                 if not identity_blocker(item,groups,config,assignments):
                     observations=pair_evidence.read(db,(a,b),config,now)
             try:
-                channel_groups._merged_aliases([groups[keep],b if keep==a['id'] else a])
+                channel_groups._merged_aliases([groups[keep],b if keep==a['id'] else a],db)
                 channel_groups._union([groups[keep],b if keep==a['id'] else a],'tvg_ids')
             except ValueError: continue
             s=item['schedule']

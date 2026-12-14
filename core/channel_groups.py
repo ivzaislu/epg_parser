@@ -59,6 +59,10 @@ class ChannelGroups:
                 PRIMARY KEY(logical_id,kind,normalized));
             CREATE UNIQUE INDEX IF NOT EXISTS logical_tvg_alias_unique
                 ON logical_aliases(normalized) WHERE kind='tvg_id';
+            CREATE TABLE IF NOT EXISTS logical_alias_rejections (
+                raw_id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('name','tvg_id')),
+                normalized TEXT NOT NULL, value TEXT NOT NULL, rejected_at TEXT NOT NULL,
+                PRIMARY KEY(raw_id,kind,normalized));
             CREATE TABLE IF NOT EXISTS logical_member_profiles (
                 raw_id TEXT PRIMARY KEY, logical_id TEXT NOT NULL REFERENCES logical_channels(id) ON DELETE CASCADE,
                 custom_name TEXT NOT NULL, aliases TEXT NOT NULL, tvg_ids TEXT NOT NULL);
@@ -178,6 +182,11 @@ class ChannelGroups:
             db.execute('UPDATE logical_channels SET primary_member=? WHERE id=?',(priority[0],group_id))
             self._set_priority(db,group_id,priority)
             metadata=self._alias_metadata(db,group_id)
+            ids=[m['id'] for m in group['members']]
+            for kind,old,new in (('name',group['aliases'],aliases),('tvg_id',group['tvg_ids'],tvg_ids)):
+                before={key(v):v for v in old}; after={key(v):v for v in new}
+                self._set_alias_rejections(db,ids,kind,[before[k] for k in before.keys()-after.keys()],True)
+                self._set_alias_rejections(db,ids,kind,[after[k] for k in after.keys()-before.keys()],False)
             db.execute('DELETE FROM logical_aliases WHERE logical_id=?',(group_id,))
             self._write_aliases(db,group_id,aliases,tvg_ids,metadata=metadata,origin='manual')
             # Re-read raw member metadata after writing the offset in this transaction.
@@ -196,6 +205,24 @@ class ChannelGroups:
     def _set_priority(db,gid,order):
         db.executemany('UPDATE logical_members SET priority=? WHERE logical_id=? AND raw_id=?',
                        [(i,gid,rid) for i,rid in enumerate(order)])
+
+    @staticmethod
+    def _set_alias_rejections(db,ids,kind,values,rejected):
+        if rejected:
+            stamp=datetime.now(timezone.utc).isoformat()
+            db.executemany('INSERT OR IGNORE INTO logical_alias_rejections VALUES (?,?,?,?,?)',
+                           [(rid,kind,key(v),v,stamp) for rid in ids for v in values])
+        else:
+            db.executemany('DELETE FROM logical_alias_rejections WHERE raw_id=? AND kind=? AND normalized=?',
+                           [(rid,kind,key(v)) for rid in ids for v in values])
+
+    @staticmethod
+    def _alias_rejections(db):
+        result={}
+        for rid,kind,norm,value,stamp in db.execute(
+                'SELECT raw_id,kind,normalized,value,rejected_at FROM logical_alias_rejections ORDER BY raw_id,kind,normalized'):
+            result.setdefault(rid,[]).append({'kind':kind,'normalized':norm,'value':value,'rejected_at':stamp,'raw_id':rid})
+        return result
 
     @staticmethod
     def alias_provenance(origin,owner,raw_ids=()):
@@ -253,20 +280,25 @@ class ChannelGroups:
         return clean_list(list(values.values()))
 
     @classmethod
-    def _merged_aliases(cls,groups):
+    def _merged_aliases(cls,groups,db=None):
         """Keep all explicit aliases plus distinct names of absorbed channels.
         Track generated names separately so split never invents manual aliases.
         The current group name and previously removed names are not re-added.
         """
         values={key(v):v for v in cls._union(groups,'aliases')}
         canonical=key(groups[0]['name'])
+        rejected=set()
+        if db is not None:
+            rows=cls._alias_rejections(db)
+            rejected={r['normalized'] for g in groups for m in g['members']
+                      for r in rows.get(m['id'],[]) if r['kind']=='name'}
         generated={}
         for i,g in enumerate(groups):
             if i==0 and len(g['members'])>1: continue
             # Do not recreate raw aliases deliberately removed from an established group.
             names=[g['name']]+([m['name'] for m in g['members']] if len(g['members'])==1 else [])
             for name in names:
-                if not name or key(name)==canonical or key(name) in values: continue
+                if not name or key(name)==canonical or key(name) in values or key(name) in rejected: continue
                 try: name=clean(name,160)
                 except ValueError: continue
                 values[key(name)]=name
@@ -316,7 +348,7 @@ class ChannelGroups:
         if any(m['source']=='demo' for m in members) and not all(m['source']=='demo' for m in members):
             raise ValueError('Демонстрационные и реальные каналы нельзя объединять')
         order=self._priority(data['priority'],members)
-        aliases,generated=self._merged_aliases(groups)
+        aliases,generated=self._merged_aliases(groups,db)
         tvg_ids=self._union(groups,'tvg_ids')
         revision=max(requested.values())+1
         anchor=groups[0]
@@ -349,7 +381,7 @@ class ChannelGroups:
             raise ValueError('Демонстрационные и реальные каналы нельзя объединять')
         if mode!='manual' and any(tuple(sorted((m,rid))) in set(self.exclusions(db)) for m in old_order):
             raise Conflict('Пара исключена из объединения')
-        aliases,generated=self._merged_aliases([group,new])
+        aliases,generated=self._merged_aliases([group,new],db)
         tvg_ids=self._union([group,new],'tvg_ids')
         previous={'group_aliases':group['aliases'],'group_tvg_ids':group['tvg_ids'],
                   'group_metadata':self._alias_metadata(db,gid),
@@ -388,7 +420,7 @@ class ChannelGroups:
         cross={tuple(sorted((x['id'],y['id']))) for u,v in combinations(groups,2) for x in u['members'] for y in v['members']}
         if mode!='manual' and cross&set(self.exclusions(db)):
             raise Conflict('Пара исключена из объединения')
-        aliases,generated=self._merged_aliases(groups)
+        aliases,generated=self._merged_aliases(groups,db)
         tvg_ids=self._union(groups,'tvg_ids')
         saved=[]; profiles={}
         for g in groups:

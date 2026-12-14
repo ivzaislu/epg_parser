@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from webui import render_home
 from core.store import Store, archive_cutoff
 from core.channel_groups import ChannelGroups, Conflict as ChannelGroupConflict
-from core.alias_library import report as alias_report, apply as apply_alias_suggestions
+from core.alias_library import report as alias_report, apply as apply_alias_suggestions, accumulate as accumulate_aliases, reject as reject_alias
 from core.channel_duplicates import scan as scan_channel_duplicates
 from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge, run_periodic, periodic_status, duplicate_diagnostics, periodic_attempt, record_periodic_attempt, idle_readiness
 from core.group_collection import GroupCollection
@@ -442,6 +442,7 @@ def collect(names,target=None,manual=False):
         if auto_merge_ready and not halted() and not paused.is_set():
             after_collection_group_audit()
             after_collection_auto_merge()
+            after_collection_aliases()
         elif not target and settings().get('auto_channel_merge') is True:
             note_auto_merge_attempt('cancelled' if halted() or paused.is_set() else 'no_new_data')
     except (sqlite3.DatabaseError,OSError,StorageFailure) as exc:
@@ -548,6 +549,25 @@ def launch(names=None, manual=False,target=None):
         state['running']=False; lock.release(); raise
     return True
 
+def after_collection_aliases():
+    cfg=settings()
+    if cfg.get('auto_channel_aliases') is not True or halted() or paused.is_set() or recovery.all(): return
+    disk_guard(cfg)
+    result=accumulate_aliases(channel_groups,cfg,cancelled=lambda:halted() or paused.is_set() or settings()!=cfg)
+    if result['added']: message(f"Библиотека алиасов: добавлено {result['added']} имён")
+
+
+def idle_aliases():
+    if settings().get('auto_channel_aliases') is not True or not lock.acquire(blocking=False): return
+    try:
+        after_collection_aliases()
+    except (sqlite3.DatabaseError,OSError,StorageFailure) as exc:
+        paused.set()
+        message(f'Пополнение алиасов приостановлено: {exc}')
+    finally:
+        lock.release()
+
+
 def scheduler():
     next_idle_check=0
     while not stop.is_set():
@@ -558,6 +578,7 @@ def scheduler():
                 elif time.monotonic()>=next_idle_check:
                     next_idle_check=time.monotonic()+300
                     idle_auto_merge()
+                    idle_aliases()
         except Exception as exc:
             log.exception('Scheduler: %s',exc)
         stop.wait(10)
@@ -709,6 +730,16 @@ async def channel_alias_apply(request: Request):
     try:
         disk_guard(settings())
         return await run_in_threadpool(apply_alias_suggestions,channel_groups,data)
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+    except StorageFailure as exc: raise HTTPException(503,str(exc))
+
+@app.post('/api/channel-groups/aliases/reject')
+async def channel_alias_reject(request: Request):
+    data=await channel_group_body(request)
+    try:
+        disk_guard(settings())
+        return await run_in_threadpool(reject_alias,channel_groups,data)
     except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
     except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
     except StorageFailure as exc: raise HTTPException(503,str(exc))
@@ -1515,7 +1546,7 @@ async def configure_common(request: Request):
         if len(raw)>1024: raise ValueError()
         form=parse_qs(raw.decode())
         values={}
-        for flag in ('group_collection','group_routing','auto_channel_merge'):
+        for flag in ('group_collection','group_routing','auto_channel_merge','auto_channel_aliases'):
             if flag+'_present' in form:
                 if form[flag+'_present']!=['1'] or form.get(flag,[]) not in ([],['on']): raise ValueError()
                 values[flag]=flag in form
