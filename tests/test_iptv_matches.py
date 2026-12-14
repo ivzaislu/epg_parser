@@ -155,3 +155,56 @@ class PlaylistMatchTests(unittest.TestCase):
                        ('yandex.1',self.now.isoformat(),'conflict'))
         self.assertIsNone(self.report(pid)[0]['output_id'])
         self.assertEqual(learn(self.matches,pid)['assigned'],0)
+
+    def test_spelling_hints_and_quality_are_separate(self):
+        self.put('yandex','4','BBC One')
+        self.put('tricolor','5','Nature HD')
+        pid=self.playlist('tvg-id="external.bbc" tvg-name="BBC-One",BBC One',
+                          'tvg-id="yandex.4",BBC_One',
+                          ',Nature (HD)',',Nature')
+        before=self.groups.all()
+        r=self.report(pid)
+        self.assertEqual([x['status'] for x in r],
+                         ['format_suggested','format_suggested','format_suggested','variant_suggested'])
+        self.assertEqual([x['selected'] for x in r],['yandex.4','yandex.4','tricolor.5','tricolor.5'])
+        self.assertEqual(self.matches.automatic(pid),{'added':0})
+        self.assertEqual(self.matches.automatic(pid,include_names=True),{'added':3})
+        self.assertEqual([x['status'] for x in self.report(pid)],
+                         ['bound','bound','bound','variant_suggested'])
+        self.assertEqual(self.report(pid)[0]['binding']['mode'],'name')
+        self.assertEqual(self.groups.all(),before)
+
+    def test_new_competitor_invalidates_batch_name_binding(self):
+        self.put('yandex','4','BBC One')
+        pid=self.playlist(',BBC-One')
+        self.matches.automatic(pid,include_names=True)
+        self.assertEqual(self.report(pid)[0]['status'],'bound')
+        self.put('tricolor','5','BBC-One')
+        self.assertEqual(self.report(pid)[0]['status'],'stale')
+        self.assertEqual(self.matches.automatic(pid,include_names=True),{'added':0})
+
+    def test_spelling_never_overrides_conflicting_id_or_version(self):
+        self.put('yandex','4','BBC One')
+        self.put('tricolor','5','BBC One +2')
+        self.put('tricolor','6','BBC One Europe')
+        pid=self.playlist('tvg-id="tricolor.2",BBC-One',
+                          ',BBC-One +3',',BBC-One Europe',',BBC-One 2',
+                          'tvg-name="BBC-One",Sports')
+        rows=self.report(pid)
+        self.assertIsNone(rows[0]['selected'])
+        self.assertIsNone(rows[1]['selected'])
+        self.assertEqual(rows[2]['selected'],'tricolor.6')
+        self.assertIsNone(rows[3]['selected'])
+        self.assertIsNone(rows[4]['selected'])
+
+    def test_rejected_spelling_and_competing_quality_variant(self):
+        self.put('yandex','4','BBC One')
+        self.put('tricolor','5','Nature HD')
+        self.put('yandex','6','Nature SD')
+        with self.store.db() as db:
+            self.groups._set_alias_rejections(db,['yandex.4'],'name',['BBC One'],True)
+        pid=self.playlist(',BBC-One',',Nature')
+        rows=self.report(pid)
+        self.assertEqual(rows[0]['status'],'blocked')
+        self.assertIsNone(rows[1]['selected'])
+        self.assertEqual(self.matches.automatic(pid,include_names=True),{'added':0})

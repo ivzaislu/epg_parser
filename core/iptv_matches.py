@@ -7,6 +7,7 @@ from core.channel_duplicates import normalized
 from core.channel_time_versions import shift, compatible
 from core.channel_lookup import ChannelIndex
 from core.iptv_playlists import parse
+from core.iptv_spelling import SpellingIndex,presentation
 
 MAX_CANDIDATES=12
 
@@ -30,7 +31,7 @@ def blockers(index,row,gid):
         except ValueError: nonzero=True
         if nonzero: result.append('playlist_shift')
     if 'invalid_metadata' in row['warnings']: result.append('invalid_metadata')
-    if any(k=='name' and normalized(v)==normalized(n) for k,v in index.denied[gid] for n in labels(row)):
+    if any(k=='name' and presentation(v)==presentation(n) for k,v in index.denied[gid] for n in labels(row)):
         result.append('rejected_name')
     if ('tvg_id',key(row['tvg_id'])) in index.denied[gid]: result.append('rejected_id')
     return result
@@ -67,6 +68,29 @@ def suggest(index,row,cache):
             status='conflict'
         elif any(r['status']=='ambiguous' for r in results): status='ambiguous'
         elif ordered: status='blocked' if all(c['blockers'] for c in ordered) else 'review'
+    # Only supplement an unresolved lookup. No fuzzy promotion of an
+    # already blocked identity; known ID and every supplied label must agree.
+    if proposed is None and status!='blocked':
+        if not hasattr(index,'iptv_spelling'): index.iptv_spelling=SpellingIndex(index)
+        for level,gid,records,ids,owners in index.iptv_spelling.evidence(index,names,tid):
+            for candidate,reasons in records.items():
+                if candidate not in candidates:
+                    g=index.groups[candidate]
+                    candidates[candidate]={'id':candidate,'name':g['name'],'revision':g['revision'],
+                        'primary':g['primary'],'rank':4 if level=='presentation' else 5,
+                        'reasons':reasons,'blockers':blockers(index,row,candidate)}
+            if gid and not blockers(index,row,gid):
+                # Exact stored-ID conflicts may only be resolved by a full
+                # spelling match, never a quality/family-only hint.
+                if level=='variant' and ids: continue
+                # Never override a rival from the original full lookup.
+                if set(candidates)-{gid} or any(r['truncated'] for r in results): continue
+                proposed=gid
+                status='format_suggested' if level=='presentation' else 'variant_suggested'
+                break
+        if proposed is None and status=='not_found' and candidates:
+            status='blocked' if all(c['blockers'] for c in candidates.values()) else 'review'
+        ordered=sorted(candidates.values(),key=lambda c:(c['rank'],bool(c['blockers']),c['id']))
     return {'status':status,'selected':proposed,'automatic':status=='matched_id',
             'candidates':ordered[:MAX_CANDIDATES],
             'candidate_count':len(ordered),'truncated':len(ordered)>MAX_CANDIDATES or any(r['truncated'] for r in results)}
@@ -108,6 +132,9 @@ class PlaylistMatches:
                 result['status']='stale'
             elif saved['mode']=='auto' and not (result['status']=='matched_id' and result['selected']==saved['id']):
                 result['status']='stale'
+            elif saved['mode']=='name' and not (result['status'] in ('suggested','format_suggested','matched_id')
+                                                and result['selected']==saved['id'] and not result['truncated']):
+                result['status']='stale'
             else: result['status']='bound'
             result['selected']=saved['id'] if result['status']=='bound' else None
             if saved['id'] in index.groups:
@@ -138,9 +165,9 @@ class PlaylistMatches:
                 i=row['index']
                 if i in saved: continue
                 q=suggest(index,row,cache)
-                if q['automatic'] or (include_names and q['status']=='suggested' and not q['truncated']):
+                if q['automatic'] or (include_names and q['status'] in ('suggested','format_suggested') and not q['truncated']):
                     gid=q['selected']
-                    self._write(db,pid,i,gid,self._members(index,gid),'auto' if q['automatic'] else 'manual')
+                    self._write(db,pid,i,gid,self._members(index,gid),'auto' if q['automatic'] else 'name')
                     count+=1
         return {'added':count}
 

@@ -980,7 +980,7 @@ for(const id of ['picon-search','picon-filter','picon-list-source'])$(id).addEve
 
 let iptvBusy=false,iptvPreview=null,iptvFile=null,iptvView=null,iptvViewId=null;
 let iptvMatchData=null,iptvMatchRows=new Map(),iptvEditing=null,iptvChoices=new Map(),iptvProfile=null,iptvProfileRows=new Map();
-const iptvProfileLabels={ready:'В индивидуальном EPG',duplicate:'Повтор того же ID',output_conflict:'Конфликт выходного ID',source_disabled:'Нет включённого источника',missing_output_id:'Нет ID или названия',suggested:'Подтвердить имя',matched_id:'Точный ID'};
+const iptvProfileLabels={ready:'В индивидуальном EPG',duplicate:'Повтор того же ID',output_conflict:'Конфликт выходного ID',source_disabled:'Нет включённого источника',missing_output_id:'Нет ID или названия',suggested:'Подтвердить имя',format_suggested:'Подтвердить написание',variant_suggested:'Проверить вариант',matched_id:'Точный ID'};
 function resetIptvProfile(){
     iptvProfile=null;iptvProfileRows=new Map();$('iptv-epg-profile').hidden=true;
 }
@@ -1010,7 +1010,7 @@ $('iptv-epg-save').onclick=async()=>{
     finally{iptvBusy=false;iptvButtons();renderPlaylist()}
 };
 $('iptv-confirm-names').onclick=async()=>{
-    if(iptvBusy||!iptvMatchData?.counts.suggested||!confirm('Подтвердить все однозначные предложения по имени и точные ID? Это влияет только на индивидуальный EPG.'))return;
+    if(iptvBusy||!(iptvMatchData?.counts.suggested||iptvMatchData?.counts.format_suggested)||!confirm('Подтвердить все однозначные имена, варианты написания и точные ID? Это влияет только на индивидуальный EPG.'))return;
     iptvBusy=true;iptvEditing=null;iptvButtons();
     try{const r=await (await api(iptvMatchPath()+'/confirm-names',{method:'POST'})).json();await loadPlaylistMatches();feedback('Подтверждено: '+r.added)}
     catch(e){$('iptv-match-summary').textContent=e.message}
@@ -1027,13 +1027,13 @@ async function loadEpgProfileList(){
         row.append(title,url,link,copy);host.append(row)
     }
 }
-const iptvMatchLabels={bound:'Привязан',matched_id:'Точный ID',suggested:'По названию',conflict:'Противоречие ID / имён',ambiguous:'Несколько совпадений',review:'На проверку',blocked:'Заблокирован',not_found:'Нет совпадения',stale:'Привязка устарела',ignored:'Не сопоставлять'};
+const iptvMatchLabels={bound:'Привязан',matched_id:'Точный ID',suggested:'По названию',format_suggested:'Вариант написания',variant_suggested:'HD/SD или семейство — проверить',conflict:'Противоречие ID / имён',ambiguous:'Несколько совпадений',review:'На проверку',blocked:'Заблокирован',not_found:'Нет совпадения',stale:'Привязка устарела',ignored:'Не сопоставлять'};
 const iptvBlockLabels={held:'Группа под защитой',missing_member:'Нет участника',missing_channel:'Канал удалён',incompatible_version:'Разные эфирные версии',time_correction:'Ручная поправка EPG',shift_version:'Часовая версия',playlist_shift:'tvg-shift требует проверки',invalid_metadata:'Некорректные данные',rejected_name:'Имя отклонено',rejected_id:'ID отклонён'};
 function iptvMatchPath(){return '/api/iptv/playlists/'+encodeURIComponent(iptvViewId)+'/matches'}
 function iptvMatchButtons(){
     $('iptv-match-toolbar').hidden=!iptvViewId;
     $('iptv-match-scan').disabled=iptvBusy||!iptvViewId;
-    $('iptv-confirm-names').disabled=iptvBusy||!iptvMatchData?.counts.suggested;
+    $('iptv-confirm-names').disabled=iptvBusy||!(iptvMatchData?.counts.suggested||iptvMatchData?.counts.format_suggested);
     $('iptv-epg-save').disabled=iptvBusy||!iptvProfile;
     $('iptv-epg-archive').disabled=$('iptv-epg-forward').disabled=iptvBusy;
     $('iptv-match-auto').disabled=iptvBusy||!iptvMatchData?.counts.matched_id;
@@ -1142,6 +1142,7 @@ function renderPlaylist(){
         const s=iptvMatchRows.get(r.index)?.status;
         if(filter==='match_pending')return !!s&&!['bound','ignored','matched_id'].includes(s);
         if(filter==='match_id')return s==='matched_id';
+        if(filter==='match_suggested')return ['suggested','format_suggested','variant_suggested'].includes(s);
         return s===filter.slice(6)
     };
     const rows=iptvView.entries.filter(r=>(!group||r.group===group)&&matchFilter(r)&&
