@@ -1061,7 +1061,8 @@ function libraryPicture(row){
 
 let piconMatchPage=1,piconMatchBusy=false,piconMatchQuery='',piconMatchFilter='all';
 async function changeLibraryAssignment(row,digest,button){
-    if(!confirm(digest?'Назначить готовый пикон всем участникам группы «'+row.name+'»? Провайдерские копии будут удалены.':'Снять назначение «'+row.name+'»? Провайдерские пиконы при необходимости будут загружены заново.'))return;
+    if(button.disabled)return;
+    if(digest===null&&!confirm('Снять назначение «'+row.name+'»? Провайдерские пиконы при необходимости будут загружены заново.'))return;
     button.disabled=true;
     try{
         const r=await api('/api/picon-library/assignments/'+encodeURIComponent(row.id),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({digest,revision:row.revision,expected:row.expected})});

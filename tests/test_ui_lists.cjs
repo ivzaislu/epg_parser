@@ -100,3 +100,18 @@ assert(source.includes("paginate('standalone-selected',rows,pager,renderStandalo
 assert(source.includes("paginate('standalone-candidates',matches,candidatePager,renderStandalone)"));
 assert(source.includes("$('standalone-editor').inert=value"));
 console.log('Profile filtering and pagination tests passed');
+
+// Assign or replace a ready-made picon without a second confirmation.
+(async()=>{
+    const begin=source.indexOf('async function changeLibraryAssignment('),end=source.indexOf('function providerPictures(',begin);
+    assert(begin>=0&&end>begin);
+    const calls=[],messages=[];let confirmations=0;
+    const context={confirm:()=>{confirmations++;return false},api:async(url,options)=>{calls.push(JSON.parse(options.body));return {json:async()=>({removed_files:3,cleanup_warnings:[]})}},feedback:message=>messages.push(message),fmt:String,piconSignature:'old',piconMatchPage:1,loadPiconMatches:async()=>{},loadPicons:async()=>{}};
+    const change=vm.runInNewContext(source.slice(begin,end)+';changeLibraryAssignment',context);
+    const row={id:'demo.1',name:'Demo',revision:0,expected:{'demo.1':null}},button={disabled:false},digest='a'.repeat(64);
+    await change(row,digest,button);
+    assert.equal(confirmations,0);assert.equal(calls.length,1);assert.equal(calls[0].digest,digest);assert.equal(button.disabled,false);
+    await change(row,null,button);assert.equal(confirmations,1);assert.equal(calls.length,1);
+    button.disabled=true;await change(row,digest,button);assert.equal(calls.length,1);
+    console.log('One-click picon assignment tests passed');
+})().catch(error=>{console.error(error);process.exitCode=1});
