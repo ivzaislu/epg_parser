@@ -109,3 +109,87 @@ class ProfileTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM iptv_epg_profiles').fetchone()[0],0)
         with self.assertRaises(KeyError): self.xml(pid)
+
+    def full_day(self,cid,name,delta,age=1,scope=None):
+        source,local=cid.split('.',1)
+        day=self.now.date()+timedelta(days=delta)
+        start=datetime.combine(day,datetime.min.time(),timezone.utc)
+        self.store.put(source,Channel(local,name,name_verified=True),day,
+                       [Programme(start,'Day '+str(delta),start+timedelta(days=1))],
+                       cache_scope=scope if scope is not None else collection_scope(self.cfg['sources'][source]))
+        with self.store.db() as db:
+            db.execute('UPDATE schedule_updates SET updated_at=? WHERE channel=? AND day=?',
+                       ((self.now-timedelta(hours=age)).isoformat(),cid,day.isoformat()))
+
+    def quality_report(self,pid):
+        return self.epg.report(pid,self.cfg,self.cfg['sources'],now=self.now)
+
+    def test_quality_counts_actual_coverage_not_matches(self):
+        pid=self.playlist('tvg-id="yandex.1",News','tvg-id="tricolor.2",Sports',
+                          'tvg-id="yandex.1",News',',Unknown')
+        self.full_day('yandex.1','News',0)
+        self.full_day('yandex.1','News',1)
+        report=self.quality_report(pid)
+        self.assertEqual(report['quality']['counts'],{'complete':1,'no_data':1})
+        self.assertEqual(report['quality']['checked_ids'],2)
+        self.assertEqual(report['quality']['not_exported_entries'],1)
+        self.assertEqual(report['rows'][0]['quality']['coverage_percent'],100)
+        self.assertEqual(report['rows'][0]['quality']['fresh_coverage_percent'],100)
+        self.assertEqual(report['rows'][0]['quality'],report['rows'][2]['quality'])
+        self.assertEqual(report['rows'][1]['quality']['gap_minutes'],1440)
+        self.assertIsNone(report['rows'][3]['quality'])
+
+    def test_quality_distinguishes_stale_and_wrong_scope(self):
+        pid=self.playlist('tvg-id="yandex.1",News')
+        self.full_day('yandex.1','News',0)
+        self.full_day('yandex.1','News',1,age=49)
+        q=self.quality_report(pid)['rows'][0]['quality']
+        self.assertEqual(q['status'],'stale')
+        self.assertEqual(q['coverage_percent'],100)
+        self.assertEqual(q['fresh_coverage_percent'],50)
+        self.assertEqual(q['stale_minutes'],720)
+        self.full_day('yandex.1','News',1,scope='old region')
+        q=self.quality_report(pid)['rows'][0]['quality']
+        self.assertEqual(q['status'],'unverified')
+        self.assertEqual(q['unverified_minutes'],720)
+        self.assertEqual(q['fresh_coverage_percent'],50)
+
+    def test_quality_uses_routed_reserve_provenance(self):
+        self.full_day('tricolor.4','News',0,age=49)
+        self.full_day('yandex.1','News',0)
+        self.full_day('yandex.1','News',1)
+        g=self.groups.merge({'groups':[{'id':'tricolor.4','revision':0},{'id':'yandex.1','revision':0}],
+                             'keep':'tricolor.4','priority':['tricolor.4','yandex.1']})
+        pid=self.playlist('tvg-id="client.news",News')
+        self.bind(pid,1,g['id'],g['revision'])
+        q=self.quality_report(pid)['rows'][0]['quality']
+        self.assertEqual(q['status'],'complete')
+        self.assertEqual(q['sources'],['yandex.1'])
+        self.assertTrue(q['reserve_used'])
+        self.assertEqual(q['fresh_coverage_percent'],100)
+        self.cfg['group_routing']=False
+        q=self.quality_report(pid)['rows'][0]['quality']
+        self.assertEqual(q['status'],'incomplete')
+        self.assertEqual(q['freshness'],'stale')
+        self.assertEqual(q['coverage_percent'],50)
+        self.assertFalse(q['reserve_used'])
+
+    def test_quality_respects_profile_window_and_gaps(self):
+        pid=self.playlist('tvg-id="yandex.1",News')
+        self.epg.update(pid,dict(archive_days=0,forward_days=0,revision=0),self.cfg)
+        report=self.quality_report(pid)
+        self.assertEqual(report['quality']['window_hours'],12)
+        self.assertEqual(report['rows'][0]['quality']['status'],'no_data')
+        self.full_day('yandex.1','News',0)
+        q=self.quality_report(pid)['rows'][0]['quality']
+        self.assertEqual(q['status'],'complete')
+        self.assertEqual(q['gap_minutes'],0)
+        self.epg.update(pid,dict(archive_days=0,forward_days=1,revision=1),self.cfg)
+        self.assertEqual(self.quality_report(pid)['rows'][0]['quality']['coverage_percent'],100)
+        # Remove the next day to expose a genuine twelve-hour gap.
+        with self.store.db() as db:
+            day=(self.now.date()+timedelta(days=1)).isoformat()
+            db.execute('DELETE FROM programmes WHERE channel=? AND day=?',('yandex.1',day))
+        q=self.quality_report(pid)['rows'][0]['quality']
+        self.assertEqual(q['status'],'incomplete')
+        self.assertEqual(q['gap_minutes'],720)

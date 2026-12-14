@@ -58,6 +58,8 @@ with urlopen(Request(BASE+path+'/matches',data=json.dumps({'index':1,'action':'b
     assert json.load(response)['action']=='bind'
 profile=json.loads(get(path+'/epg'))
 assert profile['channels']==1
+assert profile['quality']['checked_ids']==1
+assert profile['rows'][0]['quality']['programme_count']>0
 profile_path='/epg/iptv/'+saved['id']+'.xml'
 personal=ET.fromstring(get(profile_path))
 assert {n.get('id') for n in personal.findall('channel')}=={'demo.1'}

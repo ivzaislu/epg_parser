@@ -27,6 +27,8 @@ class GroupRouter:
         self.expires_at=None
         self.measure=measure
         self.metrics={}
+        self.trace=False
+        self.origins={}
 
     def _expire(self,stamp,hours):
         expiry=(stamp+timedelta(hours=hours)).timestamp()
@@ -113,6 +115,7 @@ class GroupRouter:
                 elif valid:
                     selected=valid[0]
                 chosen=day_rows[selected][day] if selected else own.get(day,[])
+                if self.trace and chosen: self.origins[target,day]=selected or target
                 if self.measure and chosen and today<=day<=(self.now.astimezone(ZoneInfo(cfg['timezone'])).date()+timedelta(days=1)).isoformat():
                     self.metrics['channel_days']+=1
                     self.metrics['from_other_id']+=int(selected is not None and selected!=target)

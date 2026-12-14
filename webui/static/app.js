@@ -985,6 +985,7 @@ function resetIptvProfile(){
     iptvProfile=null;iptvProfileRows=new Map();$('iptv-epg-profile').hidden=true;
 }
 function iptvProfilePath(){return '/api/iptv/playlists/'+encodeURIComponent(iptvViewId)+'/epg'}
+const iptvQualityLabels={complete:'Полное и свежее EPG',incomplete:'Неполное расписание',stale:'Устаревшее',unverified:'Свежесть не подтверждена',no_data:'Нет передач в окне',none:'Нет данных',fresh:'Свежее'};
 async function loadIptvProfile(){
     const id=iptvViewId;if(!id)return;
     try{
@@ -995,6 +996,8 @@ async function loadIptvProfile(){
         $('iptv-xml-link').href='/epg/iptv/'+encodeURIComponent(id)+'.xml';
         $('iptv-gzip-link').href='/epg/iptv/'+encodeURIComponent(id)+'.xml.gz';
         $('iptv-epg-archive').value=p.options.archive_days;$('iptv-epg-forward').value=p.options.forward_days;
+        const q=p.quality;
+        $('iptv-quality-summary').textContent=q?'Ближайшие '+q.window_hours+' ч · '+Object.entries(q.counts).map(([k,v])=>(iptvQualityLabels[k]||k)+': '+fmt(v)).join(' · ')+' · Не включено записей: '+fmt(q.not_exported_entries):'';
         $('iptv-epg-summary').textContent='Подобрано '+fmt(p.channels)+' уникальных ID · архив доступен до '+p.options.effective_archive_days+' дн. · '+Object.entries(p.counts).map(([k,v])=>(iptvProfileLabels[k]||iptvMatchLabels[k]||k)+': '+fmt(v)).join(' · ');
     }catch(e){if(id===iptvViewId){resetIptvProfile();$('iptv-match-summary').textContent=e.message}}
 }
@@ -1138,6 +1141,10 @@ function renderPlaylist(){
     if(!iptvView)return;
     const q=$('iptv-search').value.trim().toLowerCase(),group=$('iptv-group').value,filter=$('iptv-filter').value;
     const matchFilter=r=>{
+        if(filter.startsWith('quality_')){
+            const q=iptvProfileRows.get(r.index)?.quality;
+            return filter==='quality_problem'?!!q&&q.status!=='complete':q?.status===filter.slice(8)
+        }
         if(!filter.startsWith('match_'))return !filter||(filter==='warnings'?r.warnings.length:r.warnings.includes(filter));
         const s=iptvMatchRows.get(r.index)?.status;
         if(filter==='match_pending')return !!s&&!['bound','ignored','matched_id'].includes(s);
@@ -1156,6 +1163,11 @@ function renderPlaylist(){
         if(match?.binding?.name)target.append(el('small',match.binding.name));
         const profile=iptvProfileRows.get(r.index);
         if(profile){target.append(el('small',(iptvProfileLabels[profile.status]||iptvMatchLabels[profile.status]||profile.status)+(profile.status==='ready'?' · '+profile.output_id:'')))}
+        if(profile?.quality){
+            const q=profile.quality;
+            target.append(el('small',(iptvQualityLabels[q.status]||q.status)+' · покрытие '+q.coverage_percent+'% · свежие '+q.fresh_coverage_percent+'%'));
+            target.append(el('small','Пропуски '+q.gap_minutes+' мин · '+(iptvQualityLabels[q.freshness]||q.freshness)+(q.reserve_used?' · резерв':'')+(q.missing_stops?' · без окончания: '+q.missing_stops:'')));
+        }
         if(!match?.binding?.name&&match?.selected){const c=match.candidates.find(c=>c.id===match.selected);if(c)target.append(el('small',c.name))}
         if(iptvViewId){const b=el('button',match?.binding?'Изменить':'Выбрать','secondary');b.type='button';b.disabled=iptvBusy||!iptvMatchData;b.onclick=()=>editPlaylistMatch(r);target.append(b)}
         tr.append(el('td',String(r.index)),name,el('td',r.tvg_id||'—'),el('td',r.group||'—'),info,target);body.append(tr);
