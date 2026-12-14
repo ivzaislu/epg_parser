@@ -49,6 +49,10 @@ assert 'private-token' not in json.dumps(preview)
 saved=playlist_post('/api/iptv/import?name=Smoke&token='+preview['token'])
 path='/api/iptv/playlists/'+saved['id']
 assert json.loads(get(path))['count']==1
+matches=json.loads(get(path+'/matches'))
+assert matches['total']==1 and len(matches['rows'])==1
+with urlopen(Request(BASE+path+'/matches/automatic',method='POST'),timeout=5) as response:
+    assert 'added' in json.load(response)
 assert get(path+'/original')==m3u
 with urlopen(Request(BASE+path,method='DELETE'),timeout=5) as response:
     assert json.load(response)=={'deleted':saved['id']}

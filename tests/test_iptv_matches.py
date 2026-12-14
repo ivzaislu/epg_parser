@@ -1,0 +1,108 @@
+import tempfile
+import unittest
+from pathlib import Path
+from datetime import datetime, timezone, timedelta
+from core.store import Store
+from core.models import Channel, Programme
+from core.channel_groups import ChannelGroups, Conflict
+from core.iptv_playlists import PlaylistLibrary, parse
+from core.iptv_matches import PlaylistMatches
+
+
+class PlaylistMatchTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store=Store(Path(tmp.name)/'epg.sqlite')
+        self.groups=ChannelGroups(self.store)
+        self.lib=PlaylistLibrary(self.store)
+        self.matches=PlaylistMatches(self.groups)
+        self.now=datetime.now(timezone.utc)
+        self.put('yandex','1','News')
+        self.put('tricolor','2','Sports')
+        self.put('yandex','3','News +2')
+
+    def put(self,source,cid,name):
+        self.store.put(source,Channel(cid,name,name_verified=True),self.now.date(),
+            [Programme(self.now,'Broadcast',self.now+timedelta(hours=1))])
+
+    def playlist(self,*entries,header='#EXTM3U'):
+        data=(header+'\n'+'\n'.join('#EXTINF:-1 '+e+'\nhttps://example.invalid/private' for e in entries)+'\n').encode()
+        return self.lib.save('IPTV',data,parse(data)['token'])['id']
+
+    def report(self,pid):
+        return self.matches.report(pid)['rows']
+
+    def edit(self,pid,i,action,gid=None,revision=None,expected=None):
+        return self.matches.edit(pid,dict(index=i,action=action,group_id=gid,revision=revision,expected=expected))
+
+    def test_exact_id_and_name_suggestions_are_distinct(self):
+        pid=self.playlist('tvg-id="yandex.1" tvg-name="News",News',
+                          'tvg-id="unknown",Sports',
+                          'tvg-id="yandex.1" tvg-name="Sports",News',
+                          'tvg-id="yandex.3",News +2',
+                          'tvg-id="yandex.1" tvg-shift="2",News',
+                          ',Unknown channel')
+        before=self.groups.all()
+        original=self.lib.original(pid)
+        r=self.report(pid)
+        self.assertEqual([x['status'] for x in r],
+                         ['matched_id','suggested','conflict','matched_id','blocked','not_found'])
+        self.assertEqual(self.matches.automatic(pid),{'added':2})
+        self.assertEqual(self.matches.automatic(pid),{'added':0})
+        r=self.report(pid)
+        self.assertEqual(r[0]['status'],'bound')
+        self.assertEqual(r[0]['binding']['mode'],'auto')
+        self.assertEqual(r[3]['binding']['id'],'yandex.3')
+        self.assertEqual(r[1]['status'],'suggested')
+        self.assertEqual(self.groups.all(),before)
+        self.assertEqual(self.lib.original(pid),original)
+
+    def test_manual_binding_ignore_clear_and_stale_request(self):
+        pid=self.playlist(',Sports',',Unknown')
+        self.edit(pid,1,'bind','tricolor.2',0)
+        self.edit(pid,2,'ignore')
+        r=self.report(pid)
+        self.assertEqual([x['status'] for x in r],['bound','ignored'])
+        self.assertEqual(r[0]['binding']['mode'],'manual')
+        with self.assertRaises(Conflict): self.edit(pid,1,'clear')
+        self.edit(pid,1,'clear',expected=r[0]['binding']['updated_at'])
+        self.assertEqual(self.report(pid)[0]['status'],'suggested')
+        self.assertEqual(self.matches.automatic(pid),{'added':0})
+        self.edit(pid,2,'clear',expected=r[1]['binding']['updated_at'])
+        self.assertEqual(self.report(pid)[1]['status'],'not_found')
+
+    def test_stale_membership_and_hold_do_not_reassign(self):
+        pid=self.playlist('tvg-id="yandex.1",News')
+        self.matches.automatic(pid)
+        self.put('tricolor','4','News')
+        g=self.groups.merge({'groups':[{'id':'yandex.1','revision':0},{'id':'tricolor.4','revision':0}],
+                             'keep':'yandex.1','priority':['yandex.1','tricolor.4']})
+        self.assertEqual(self.report(pid)[0]['status'],'stale')
+        self.assertEqual(self.matches.automatic(pid),{'added':0})
+        old=self.report(pid)[0]['binding']['updated_at']
+        self.edit(pid,1,'bind',g['id'],g['revision'],old)
+        self.assertEqual(self.report(pid)[0]['status'],'bound')
+        with self.store.db() as db:
+            db.execute('INSERT INTO logical_group_holds VALUES (?,?,?)',
+                       (g['id'],self.now.isoformat(),'conflict'))
+        self.assertEqual(self.report(pid)[0]['status'],'stale')
+
+    def test_header_shift_and_wrong_version_are_blocked(self):
+        pid=self.playlist('tvg-id="yandex.1",News',header='#EXTM3U tvg-shift="1"')
+        self.assertEqual(self.report(pid)[0]['status'],'blocked')
+        with self.assertRaises(Conflict): self.edit(pid,1,'bind','yandex.1',0)
+        pid=self.playlist('tvg-id="yandex.3",News')
+        self.assertEqual(self.matches.automatic(pid),{'added':0})
+        with self.assertRaises(Conflict): self.edit(pid,1,'bind','yandex.3',0)
+
+    def test_playlist_deletion_cascades_and_alias_rejection_blocks(self):
+        pid=self.playlist('tvg-id="yandex.1",News')
+        self.edit(pid,1,'bind','yandex.1',0)
+        with self.store.db() as db:
+            self.groups._set_alias_rejections(db,['yandex.1'],'name',['News'],True)
+        self.assertEqual(self.report(pid)[0]['status'],'stale')
+        self.lib.delete(pid)
+        with self.store.db() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM iptv_matches').fetchone()[0],0)
+        with self.assertRaises(KeyError): self.report(pid)

@@ -53,6 +53,8 @@ def parse(payload):
     nonempty=[i for i,line in enumerate(lines) if line.strip()]
     if not nonempty or not re.match(r'^#EXTM3U(?:\s|$)',lines[nonempty[0]].strip(),re.I):
         raise ValueError('Ожидается IPTV-плейлист с заголовком #EXTM3U')
+    header=lines[nonempty[0]].strip()
+    header_shift=next((m[2] if m[2] is not None else m[3] for m in ATTR.finditer(header) if m[1].lower()=='tvg-shift'),'')
     rows=[]; pending=None; group=''; warnings=Counter()
     for i in range(nonempty[0]+1,len(lines)):
         line=lines[i].strip(); number=i+1
@@ -83,7 +85,7 @@ def parse(payload):
         name=field(attrs.get('tvg-name',''))
         tvg_id=field(attrs.get('tvg-id',''))
         category=field(attrs.get('group-title','') or group)
-        shift=field(attrs.get('tvg-shift',''))
+        shift=field(attrs.get('tvg-shift',header_shift))
         scheme=SCHEME.match(line)
         transport=scheme[1].lower() if scheme and len(scheme[1])<=16 else ''
         if not title and not name: flags.append('missing_name')
@@ -151,6 +153,7 @@ class PlaylistLibrary:
 
     def delete(self,pid):
         with self.store.db() as db:
+            db.execute('PRAGMA foreign_keys=ON')
             db.execute('BEGIN IMMEDIATE')
             if not db.execute('DELETE FROM iptv_playlists WHERE id=?',(pid,)).rowcount:
                 raise KeyError('Плейлист не найден')

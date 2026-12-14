@@ -27,6 +27,7 @@ from core.export_cache import ExportCache
 from core.alias_export import AliasExport
 from core.schedule_quality import recommend as recommend_schedule_quality
 from core.iptv_playlists import PlaylistLibrary, parse as parse_playlist, MAX_BYTES as MAX_PLAYLIST_BYTES
+from core.iptv_matches import PlaylistMatches
 from core.recovery import Recovery
 from core.overview import Overview
 from core.quality import Quality
@@ -61,6 +62,7 @@ regions=Regions(store)
 catalogues=Catalogues(store)
 channel_groups=ChannelGroups(store)
 playlists=PlaylistLibrary(store)
+playlist_matches=PlaylistMatches(channel_groups)
 picons=Picons(store,DATA/'picons')
 export_cache=ExportCache(store.path,picons.root)
 overview=Overview(store,DATA)
@@ -762,6 +764,31 @@ async def iptv_import(request: Request,name: str='',token: str=''):
 def iptv_detail(playlist_id: str):
     try: return playlist_json(playlists.detail(playlist_id))
     except KeyError: raise HTTPException(404,'Плейлист не найден')
+
+@app.get('/api/iptv/playlists/{playlist_id}/matches')
+def iptv_matches(playlist_id: str):
+    try: return playlist_json(playlist_matches.report(playlist_id))
+    except KeyError: raise HTTPException(404,'Плейлист не найден')
+
+@app.post('/api/iptv/playlists/{playlist_id}/matches/automatic')
+def iptv_match_automatic(playlist_id: str):
+    try:
+        disk_guard(settings())
+        return playlist_json(playlist_matches.automatic(playlist_id))
+    except KeyError: raise HTTPException(404,'Плейлист не найден')
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except StorageFailure as exc: raise HTTPException(503,str(exc))
+
+@app.put('/api/iptv/playlists/{playlist_id}/matches')
+async def iptv_match_edit(playlist_id: str,request: Request):
+    data=await channel_group_body(request)
+    try:
+        disk_guard(settings())
+        return playlist_json(await run_in_threadpool(playlist_matches.edit,playlist_id,data))
+    except KeyError: raise HTTPException(404,'Плейлист не найден')
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+    except StorageFailure as exc: raise HTTPException(503,str(exc))
 
 @app.get('/api/iptv/playlists/{playlist_id}/original')
 def iptv_original(playlist_id: str):

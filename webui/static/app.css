@@ -227,3 +227,7 @@ dialog.channel-editor .actions{position:sticky;bottom:-20px;background:var(--pan
 #iptv .filters{flex-wrap:wrap}
 #iptv-detail .table-wrap table{min-width:0}
 @media(max-width:850px){#iptv .table-wrap table{min-width:620px}}
+
+#iptv-match-editor{margin:12px 0;background:var(--soft)}
+#iptv-match-target{width:100%;margin:6px 0}
+#iptv-entries td:last-child button{margin-top:5px}
