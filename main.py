@@ -843,10 +843,10 @@ async def standalone_import_preview(profile_id: str,request: Request,revision: i
 
 @app.put('/api/epg/profiles/{profile_id}')
 async def standalone_update(profile_id: str,request: Request):
-    # Bounded streaming body, sufficient for 500 channel selections.
+    # Bounded streaming body for up to 2000 output IDs.
     payload=bytearray()
     async for chunk in request.stream():
-        if len(payload)+len(chunk)>512*1024: raise HTTPException(413,'Слишком большой профиль')
+        if len(payload)+len(chunk)>2*1024*1024: raise HTTPException(413,'Слишком большой профиль')
         payload.extend(chunk)
     try:
         data=json.loads(payload)

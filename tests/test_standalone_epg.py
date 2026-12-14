@@ -210,5 +210,60 @@ class StandaloneTests(unittest.TestCase):
         self.save([self.entry(self.a,'old.news')])
         data=self.import_preview('tvg-id="new.news",News','tvg-id="old.news",Sports',
                                  'tvg-id="tricolor.2" tvg-shift="2",Sports',revision=2)
-        self.assertEqual([r['status'] for r in data['rows']],['existing_group_conflict','existing_id_conflict','blocked'])
-        self.assertFalse(any(r['selectable'] for r in data['rows']))
+        self.assertEqual([r['status'] for r in data['rows']],['suggested','existing_id_conflict','blocked'])
+        self.assertEqual([r['selectable'] for r in data['rows']],[True,False,False])
+        self.assertTrue(data['rows'][0]['multiple_ids'])
+
+    def test_multiple_output_ids_share_schedule_and_collection(self):
+        self.store.confirm_name(self.b,'Sports')
+        self.save([self.entry(self.a,'news.one'),self.entry(self.a,'news.two')],name='LunaTV',forward_days=2)
+        report=self.report()
+        self.assertEqual(report['logical_channels'],1)
+        self.assertEqual(report['channels'],2)
+        self.assertEqual(report['output_ids'],2)
+        self.assertEqual(self.epg.list()[0]['channels'],1)
+        self.assertEqual(self.epg.list()[0]['output_ids'],2)
+        self.assertEqual(report['rows'][0]['quality'],report['rows'][1]['quality'])
+        xml=self.xml()
+        self.assertEqual({n.get('id') for n in xml.findall('channel')},{'news.one','news.two'})
+        titles=lambda oid:[(p.get('start'),p.findtext('title')) for p in xml.findall('programme') if p.get('channel')==oid]
+        self.assertTrue(titles('news.one'))
+        self.assertEqual(titles('news.one'),titles('news.two'))
+        self.assertEqual(demands(self.iptv,self.config,self.config['sources'],self.epg),{self.a:3})
+        with self.assertRaises(ValueError):
+            self.save([self.entry(self.a,'News.One',None),self.entry(self.a,'news.one',None)],2,name='LunaTV')
+        with self.assertRaises(ValueError):
+            self.save([self.entry(self.a,'same',None),self.entry(self.b,'SAME')],2,name='LunaTV')
+        preview=self.import_preview('tvg-id="news.one",News','tvg-id="news.three",News',
+                                    'tvg-id="news.four",News',revision=2)
+        self.assertEqual([r['status'] for r in preview['rows']],['existing','suggested','suggested'])
+        self.assertTrue(all(r['selectable'] for r in preview['rows'][1:]))
+        self.save([self.entry(self.a,'news.one',None),self.entry(self.a,'news.two',None),
+                   *[self.entry(r['group_id'],r['output_id'],r['revision']) for r in preview['rows'][1:]]],
+                  2,name='LunaTV',forward_days=2)
+        self.assertEqual(self.report()['channels'],4)
+        self.assertEqual(self.report()['slug'],'lunatv')
+
+    def test_all_ids_require_same_confirmed_group_members(self):
+        self.save([self.entry(self.a,'one'),self.entry(self.a,'two')])
+        g=self.groups.merge({'groups':[{'id':self.a,'revision':0},{'id':self.b,'revision':0}],
+                             'keep':self.a,'priority':[self.a,self.b]})
+        self.assertEqual([r['status'] for r in self.report()['rows']],['stale','stale'])
+        self.assertEqual(self.xml().findall('channel'),[])
+        with self.assertRaises(Conflict):
+            self.save([self.entry(self.a,'one',g['revision']),self.entry(self.a,'two',None)],2)
+        self.save([self.entry(self.a,'one',g['revision']),self.entry(self.a,'two',g['revision'])],2)
+        self.assertEqual(self.report()['logical_channels'],1)
+        self.assertEqual(self.report()['channels'],2)
+        self.save([self.entry(self.a,'two',None)],3)
+        self.assertEqual([r['output_id'] for r in self.report()['rows']],['two'])
+
+    def test_output_limits_are_distinct(self):
+        from unittest.mock import patch
+        with patch('core.standalone_epg.MAX_CHANNELS',1),patch('core.standalone_epg.MAX_OUTPUT_IDS',3):
+            self.save([self.entry(self.a,'one'),self.entry(self.a,'two'),self.entry(self.a,'three')])
+            with self.assertRaises(ValueError):
+                self.save([self.entry(self.a,'one',None),self.entry(self.b,'two')],2)
+            with self.assertRaises(ValueError):
+                self.save([self.entry(self.a,str(i),None) for i in range(4)],2)
+        self.assertEqual(self.report()['channels'],3)

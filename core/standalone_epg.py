@@ -14,6 +14,7 @@ from core.iptv_epg import PlaylistEPG,DEFAULT_ARCHIVE,DEFAULT_FORWARD
 
 MAX_PROFILES=20
 MAX_CHANNELS=500
+MAX_OUTPUT_IDS=2000
 MAX_PATH_ALIASES=50
 
 
@@ -77,7 +78,7 @@ class StandaloneEPG(PlaylistEPG):
 
     def list(self):
         with self.store.db() as db:
-            return [{'id':pid,'name':name,'revision':rev,'channels':len(json.loads(entries)),'slug':slug}
+            return [{'id':pid,'name':name,'revision':rev,'channels':len({e['group_id'] for e in json.loads(entries)}),'output_ids':len(json.loads(entries)),'slug':slug}
                     for pid,name,rev,entries,slug in db.execute("""SELECT p.id,p.name,p.revision,p.entries,a.path
                         FROM standalone_epg_profiles p JOIN standalone_epg_paths a ON a.profile_id=p.id AND a.current=1
                         ORDER BY p.name,p.id""")]
@@ -109,22 +110,22 @@ class StandaloneEPG(PlaylistEPG):
         if (not isinstance(data,dict) or set(data)!={'name','archive_days','forward_days','revision','entries'}
                 or any(type(data[k]) is not int for k in ('archive_days','forward_days','revision'))
                 or not 0<=data['archive_days']<=30 or not 0<=data['forward_days']<=14
-                or not isinstance(data['entries'],list) or len(data['entries'])>MAX_CHANNELS):
-            raise ValueError('Архив 0–30, вперёд 0–14 дней, до 500 каналов')
+                or not isinstance(data['entries'],list) or len(data['entries'])>MAX_OUTPUT_IDS):
+            raise ValueError('Архив 0–30, вперёд 0–14 дней, до 2000 выходных ID')
         name=clean(data['name'],120)
         with self.store.db() as db:
             db.execute('BEGIN IMMEDIATE')
             old_name,_,_,rev,old=self._get(db,pid)
             if rev!=data['revision']: raise Conflict('Профиль изменился. Обновите список.')
             groups={g['id']:g for g in self.matches.groups._list(db)}
-            held=holds(db); previous={r['group_id']:r for r in old}; entries=[]; gids=set(); ids=set()
+            held=holds(db); previous={r['group_id']:r for r in old}; entries=[]; snapshots={}; ids=set()
             for item in data['entries']:
                 if (not isinstance(item,dict) or set(item)!={'group_id','output_id','revision'}
                         or not isinstance(item['group_id'],str) or not item['group_id']
                         or (item['revision'] is not None and type(item['revision']) is not int)):
                     raise ValueError('Некорректная запись профиля')
                 gid=item['group_id']; oid=clean(item['output_id'],200)
-                if gid in gids or key(oid) in ids: raise ValueError('Повтор канала или выходного ID')
+                if key(oid) in ids: raise ValueError('Повтор выходного ID')
                 g=groups.get(gid)
                 if item['revision'] is None:
                     if gid not in previous: raise Conflict('Новый канал требует подтверждения')
@@ -134,8 +135,12 @@ class StandaloneEPG(PlaylistEPG):
                     if not safe_group(g,held) or g['revision']!=item['revision']:
                         raise Conflict('Канал изменился или под защитой: '+gid)
                     members=member_ids(g); label=g['name']
+                if gid in snapshots and snapshots[gid]!=members:
+                    raise Conflict('Подтвердите текущий состав сразу для всех ID канала: '+gid)
+                snapshots[gid]=members
+                if len(snapshots)>MAX_CHANNELS: raise ValueError('Не более 500 логических каналов')
                 entries.append({'group_id':gid,'output_id':oid,'members':members,'name':label})
-                gids.add(gid);ids.add(key(oid))
+                ids.add(key(oid))
             if profile_slug(old_name)!=profile_slug(name):
                 self._claim_path(db,pid,profile_slug(name))
             slug=self._slug(db,pid)
@@ -177,5 +182,7 @@ class StandaloneEPG(PlaylistEPG):
                              status=status,group_revision=g['revision'] if g else None))
         report=dict(id=pid,name=name,slug=self._slug(db,pid),options=self.options(db,pid,config),rows=rows,
                     counts=dict(Counter(r['status'] for r in rows)),
-                    channels=sum(r['status']=='ready' for r in rows),name_fallback=0)
+                    channels=sum(r['status']=='ready' for r in rows),
+                    logical_channels=len({r['group_id'] for r in rows if r['status']=='ready'}),
+                    selected_logical_channels=len({r['group_id'] for r in rows}),output_ids=len(rows),name_fallback=0)
         return report,dict(mapping),relevant

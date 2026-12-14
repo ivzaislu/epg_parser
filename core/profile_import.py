@@ -9,6 +9,7 @@ from core.channel_lookup import ChannelIndex
 from core.iptv_playlists import parse
 from core.iptv_matches import suggest
 from core.iptv_epg import output_id
+from core.standalone_epg import MAX_CHANNELS,MAX_OUTPUT_IDS,member_ids
 
 SUGGESTIONS={'matched_id','suggested','format_suggested'}
 
@@ -20,7 +21,10 @@ def preview(epg,pid,payload,revision):
         _,_,_,rev,old=epg._get(db,pid)
         if rev!=revision: raise Conflict('Профиль изменился. Обновите список.')
         index=ChannelIndex(epg.matches.groups,db)
-        by_group={r['group_id']:r['output_id'] for r in old}
+        by_group=defaultdict(set); snapshots={}
+        for r in old:
+            by_group[r['group_id']].add(r['output_id'])
+            snapshots[r['group_id']]=r['members']
         by_id={key(r['output_id']):r['group_id'] for r in old}
         cache={}; rows=[]; owners=defaultdict(set)
         for e in data['entries']:
@@ -47,18 +51,21 @@ def preview(epg,pid,payload,revision):
             if oid.strip() and len(owners[normalized])>1:
                 row['status']='output_conflict'
             elif gid and row['status'] in SUGGESTIONS:
-                if gid in by_group:
-                    row['status']='existing' if by_group[gid]==oid else 'existing_group_conflict'
+                if oid in by_group.get(gid,set()):
+                    row['status']='existing'
                 elif normalized in by_id:
                     row['status']='existing_id_conflict'
+                elif gid in snapshots and snapshots[gid]!=member_ids(index.groups[gid]):
+                    row['status']='stale_group'
                 elif (gid,oid) in seen:
                     row['status']='duplicate'
                 else:
                     seen.add((gid,oid));group_choices[gid]+=1
             row['selectable']=row['status'] in SUGGESTIONS and gid is not None
         for row in rows:
-            row['multiple_ids']=row['selectable'] and group_choices[row['group_id']]>1
-            row['preselected']=row['selectable'] and row['status']=='matched_id' and not row['multiple_ids']
+            row['multiple_ids']=row['selectable'] and (row['group_id'] in snapshots or group_choices[row['group_id']]>1)
+            row['preselected']=row['selectable'] and row['status']=='matched_id'
         return {'profile_id':pid,'revision':rev,'total':len(rows),'rows':rows,
                 'counts':dict(Counter(r['status'] for r in rows)),
-                'remaining':max(0,500-len(old))}
+                'remaining':max(0,MAX_OUTPUT_IDS-len(old)),
+                'remaining_groups':max(0,MAX_CHANNELS-len(snapshots))}

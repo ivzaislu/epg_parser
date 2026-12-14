@@ -87,13 +87,19 @@ assert 'private-token' not in json.dumps(suggestion)
 assert json.loads(get(manual_path))['channels']==0
 row=suggestion['rows'][0]
 payload={'name':'Manual Smoke','archive_days':3,'forward_days':7,'revision':manual['revision'],
-         'entries':[{'group_id':row['group_id'],'output_id':row['output_id'],'revision':row['revision']}]}
+         'entries':[{'group_id':row['group_id'],'output_id':row['output_id'],'revision':row['revision']},
+                    {'group_id':row['group_id'],'output_id':'demo-alias','revision':row['revision']}]}
 with urlopen(Request(BASE+manual_path,data=json.dumps(payload).encode(),
                      headers={'Content-Type':'application/json'},method='PUT'),timeout=5) as response:
     manual=json.load(response)
 assert json.loads(get(manual_path))['xml_url'].endswith('/epg/profiles/manual-smoke.xml')
 assert get('/epg/profiles/manual-smoke.xml')==get('/epg/profiles/'+manual['id']+'.xml')
-assert ET.fromstring(get('/epg/profiles/manual-smoke.xml')).findall('programme')
+manual_xml=ET.fromstring(get('/epg/profiles/manual-smoke.xml'))
+assert {n.get('id') for n in manual_xml.findall('channel')}=={'demo.1','demo-alias'}
+assert {n.get('channel') for n in manual_xml.findall('programme')}=={'demo.1','demo-alias'}
+assert [(n.get('start'),n.findtext('title')) for n in manual_xml.findall('programme') if n.get('channel')=='demo.1']==[(n.get('start'),n.findtext('title')) for n in manual_xml.findall('programme') if n.get('channel')=='demo-alias']
+report=json.loads(get(manual_path))
+assert report['channels']==2 and report['logical_channels']==1
 with urlopen(Request(BASE+manual_path+'?revision='+str(manual['revision']),method='DELETE'),timeout=5) as response:
     assert json.load(response)['deleted'] is True
 with urlopen(Request(BASE+path,method='DELETE'),timeout=5) as response:
