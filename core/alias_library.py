@@ -40,7 +40,11 @@ def inspect(channel_groups,db):
         # Never offer a batch that exceeds the existing per-channel limit.
         capacity=max(0,50-len(g['aliases']))
         safe=safe[:capacity]
-        rows.append({'id':gid,'name':g['name'],'revision':g['revision'],
+        metadata=channel_groups._alias_metadata(db,gid)
+        records=[{'kind':kind,'value':value,'status':'accepted','scope':'global',
+                  'provenance':metadata[kind][key(value)]}
+                 for kind,values in (('name',g['aliases']),('tvg_id',g['tvg_ids'])) for value in values]
+        rows.append({'id':gid,'name':g['name'],'revision':g['revision'],'alias_records':records,
                      'aliases':g['aliases'],'tvg_ids':g['tvg_ids'],'held':gid in held,
                      'members':[{'id':m['id'],'name':m['name'],'verified':m['name_verified']} for m in g['members']],
                      'suggestions':safe,
@@ -101,7 +105,9 @@ def apply(channel_groups,data):
                 db.execute('INSERT INTO logical_members(raw_id,logical_id) VALUES (?,?)',(g['primary'],gid))
             else:
                 db.execute('UPDATE logical_channels SET revision=revision+1 WHERE id=?',(gid,))
-            channel_groups._write_aliases(db,gid,[p['value'] for p in proposals],[])
+            metadata={'name':{key(p['value']):[channel_groups.alias_provenance('provider',gid,p['raw_ids'])]
+                              for p in proposals}}
+            channel_groups._write_aliases(db,gid,[p['value'] for p in proposals],[],metadata=metadata)
             # For old groups use existing member provenance so a later split
             # does not turn restored provider names into unrelated aliases.
             if len(g['members'])>1:

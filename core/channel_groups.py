@@ -86,6 +86,9 @@ class ChannelGroups:
             if 'generated_aliases' not in {r[1] for r in db.execute('PRAGMA table_info(logical_member_profiles)')}:
                 db.execute("ALTER TABLE logical_member_profiles ADD COLUMN generated_aliases TEXT NOT NULL DEFAULT '[]'")
 
+            if 'provenance' not in {r[1] for r in db.execute('PRAGMA table_info(logical_aliases)')}:
+                db.execute("ALTER TABLE logical_aliases ADD COLUMN provenance TEXT NOT NULL DEFAULT '[]'")
+
     @staticmethod
     def _raw(db):
         return {r[0]:{'id':r[0],'source':r[1],'name':r[2],
@@ -174,10 +177,9 @@ class ChannelGroups:
                 db.execute('UPDATE logical_channels SET custom_name=?,revision=revision+1 WHERE id=?',(name,group_id))
             db.execute('UPDATE logical_channels SET primary_member=? WHERE id=?',(priority[0],group_id))
             self._set_priority(db,group_id,priority)
+            metadata=self._alias_metadata(db,group_id)
             db.execute('DELETE FROM logical_aliases WHERE logical_id=?',(group_id,))
-            db.executemany('INSERT INTO logical_aliases VALUES (?,?,?,?)',
-                           [(group_id,kind,value,key(value)) for kind,values in
-                            (('name',aliases),('tvg_id',tvg_ids)) for value in values])
+            self._write_aliases(db,group_id,aliases,tvg_ids,metadata=metadata,origin='manual')
             # Re-read raw member metadata after writing the offset in this transaction.
             return next(r for r in self._list(db) if r['id']==group_id)
 
@@ -196,10 +198,51 @@ class ChannelGroups:
                        [(i,gid,rid) for i,rid in enumerate(order)])
 
     @staticmethod
-    def _write_aliases(db,gid,aliases,tvg_ids):
-        db.executemany('INSERT INTO logical_aliases VALUES (?,?,?,?)',
-                       [(gid,kind,value,key(value)) for kind,values in
+    def alias_provenance(origin,owner,raw_ids=()):
+        # Existing records predate provenance tracking. Never invent dates.
+        stamp=None if origin=='legacy' else datetime.now(timezone.utc).isoformat()
+        return {'origin':origin,'owner':owner,'raw_ids':sorted(set(raw_ids)),
+                'added_at':stamp,'last_seen_at':stamp if origin=='provider' else None}
+
+    @classmethod
+    def _alias_metadata(cls,db,gid):
+        result={'name':{},'tvg_id':{}}
+        for kind,norm,payload in db.execute(
+                'SELECT kind,normalized,provenance FROM logical_aliases WHERE logical_id=?',(gid,)):
+            result[kind][norm]=json.loads(payload) or [cls.alias_provenance('legacy',gid)]
+        return result
+
+    @classmethod
+    def _write_aliases(cls,db,gid,aliases,tvg_ids,*,metadata=None,origin='legacy'):
+        metadata=metadata or {}
+        db.executemany('INSERT INTO logical_aliases(logical_id,kind,value,normalized,provenance) VALUES (?,?,?,?,?)',
+                       [(gid,kind,value,key(value),json.dumps(
+                           metadata.get(kind,{}).get(key(value)) or [cls.alias_provenance(origin,gid)],
+                           ensure_ascii=False)) for kind,values in
                         (('name',aliases),('tvg_id',tvg_ids)) for value in values])
+
+    @classmethod
+    def _merged_metadata(cls,db,groups,generated):
+        result={'name':{},'tvg_id':{}}
+        for g in groups:
+            gid=g['id']
+            for kind,entries in cls._alias_metadata(db,gid).items():
+                for norm,records in entries.items():
+                    target=result[kind].setdefault(norm,[])
+                    for record in records:
+                        if record not in target: target.append(record)
+            for value in generated.get(gid,[]):
+                ids=[m['id'] for m in g['members'] if m.get('name_verified') and key(m['name'])==key(value)]
+                result['name'].setdefault(key(value),[]).append(cls.alias_provenance('merge',gid,ids))
+        return result
+
+    @staticmethod
+    def _split_metadata(metadata,rid):
+        # Only transfer provenance belonging to the restored identity.
+        # Old group-level provenance cannot establish an unknown raw owner.
+        return {kind:{norm:[r for r in records if r['owner']==rid]
+                      for norm,records in entries.items()}
+                for kind,entries in metadata.items()}
 
     @staticmethod
     def _union(groups,field):
@@ -277,6 +320,7 @@ class ChannelGroups:
         tvg_ids=self._union(groups,'tvg_ids')
         revision=max(requested.values())+1
         anchor=groups[0]
+        metadata=self._merged_metadata(db,groups,generated)
         db.executemany('DELETE FROM logical_channels WHERE id=?',[(g['id'],) for g in groups])
         db.execute('INSERT INTO logical_channels VALUES (?,?,?,?)',(keep,anchor['name'],order[0],revision))
         db.executemany('INSERT INTO logical_members(raw_id,logical_id,priority) VALUES (?,?,?)',
@@ -284,7 +328,7 @@ class ChannelGroups:
         db.executemany('INSERT INTO logical_member_profiles(raw_id,logical_id,custom_name,aliases,tvg_ids,generated_aliases) VALUES (?,?,?,?,?,?)',
                        [(g['id'],keep,g['custom_name'],json.dumps(g['aliases'],ensure_ascii=False),
                          json.dumps(g['tvg_ids'],ensure_ascii=False),json.dumps(generated.get(g['id'],[]),ensure_ascii=False)) for g in groups])
-        self._write_aliases(db,keep,aliases,tvg_ids)
+        self._write_aliases(db,keep,aliases,tvg_ids,metadata=metadata)
         db.execute('INSERT INTO logical_merge_log(group_id,revision,mode,members,created_at) VALUES (?,?,?,?,?)',
                    (keep,revision,mode,json.dumps(order),datetime.now(timezone.utc).isoformat()))
         return next(g for g in self._list(db,raw) if g['id']==keep)
@@ -308,7 +352,10 @@ class ChannelGroups:
         aliases,generated=self._merged_aliases([group,new])
         tvg_ids=self._union([group,new],'tvg_ids')
         previous={'group_aliases':group['aliases'],'group_tvg_ids':group['tvg_ids'],
-                  'new':{k:new[k] for k in ('id','custom_name','aliases','tvg_ids')}}
+                  'group_metadata':self._alias_metadata(db,gid),
+                  'new':{**{k:new[k] for k in ('id','custom_name','aliases','tvg_ids')},
+                         'alias_metadata':self._alias_metadata(db,rid)}}
+        metadata=self._merged_metadata(db,[group,new],generated)
         revision=max(group['revision'],new['revision'])+1
         db.execute('DELETE FROM logical_channels WHERE id=?',(rid,))
         db.execute('UPDATE logical_channels SET revision=? WHERE id=?',(revision,gid))
@@ -318,7 +365,7 @@ class ChannelGroups:
                    (rid,gid,new['custom_name'],json.dumps(new['aliases'],ensure_ascii=False),
                     json.dumps(new['tvg_ids'],ensure_ascii=False),json.dumps(generated.get(rid,[]),ensure_ascii=False)))
         db.execute('DELETE FROM logical_aliases WHERE logical_id=?',(gid,))
-        self._write_aliases(db,gid,aliases,tvg_ids)
+        self._write_aliases(db,gid,aliases,tvg_ids,metadata=metadata)
         db.execute('INSERT INTO logical_merge_log(group_id,revision,mode,members,created_at,previous) VALUES (?,?,?,?,?,?)',
                    (gid,revision,'extend_'+mode,json.dumps(order),datetime.now(timezone.utc).isoformat(),
                     json.dumps(previous,ensure_ascii=False)))
@@ -349,7 +396,8 @@ class ChannelGroups:
                 FROM logical_member_profiles WHERE logical_id=? ORDER BY raw_id''',(g['id'],))]
             saved.append({'id':g['id'],'custom_name':g['custom_name'],'primary':g['primary'],
                           'members':[m['id'] for m in g['members']],'aliases':g['aliases'],
-                          'tvg_ids':g['tvg_ids'],'profiles':old})
+                          'tvg_ids':g['tvg_ids'],'profiles':old,
+                          'alias_metadata':self._alias_metadata(db,g['id'])})
             local={r[0]:[r[1],json.loads(r[2]),json.loads(r[3]),json.loads(r[4])] for r in old}
             for m in g['members']:
                 local.setdefault(m['id'],['',[],[],[]])
@@ -368,13 +416,14 @@ class ChannelGroups:
             p[3].extend(v for v in generated.get(g['id'],[]) if key(v) not in known_generated)
             profiles.update(local)
         revision=max(g['revision'] for g in groups)+1
+        metadata=self._merged_metadata(db,groups,generated)
         db.executemany('DELETE FROM logical_channels WHERE id=?',[(g['id'],) for g in groups])
         db.execute('INSERT INTO logical_channels VALUES (?,?,?,?)',(gid,anchor['name'],anchor['primary'],revision))
         db.executemany('INSERT INTO logical_members(raw_id,logical_id,priority) VALUES (?,?,?)',
                        [(rid,gid,i) for i,rid in enumerate(order)])
         db.executemany('INSERT INTO logical_member_profiles(raw_id,logical_id,custom_name,aliases,tvg_ids,generated_aliases) VALUES (?,?,?,?,?,?)',
                        [(rid,gid,p[0],*(json.dumps(v,ensure_ascii=False) for v in p[1:])) for rid,p in profiles.items()])
-        self._write_aliases(db,gid,aliases,tvg_ids)
+        self._write_aliases(db,gid,aliases,tvg_ids,metadata=metadata)
         db.execute('INSERT INTO logical_merge_log(group_id,revision,mode,members,created_at,previous) VALUES (?,?,?,?,?,?)',
                    (gid,revision,'combine_'+mode,json.dumps(order),datetime.now(timezone.utc).isoformat(),
                     json.dumps({'groups':saved},ensure_ascii=False)))
@@ -404,7 +453,7 @@ class ChannelGroups:
                                [(rid,old,i) for i,rid in enumerate(g['members'])])
                 db.executemany('INSERT INTO logical_member_profiles(raw_id,logical_id,custom_name,aliases,tvg_ids,generated_aliases) VALUES (?,?,?,?,?,?)',
                                [(p[0],old,*p[1:]) for p in g['profiles']])
-                self._write_aliases(db,old,g['aliases'],g['tvg_ids'])
+                self._write_aliases(db,old,g['aliases'],g['tvg_ids'],metadata=g.get('alias_metadata'))
                 if hold and len(g['members'])>1:
                     db.execute('INSERT INTO logical_group_holds VALUES (?,?,?)',(old,*hold))
             db.execute('UPDATE logical_merge_log SET undone_at=? WHERE id=?',(datetime.now(timezone.utc).isoformat(),oid))
@@ -430,10 +479,10 @@ class ChannelGroups:
             db.execute('DELETE FROM logical_member_profiles WHERE raw_id=? AND logical_id=?',(rid,gid))
             db.execute('DELETE FROM logical_members WHERE raw_id=? AND logical_id=?',(rid,gid))
             db.execute('UPDATE logical_channels SET revision=? WHERE id=?',(revision,gid))
-            self._write_aliases(db,gid,saved['group_aliases'],saved['group_tvg_ids'])
+            self._write_aliases(db,gid,saved['group_aliases'],saved['group_tvg_ids'],metadata=saved.get('group_metadata'))
             db.execute('INSERT INTO logical_channels VALUES (?,?,?,?)',(rid,new['custom_name'],rid,revision))
             db.execute('INSERT INTO logical_members(raw_id,logical_id) VALUES (?,?)',(rid,rid))
-            self._write_aliases(db,rid,new['aliases'],new['tvg_ids'])
+            self._write_aliases(db,rid,new['aliases'],new['tvg_ids'],metadata=new.get('alias_metadata'))
             db.execute('UPDATE logical_merge_log SET undone_at=? WHERE id=?',(datetime.now(timezone.utc).isoformat(),oid))
             # An explicitly undone extension must not be immediately re-applied.
             db.executemany('INSERT OR IGNORE INTO logical_merge_exclusions VALUES (?,?)',
@@ -470,6 +519,7 @@ class ChannelGroups:
                     for rid in owners or [gid]:
                         allocation[rid][field].append(value)
             revision=group['revision']+1
+            metadata=self._alias_metadata(db,gid)
             db.execute('DELETE FROM logical_channels WHERE id=?',(gid,))
             for rid in ids:
                 original=profiles.get(rid,('',[],[]))[0]
@@ -482,7 +532,8 @@ class ChannelGroups:
                     if not original and name==merged_name: name=''
                 db.execute('INSERT INTO logical_channels VALUES (?,?,?,?)',(rid,name,rid,revision))
                 db.execute('INSERT INTO logical_members(raw_id,logical_id) VALUES (?,?)',(rid,rid))
-                self._write_aliases(db,rid,allocation[rid]['aliases'],allocation[rid]['tvg_ids'])
+                self._write_aliases(db,rid,allocation[rid]['aliases'],allocation[rid]['tvg_ids'],
+                                    metadata=self._split_metadata(metadata,rid))
             db.execute('UPDATE logical_merge_log SET undone_at=? WHERE group_id=? AND undone_at IS NULL',
                        (datetime.now(timezone.utc).isoformat(),gid))
             db.executemany('INSERT OR IGNORE INTO logical_merge_exclusions VALUES (?,?)',combinations(sorted(ids),2))
