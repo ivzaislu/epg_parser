@@ -450,3 +450,30 @@ class ScheduleEvidenceTests(unittest.TestCase):
         title=b[45][2]+'. Дополнение'
         b[45]=(b[45][0],normalized(title),title,*b[45][3:])
         self.assertFalse(safe_for_auto(evidence(a,b),contextual=True))
+
+    def test_split_diagnostics_preserve_conflicting_metadata_and_raw_intervals(self):
+        a,b=rows(),rows()
+        start=a[10][0]; stop=a[10][3]
+        title='English-911'
+        a[10:11]=[(start,normalized(title),title,start+300,'','Part one'),
+                  (start+300,normalized(title),title,stop,'','Part two')]
+        b[10]=(start,normalized(title),title,stop,'','')
+        s=evidence(a,b)
+        self.assertEqual(s['parts_left'],0)
+        self.assertFalse(safe_for_auto(s,contextual=True))
+        mismatch=next(x for x in s['differences'] if x['kind']=='duration')
+        self.assertEqual(mismatch['left_context']['current']['subtitle'],'Part one')
+        self.assertEqual([x['subtitle'] for x in mismatch['raw_left_overlap']['events']],
+                         ['Part one','Part two'])
+        missing=next(x for x in s['differences'] if x['kind']=='unmatched')
+        self.assertEqual(missing['raw_event']['subtitle'],'Part two')
+        self.assertEqual(missing['raw_opposing_overlap']['events'][0]['title'],title)
+
+    def test_overlap_diagnostics_are_bounded(self):
+        from core.schedule_evidence import raw_overlap_context
+        event=(0,'','Long',3600,'','')
+        short=[(i*60,'','Short',i*60+60,'','') for i in range(60)]
+        result=raw_overlap_context(event,short)
+        self.assertEqual(result['count'],60)
+        self.assertEqual(len(result['events']),8)
+        self.assertTrue(result['truncated'])

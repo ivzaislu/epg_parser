@@ -509,12 +509,32 @@ def explained_duration(a,b,i,j,pair_set,left,right,window_end):
     return 'adjacent' if overlap>=.85*max(duration(x),duration(y)) else None
 
 
+def diagnostic_event(row):
+    return {'title':row[2],'start':stamp(row[0]),'stop':stamp(row[3]) if duration(row) is not None else None,
+            'episode':row[4],'subtitle':row[5]}
+
+
 def duration_context(rows,index,raw):
-    def event(row):
-        return {'title':row[2],'start':stamp(row[0]),'stop':stamp(row[3]) if duration(row) is not None else None}
-    return {'previous':event(rows[index-1]) if index else None,
-            'next':event(rows[index+1]) if index+1<len(rows) else None,
+    return {'current':diagnostic_event(rows[index]),
+            'previous':diagnostic_event(rows[index-1]) if index else None,
+            'next':diagnostic_event(rows[index+1]) if index+1<len(rows) else None,
             'last_compared':index==len(rows)-1,'last_available':rows[index]==raw[-1]}
+
+
+def raw_overlap_context(row,opposing):
+    """Bounded diagnostic only; overlapping entries are not proof of identity."""
+    examples=[]; count=0
+    start=row[0]
+    stop=row[3] if duration(row) is not None else None
+    for other in opposing:
+        if other[0]>max(start+TOLERANCE,stop if stop is not None else start): break
+        end=other[3] if duration(other) is not None else None
+        if not (abs(start-other[0])<=TOLERANCE or
+                (stop is not None and end is not None and start<end and other[0]<stop)):
+            continue
+        count+=1
+        if len(examples)<8: examples.append(diagnostic_event(other))
+    return {'count':count,'events':examples,'truncated':count>len(examples)}
 
 
 def sequence_metrics(a,b,good):
@@ -597,6 +617,7 @@ def sequence_proof(s,*,fresh=False):
 
 def analyse(left,right,exact,*,window_end=None):
     raw_left,raw_right=len(left),len(right)
+    original_left,original_right=left,right
     # Range alignment precedes generic repeated-title block alignment.
     left,ranges_left,inferred_left=collapse_episode_blocks(left,right)
     right,ranges_right,inferred_right=collapse_episode_blocks(right,left)
@@ -645,18 +666,21 @@ def analyse(left,right,exact,*,window_end=None):
                 if d is False:
                     target[-1]['left_context']=duration_context(a,i,left)
                     target[-1]['right_context']=duration_context(b,j,right)
+                    target[-1]['raw_left_overlap']=raw_overlap_context(y,original_left)
+                    target[-1]['raw_right_overlap']=raw_overlap_context(x,original_right)
     # Always surface real contradictions before harmless presentation variants.
     examples=(conflict_examples+examples)[:12]
     unmatched_a=[r for i,r in enumerate(a) if i not in seen_a]
     unmatched_b=[r for j,r in enumerate(b) if j not in seen_b]
-    for side,rows in (('left',unmatched_a),('right',unmatched_b)):
+    for side,rows,opposing in (('left',unmatched_a,original_right),('right',unmatched_b,original_left)):
         for r in rows[:6]:
             if len(examples)>=24: break
             examples.append({'left':r[2] if side=='left' else None,'right':r[2] if side=='right' else None,
                              'left_start':stamp(r[0]) if side=='left' else None,'right_start':stamp(r[0]) if side=='right' else None,
                              'left_stop':stamp(r[3]) if side=='left' and duration(r) is not None else None,
                              'right_stop':stamp(r[3]) if side=='right' and duration(r) is not None else None,
-                             'kind':'unmatched'})
+                             'kind':'unmatched','raw_event':diagnostic_event(r),
+                             'raw_opposing_overlap':raw_overlap_context(r,opposing)})
     percent=None
     if min(len(a),len(b))>=MIN_EVENTS and span>=MIN_SPAN:
         percent=round(100*len(good)/max(len(a),len(b)),1)
