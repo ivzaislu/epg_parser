@@ -112,6 +112,9 @@ class PlaylistMatches:
             result['selected']=saved['id'] if result['status']=='bound' else None
             if saved['id'] in index.groups:
                 result['binding']={**saved,'name':index.groups[saved['id']]['name']}
+        # The stable logical ID is the planned output tvg-id. Never write it
+        # into the original or assign an ID to a stale/unconfirmed binding.
+        result['output_id']=result['selected'] if result['status']=='bound' else None
         return result
 
     def report(self,pid):

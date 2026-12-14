@@ -737,7 +737,7 @@ $('channel-audit-run').onclick=()=>loadGroupAudit(true);
 $('channel-audit-filter').onchange=()=>{resetListPage('channel-audit');renderGroupAudit()};
 let aliasData=null,aliasBusy=false;
 const aliasSelected=new Map(),aliasDrafts=new Map();
-const aliasOrigins={manual:'Вручную',provider:'Поставщик',merge:'Объединение',legacy:'Неизвестно',import:'Импорт'};
+const aliasOrigins={manual:'Вручную',provider:'Поставщик',merge:'Объединение',legacy:'Неизвестно',import:'Импорт',iptv:'IPTV'};
 function aliasRows(){
     const q=$('channel-alias-query').value.trim().toLowerCase(),filter=$('channel-alias-filter').value;
     const conflicts=new Set((aliasData?.conflicts||[]).flatMap(c=>c.owners));
@@ -979,13 +979,52 @@ async function loadPicons(){if(piconLoading)return;piconLoading=true;try{const d
 for(const id of ['picon-search','picon-filter','picon-list-source'])$(id).addEventListener('input',()=>{resetListPage('picons');renderPicons()});$('picon-refresh').onclick=()=>{piconSignature='';loadPicons().catch(e=>feedback(e.message))};$('picon-start').onclick=async()=>{try{await api('/api/picons/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:$('picon-source').value,limit:Number($('picon-limit').value),interval:Number($('picon-interval').value)})});await loadPicons();await refresh()}catch(e){feedback(e.message)}};
 
 let iptvBusy=false,iptvPreview=null,iptvFile=null,iptvView=null,iptvViewId=null;
-let iptvMatchData=null,iptvMatchRows=new Map(),iptvEditing=null,iptvChoices=new Map();
+let iptvMatchData=null,iptvMatchRows=new Map(),iptvEditing=null,iptvChoices=new Map(),iptvLearning=null;
+const iptvLearnLabels={new:'Можно добавить',known:'Уже известно',playlist_conflict:'Конфликт записей плейлиста',rejected:'Отклонено',name_conflict:'Имя занято',id_conflict:'ID занят',internal_id:'Внутренний ID',limit:'Лимит',protected_group:'Защищённая группа',duplicate:'Повтор'};
+function resetIptvLearning(){
+    iptvLearning=null;$('iptv-learning').hidden=true;$('iptv-learn-apply').hidden=true;$('iptv-learn-rows').replaceChildren();$('iptv-learn-summary').textContent='';
+}
+function renderIptvLearning(){
+    const body=$('iptv-learn-rows');body.replaceChildren();
+    $('iptv-learn-apply').hidden=!iptvLearning?.applicable;
+    $('iptv-learn-apply').disabled=iptvBusy||!iptvLearning?.applicable;
+    for(const r of paginate('iptv-learning',iptvLearning?.rows||[],$('iptv-learn-pager'),renderIptvLearning)){
+        const tr=el('tr'),value=el('td',r.value);
+        value.append(el('small',r.kind==='name'?'Имя':'tvg-id'));
+        tr.append(el('td',r.group_id),value,el('td',iptvLearnLabels[r.result]||r.result));body.append(tr)
+    }
+}
+function iptvLearningPath(){return '/api/iptv/playlists/'+encodeURIComponent(iptvViewId)+'/learning'}
+$('iptv-learn-open').onclick=async()=>{
+    if(iptvBusy||!iptvViewId)return;
+    iptvEditing=null;resetIptvLearning();$('iptv-learning').hidden=false;
+    iptvBusy=true;iptvButtons();$('iptv-learn-summary').textContent='Проверка алиасов…';
+    try{
+        iptvLearning=await json(iptvLearningPath());resetListPage('iptv-learning');
+        $('iptv-learn-summary').textContent='Назначено выходных ID: '+fmt(iptvLearning.assigned)+' · '+Object.entries(iptvLearning.counts).map(([k,v])=>(iptvLearnLabels[k]||k)+': '+fmt(v)).join(' · ');
+    }catch(e){$('iptv-learn-summary').textContent=e.message}
+    finally{iptvBusy=false;iptvButtons();renderIptvLearning();renderPlaylist()}
+};
+$('iptv-learn-close').onclick=()=>{if(!iptvBusy)resetIptvLearning()};
+$('iptv-learn-apply').onclick=async()=>{
+    if(iptvBusy||!iptvLearning?.applicable||!confirm('Добавить '+iptvLearning.applicable+' записей в общую библиотеку EPG?'))return;
+    iptvBusy=true;iptvButtons();renderIptvLearning();
+    try{
+        const r=await (await api(iptvLearningPath(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:iptvLearning.token})})).json();
+        resetIptvLearning();await loadPlaylistMatches();feedback('Добавлено алиасов: '+r.applied);
+        if(!aliasDrafts.size)aliasData=null;
+    }catch(e){iptvLearning=null;$('iptv-learn-summary').textContent=e.message}
+    finally{iptvBusy=false;iptvButtons();renderIptvLearning();renderPlaylist()}
+};
 const iptvMatchLabels={bound:'Привязан',matched_id:'Точный ID',suggested:'По названию',conflict:'Противоречие ID / имён',ambiguous:'Несколько совпадений',review:'На проверку',blocked:'Заблокирован',not_found:'Нет совпадения',stale:'Привязка устарела',ignored:'Не сопоставлять'};
 const iptvBlockLabels={held:'Группа под защитой',missing_member:'Нет участника',missing_channel:'Канал удалён',incompatible_version:'Разные эфирные версии',time_correction:'Ручная поправка EPG',shift_version:'Часовая версия',playlist_shift:'tvg-shift требует проверки',invalid_metadata:'Некорректные данные',rejected_name:'Имя отклонено',rejected_id:'ID отклонён'};
 function iptvMatchPath(){return '/api/iptv/playlists/'+encodeURIComponent(iptvViewId)+'/matches'}
 function iptvMatchButtons(){
     $('iptv-match-toolbar').hidden=!iptvViewId;
     $('iptv-match-scan').disabled=iptvBusy||!iptvViewId;
+    $('iptv-learn-open').disabled=iptvBusy||!iptvMatchData;
+    $('iptv-learn-close').disabled=iptvBusy;
+    $('iptv-learn-apply').disabled=iptvBusy||!iptvLearning?.applicable;
     $('iptv-match-auto').disabled=iptvBusy||!iptvMatchData?.counts.matched_id;
     $('iptv-match-editor').hidden=!iptvEditing;
     $('iptv-match-search').disabled=iptvBusy;
@@ -998,11 +1037,12 @@ function iptvMatchButtons(){
 }
 function resetPlaylistMatches(){
     iptvMatchData=null;iptvMatchRows=new Map();iptvEditing=null;iptvChoices=new Map();
-    $('iptv-match-summary').textContent='';iptvMatchButtons()
+    resetIptvLearning();$('iptv-match-summary').textContent='';iptvMatchButtons()
 }
 async function loadPlaylistMatches(){
     if(!iptvViewId)return;
     const id=iptvViewId;
+    resetIptvLearning();
     $('iptv-match-summary').textContent='Сравнение с библиотекой EPG…';
     try{
         const data=await json(iptvMatchPath());
@@ -1102,6 +1142,7 @@ function renderPlaylist(){
         if(r.warnings.length)info.append(el('small',r.warnings.map(x=>iptvWarnings[x]||x).join(' · ')));
         const match=iptvMatchRows.get(r.index),target=el('td',match?iptvMatchLabels[match.status]:'—');
         if(match?.binding?.name)target.append(el('small',match.binding.name));
+        if(match?.output_id)target.append(el('small','Выходной ID: '+match.output_id));
         else if(match?.selected){const c=match.candidates.find(c=>c.id===match.selected);if(c)target.append(el('small',c.name))}
         if(iptvViewId){const b=el('button',match?.binding?'Изменить':'Выбрать','secondary');b.type='button';b.disabled=iptvBusy||!iptvMatchData;b.onclick=()=>editPlaylistMatch(r);target.append(b)}
         tr.append(el('td',String(r.index)),name,el('td',r.tvg_id||'—'),el('td',r.group||'—'),info,target);body.append(tr);

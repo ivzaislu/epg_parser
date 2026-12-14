@@ -106,3 +106,52 @@ class PlaylistMatchTests(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM iptv_matches').fetchone()[0],0)
         with self.assertRaises(KeyError): self.report(pid)
+
+    def test_learning_review_preserves_original_and_output_id(self):
+        from core.iptv_learning import learn
+        from core.alias_transfer import export,parse as parse_aliases
+        pid=self.playlist('tvg-id="external.news" tvg-name="News HD",News Live')
+        self.edit(pid,1,'bind','yandex.1',0)
+        original=self.lib.original(pid)
+        before=self.groups.all()
+        self.assertEqual(self.report(pid)[0]['output_id'],'yandex.1')
+        p=learn(self.matches,pid)
+        self.assertEqual(p['applicable'],3)
+        self.assertEqual(p['assigned'],1)
+        self.assertEqual(self.groups.all(),before)
+        result=learn(self.matches,pid,token=p['token'])
+        self.assertEqual(result['applied'],3)
+        g=next(g for g in self.groups.all() if g['id']=='yandex.1')
+        self.assertEqual(set(g['aliases']),{'News HD','News Live'})
+        self.assertEqual(g['tvg_ids'],['external.news'])
+        self.assertEqual(self.lib.original(pid),original)
+        self.assertEqual(self.report(pid)[0]['status'],'bound')
+        self.assertEqual(learn(self.matches,pid)['applicable'],0)
+        self.assertTrue(all(r['provenance'][0]['origin']=='iptv' for r in parse_aliases(export(self.groups,'json').encode(),'json')))
+        with self.assertRaises(Conflict): learn(self.matches,pid,token=p['token'])
+
+    def test_learning_conflicts_and_unconfirmed_entries(self):
+        from core.iptv_learning import learn
+        pid=self.playlist('tvg-id="shared",Shared Name','tvg-id="shared",Other stream',
+                          'tvg-id="tricolor.2",Sports')
+        self.edit(pid,1,'bind','yandex.1',0)
+        self.edit(pid,3,'bind','yandex.1',0)
+        p=learn(self.matches,pid)
+        self.assertEqual({r['value']:r['result'] for r in p['rows']},
+                         {'Shared Name':'new','shared':'playlist_conflict',
+                          'Sports':'name_conflict','tricolor.2':'internal_id'})
+        self.assertEqual(p['applicable'],1)
+        self.assertIsNone(self.report(pid)[1]['output_id'])
+
+    def test_learning_ignores_auto_and_stale_bindings(self):
+        from core.iptv_learning import learn
+        pid=self.playlist('tvg-id="yandex.1",News')
+        self.matches.automatic(pid)
+        self.assertEqual(learn(self.matches,pid)['rows'],[])
+        self.assertEqual(learn(self.matches,pid)['assigned'],1)
+        self.assertEqual(self.report(pid)[0]['output_id'],'yandex.1')
+        with self.store.db() as db:
+            db.execute('INSERT INTO logical_group_holds VALUES (?,?,?)',
+                       ('yandex.1',self.now.isoformat(),'conflict'))
+        self.assertIsNone(self.report(pid)[0]['output_id'])
+        self.assertEqual(learn(self.matches,pid)['assigned'],0)

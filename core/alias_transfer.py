@@ -103,7 +103,7 @@ def parse(payload,fmt):
         for p in provenance:
             if not isinstance(p,dict) or set(p)!={'origin','owner','raw_ids','added_at','last_seen_at'}:
                 raise ValueError('Некорректное происхождение')
-            if p['origin'] not in ('legacy','manual','provider','merge','import'): raise ValueError('Неизвестное происхождение')
+            if p['origin'] not in ('legacy','manual','provider','merge','import','iptv'): raise ValueError('Неизвестное происхождение')
             checked.append(dict(origin=p['origin'],owner=clean(p['owner'],512),
                                 raw_ids=id_list(p['raw_ids']) if p['raw_ids']!=[] else [],
                                 added_at=stamp(p['added_at']),last_seen_at=stamp(p['last_seen_at'])))

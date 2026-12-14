@@ -28,6 +28,7 @@ from core.alias_export import AliasExport
 from core.schedule_quality import recommend as recommend_schedule_quality
 from core.iptv_playlists import PlaylistLibrary, parse as parse_playlist, MAX_BYTES as MAX_PLAYLIST_BYTES
 from core.iptv_matches import PlaylistMatches
+from core.iptv_learning import learn as learn_iptv_aliases
 from core.recovery import Recovery
 from core.overview import Overview
 from core.quality import Quality
@@ -785,6 +786,24 @@ async def iptv_match_edit(playlist_id: str,request: Request):
     try:
         disk_guard(settings())
         return playlist_json(await run_in_threadpool(playlist_matches.edit,playlist_id,data))
+    except KeyError: raise HTTPException(404,'Плейлист не найден')
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
+    except StorageFailure as exc: raise HTTPException(503,str(exc))
+
+@app.get('/api/iptv/playlists/{playlist_id}/learning')
+def iptv_learning_preview(playlist_id: str):
+    try: return playlist_json(learn_iptv_aliases(playlist_matches,playlist_id,tuple(REGISTRY)))
+    except KeyError: raise HTTPException(404,'Плейлист не найден')
+
+@app.post('/api/iptv/playlists/{playlist_id}/learning')
+async def iptv_learning_apply(playlist_id: str,request: Request):
+    data=await channel_group_body(request)
+    try:
+        if not isinstance(data,dict) or set(data)!={'token'} or not isinstance(data['token'],str) or not re.fullmatch(r'[0-9a-f]{64}',data['token']):
+            raise ValueError('Требуется предварительная проверка')
+        disk_guard(settings())
+        return playlist_json(await run_in_threadpool(learn_iptv_aliases,playlist_matches,playlist_id,tuple(REGISTRY),token=data['token']))
     except KeyError: raise HTTPException(404,'Плейлист не найден')
     except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
     except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
