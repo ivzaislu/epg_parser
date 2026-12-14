@@ -69,6 +69,8 @@ class ChannelGroups:
                 left_id TEXT NOT NULL, right_id TEXT NOT NULL, PRIMARY KEY(left_id,right_id));
             CREATE TABLE IF NOT EXISTS logical_auto_run (
                 id INTEGER PRIMARY KEY CHECK(id=1), finished_at TEXT NOT NULL, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS logical_auto_attempt (
+                id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS logical_pair_evidence (
                 left_id TEXT NOT NULL,right_id TEXT NOT NULL,signature TEXT NOT NULL,
                 payload TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(left_id,right_id));

@@ -13,7 +13,7 @@ from core.store import Store, archive_cutoff
 from core.channel_groups import ChannelGroups, Conflict as ChannelGroupConflict
 from core.alias_library import report as alias_report, apply as apply_alias_suggestions
 from core.channel_duplicates import scan as scan_channel_duplicates
-from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge, run_periodic, periodic_status, duplicate_diagnostics
+from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge, run_periodic, periodic_status, duplicate_diagnostics, periodic_attempt, record_periodic_attempt, idle_readiness
 from core.group_collection import GroupCollection
 from core.group_audit import run as run_group_audit, report as group_audit_report
 from core.group_guard import holds, latest_updates
@@ -444,34 +444,70 @@ def collect(names,target=None,manual=False):
         state['errors']+=1; message(str(exc))
     finally:
         state.update(running=False,current=None,last_run=datetime.now().astimezone().isoformat(timespec='seconds')); lock.release()
-def note_auto_merge_attempt(status):
-    # Runtime-only diagnostic; last successful run is persisted separately.
-    state['auto_merge_attempt']={'status':status,'at':datetime.now(timezone.utc).isoformat()}
+def note_auto_merge_attempt(status,trigger='collection',*,persist=True):
+    attempt={'status':status,'at':datetime.now(timezone.utc).isoformat(),'trigger':trigger}
+    state['auto_merge_attempt']=attempt
+    if persist:
+        try:
+            disk_guard(settings())
+            record_periodic_attempt(channel_groups,attempt)
+        except (sqlite3.DatabaseError,OSError,StorageFailure):
+            # Keep the in-memory diagnosis without masking the original failure.
+            log.exception('Не сохранена диагностика автообъединения')
+    return status
 
 
-def after_collection_auto_merge():
+def after_collection_auto_merge(trigger='collection'):
     cfg=settings()
-    if cfg.get('auto_channel_merge') is not True: return note_auto_merge_attempt('disabled')
-    if halted() or paused.is_set(): return note_auto_merge_attempt('cancelled')
-    if recovery.all(): return note_auto_merge_attempt('recovery')
-    if not duplicate_scan_lock.acquire(blocking=False): return note_auto_merge_attempt('busy')
+    if cfg.get('auto_channel_merge') is not True: return note_auto_merge_attempt('disabled',trigger)
+    if halted() or paused.is_set(): return note_auto_merge_attempt('cancelled',trigger)
+    if recovery.all(): return note_auto_merge_attempt('recovery',trigger)
+    if not duplicate_scan_lock.acquire(blocking=False): return note_auto_merge_attempt('busy',trigger)
     try:
         disk_guard(cfg)
+        note_auto_merge_attempt('started',trigger)
         # Recheck the switch and source settings before committing, without
         # holding the configuration lock across the entire scan.
-        result=run_periodic(channel_groups,cfg,cancelled=lambda:halted() or paused.is_set() or settings()!=cfg)
-        note_auto_merge_attempt(result['status'])
+        result=run_periodic(channel_groups,cfg,cancelled=lambda:halted() or paused.is_set() or settings()!=cfg or bool(recovery.all()))
+        note_auto_merge_attempt(result['status'],trigger)
         if result['status']=='completed':
             message(f"Автообъединение: {result['merged']} операций, расширений {result['extensions']}, на проверку {result['review']}, новых наблюдений {result['new_observations']}")
+        return result['status']
     except (sqlite3.DatabaseError,OSError,StorageFailure):
-        note_auto_merge_attempt('error')
+        note_auto_merge_attempt('error',trigger,persist=False)
         raise
     except Exception as exc:
-        note_auto_merge_attempt('error')
+        note_auto_merge_attempt('error',trigger)
         log.exception('Автообъединение: %s',exc)
         message(f'Автообъединение не выполнено: {exc}')
+        return 'error'
     finally:
         duplicate_scan_lock.release()
+
+
+def idle_auto_merge():
+    """Use cached evidence only while the normal collection lock is free."""
+    cfg=settings()
+    if cfg.get('auto_channel_merge') is not True: return 'disabled'
+    if halted() or paused.is_set(): return 'cancelled'
+    if not lock.acquire(blocking=False): return 'busy'
+    try:
+        if halted() or paused.is_set(): return 'cancelled'
+        if recovery.all(): return note_auto_merge_attempt('recovery','idle')
+        disk_guard(cfg)
+        readiness=idle_readiness(channel_groups,cfg)
+        if readiness=='cooldown': return readiness
+        if readiness!='ready': return note_auto_merge_attempt(readiness,'idle')
+        # Preserve the audit-before-merge order of the normal collection path.
+        after_collection_group_audit()
+        return after_collection_auto_merge('idle')
+    except (sqlite3.DatabaseError,OSError,StorageFailure) as exc:
+        paused.set()
+        note_auto_merge_attempt('error','idle',persist=False)
+        message(f'Автообъединение приостановлено: {exc}')
+        return 'error'
+    finally:
+        lock.release()
 
 def after_collection_group_audit():
     if halted() or paused.is_set(): return
@@ -507,11 +543,15 @@ def launch(names=None, manual=False,target=None):
     return True
 
 def scheduler():
+    next_idle_check=0
     while not stop.is_set():
         try:
             if not state['running'] and not paused.is_set():
                 names=due_sources(settings(),REGISTRY,state['sources'],datetime.now().astimezone(),recovery.all())
                 if names: launch(names)
+                elif time.monotonic()>=next_idle_check:
+                    next_idle_check=time.monotonic()+300
+                    idle_auto_merge()
         except Exception as exc:
             log.exception('Scheduler: %s',exc)
         stop.wait(10)
@@ -619,7 +659,7 @@ def channel_merge_plan():
     try:
         cfg=settings()
         return {**preview_auto_merge(channel_groups,cfg),'periodic_enabled':cfg.get('auto_channel_merge') is True,
-                'periodic_last':periodic_status(channel_groups),'periodic_attempt':state.get('auto_merge_attempt')}
+                'periodic_last':periodic_status(channel_groups),'periodic_attempt':state.get('auto_merge_attempt') or periodic_attempt(channel_groups)}
     finally: duplicate_scan_lock.release()
 
 @app.get('/api/channel-groups/merge-history')

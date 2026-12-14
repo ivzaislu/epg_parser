@@ -6,7 +6,7 @@ from core.store import Store
 from core.models import Channel,Programme
 from core.channel_groups import ChannelGroups,Conflict
 from core.progress import collection_scope
-from core.auto_merge import preview,apply,run_periodic,periodic_status
+from core.auto_merge import preview,apply,run_periodic,periodic_status,periodic_attempt,record_periodic_attempt,idle_readiness
 
 
 class AutoMergeTests(unittest.TestCase):
@@ -124,6 +124,21 @@ class AutoMergeTests(unittest.TestCase):
         self.groups.undo_merge(self.groups.merge_history()[0]['id'])
         self.assertEqual(self.plan(),[])
         self.assertEqual(run_periodic(self.groups,self.config,self.now+timedelta(hours=6))['merged'],0)
+
+    def test_idle_readiness_and_durable_attempt(self):
+        self.assertEqual(idle_readiness(self.groups,self.config,self.now),'disabled')
+        self.config['auto_channel_merge']=True
+        self.assertEqual(idle_readiness(self.groups,self.config,self.now),'ready')
+        attempt={'status':'started','trigger':'idle','at':self.now.isoformat()}
+        self.assertIsNone(periodic_attempt(self.groups))
+        record_periodic_attempt(self.groups,attempt)
+        self.assertEqual(periodic_attempt(ChannelGroups(self.store)),attempt)
+        self.put('tricolor','2','Same',age=49)
+        self.assertEqual(idle_readiness(self.groups,self.config,self.now),'no_fresh_data')
+        self.put('tricolor','2','Same')
+        self.assertEqual(run_periodic(self.groups,self.config,self.now)['merged'],1)
+        self.assertEqual(idle_readiness(self.groups,self.config,self.now+timedelta(hours=1)),'cooldown')
+        self.assertEqual(idle_readiness(self.groups,self.config,self.now+timedelta(hours=6)),'ready')
 
     def test_periodic_cancellation_leaves_no_changes(self):
         self.config['auto_channel_merge']=True

@@ -628,3 +628,53 @@ assert client.get('/api/programmes',params={'channel':'yandex.2'}).json()[0]['ti
 """
             result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='0'),capture_output=True,text=True,timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_idle_auto_merge_obeys_locks_and_uses_cached_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = """
+import main
+from datetime import datetime, timedelta, timezone
+from core.models import Channel, Programme
+from core.progress import collection_scope
+from core.auto_merge import periodic_attempt,periodic_status
+from unittest.mock import Mock
+cfg={'auto_channel_merge':True,'min_free_mb':0,
+     'sources':{s:{'enabled':True,'timezone':'UTC','interval_hours':48}
+                for s in ('yandex','tricolor')}}
+cfg['sources']['yandex']['region']='213'
+main.settings=lambda:cfg
+main.after_collection_group_audit=Mock()
+main.REGISTRY={s:(Mock(Source=Mock(side_effect=AssertionError('network'))),{}) for s in cfg['sources']}
+assert main.idle_auto_merge()=='no_fresh_data'
+assert periodic_status(main.channel_groups) is None
+assert periodic_attempt(main.channel_groups)['status']=='no_fresh_data'
+main.lock.acquire()
+try: assert main.idle_auto_merge()=='busy'
+finally: main.lock.release()
+main.paused.set()
+assert main.idle_auto_merge()=='cancelled'
+main.paused.clear()
+now=datetime.now(timezone.utc)
+for source in cfg['sources']:
+    for delta in (-1,0):
+        day=now.date()+timedelta(days=delta)
+        start=datetime.combine(day,datetime.min.time(),timezone.utc)
+        events=[Programme(start+timedelta(hours=i),f'Show {i}',start+timedelta(hours=i+1)) for i in range(24)]
+        main.store.put(source,Channel('1','Same',name_verified=True),day,events,
+                       cache_scope=collection_scope(cfg['sources'][source]))
+main.recovery.all=Mock(return_value={'yandex':{'blocked':True}})
+assert main.idle_auto_merge()=='recovery'
+main.recovery.all=Mock(return_value={})
+main.duplicate_scan_lock.acquire()
+try: assert main.idle_auto_merge()=='busy'
+finally: main.duplicate_scan_lock.release()
+assert periodic_status(main.channel_groups) is None
+assert main.idle_auto_merge()=='completed'
+assert periodic_status(main.channel_groups)['merged']==1
+assert periodic_attempt(main.channel_groups)['trigger']=='idle'
+assert main.idle_auto_merge()=='cooldown'
+assert not main.lock.locked()
+assert all(not module.Source.called for module,_ in main.REGISTRY.values())
+"""
+            result=subprocess.run([sys.executable,'-c',script],env=dict(os.environ,EPG_DATA=tmp,EPG_TEST_MODE='1'),capture_output=True,text=True,timeout=30)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)

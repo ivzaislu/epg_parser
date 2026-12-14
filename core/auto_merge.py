@@ -1,7 +1,7 @@
 """Preview and atomic batch application of disjoint duplicate pairs.
 
-Automatic mode is explicitly invoked, not a background task. Every batch is
-recomputed under the same SQLite write transaction before mutation.
+Explicit and scheduled batches are recomputed under the same SQLite write
+transaction before mutation.
 """
 import json
 from collections import Counter
@@ -470,13 +470,50 @@ def periodic_status(channel_groups,db=None):
     return {'finished_at':row[0],**json.loads(row[1])} if row else None
 
 
+def periodic_attempt(channel_groups):
+    with channel_groups.store.db() as db:
+        row=db.execute('SELECT payload FROM logical_auto_attempt WHERE id=1').fetchone()
+        return json.loads(row[0]) if row else None
+
+
+def record_periodic_attempt(channel_groups,attempt):
+    with channel_groups.store.db() as db:
+        db.execute('INSERT INTO logical_auto_attempt VALUES (1,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',
+                   (json.dumps(attempt),))
+
+
+def idle_readiness(channel_groups,config,now=None):
+    """Cheap preflight, not identity evidence: avoid empty idle scans and
+    preserve the durable six-hour cooldown. Preview still validates every pair.
+    """
+    if config.get('auto_channel_merge') is not True: return 'disabled'
+    now=(now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    sources=config.get('sources',{})
+    if not all(sources.get(s,{}).get('enabled') for s in ('yandex','tricolor')):
+        return 'source_scope'
+    with channel_groups.store.db() as db:
+        previous=periodic_status(channel_groups,db)
+        if previous and now<datetime.fromisoformat(previous['finished_at'])+timedelta(hours=AUTO_INTERVAL_HOURS):
+            return 'cooldown'
+        for source in ('yandex','tricolor'):
+            cfg=sources[source]
+            cutoff=(now-timedelta(hours=int(cfg['interval_hours']))).isoformat()
+            found=db.execute("""SELECT 1 FROM schedule_updates u JOIN channels c ON c.id=u.channel
+                WHERE c.source=? AND u.cache_scope=? AND u.updated_at BETWEEN ? AND ?
+                AND u.day BETWEEN ? AND ? GROUP BY u.channel HAVING COUNT(*)>=2 LIMIT 1""",
+                (source,collection_scope(cfg),cutoff,now.isoformat(),
+                 (now.date()-timedelta(days=3)).isoformat(),(now.date()+timedelta(days=2)).isoformat())).fetchone()
+            if not found: return 'no_fresh_data'
+    return 'ready'
+
+
 class PeriodicCancelled(Exception):
     pass
 
 
 def run_periodic(channel_groups,config,now=None,*,cancelled=lambda:False):
-    """One bounded batch per six hours after a completed collection.
-    No source requests; no writes if disabled, too soon or cancelled.
+    """One bounded batch per six hours, after collection or from idle scheduler.
+    No source requests; no batch writes if disabled, too soon or cancelled.
     All decisions and the durable last-run marker share one transaction.
     """
     if config.get('auto_channel_merge') is not True: return {'status':'disabled'}
