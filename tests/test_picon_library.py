@@ -66,3 +66,17 @@ class LibraryTests(unittest.TestCase):
         path.write_bytes(b'changed')
         self.assertEqual(self.library.report()['summary']['unique_images'],1)
         with self.assertRaises(KeyError): self.library.image(row['sha256'])
+
+    def test_resize_keeps_original_and_aspect_ratio(self):
+        import io
+        image=Image.new('RGBA',(220,132),(200,20,30,128))
+        image.save(self.root/'TV.png')
+        raw=(self.root/'TV.png').read_bytes()
+        digest=hashlib.sha256(raw).hexdigest()
+        self.assertEqual(self.library.resized(digest,220,132),raw)
+        out=Image.open(io.BytesIO(self.library.resized(digest,256,256)))
+        self.assertEqual(out.size,(256,256))
+        self.assertEqual(out.getchannel('A').getbbox(),(0,51,256,205))
+        self.assertEqual(out.getpixel((128,128))[3],128)
+        self.assertEqual(self.library.image(digest),raw)
+        with self.assertRaises(ValueError): self.library.resized(digest,9999,9999)

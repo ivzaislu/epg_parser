@@ -1,6 +1,6 @@
 """Read-only index of the bundled, already prepared PNG collection.
 
-No background removal, resizing, database writes, provider requests or
+No background removal, database writes, provider requests or
 automatic channel assignments. The packaged directory is immutable for
 the lifetime of a server process; one lazy scan is shared by all requests.
 """
@@ -11,7 +11,7 @@ import unicodedata
 from pathlib import Path
 from threading import RLock
 from PIL import Image,UnidentifiedImageError
-from core.picon_processing import MAX_BYTES,MAX_PIXELS
+from core.picon_processing import MAX_BYTES,MAX_PIXELS,SIZES,encode
 
 MAX_FILES=20000
 MAX_TOTAL_BYTES=512*1024*1024
@@ -121,3 +121,18 @@ class PiconLibrary:
                 if hashlib.sha256(raw).hexdigest()==digest: return raw
             except (ValueError,OSError): continue
         raise KeyError(digest)
+
+    def resized(self,digest,width,height):
+        if (width,height) not in SIZES: raise ValueError('Unsupported picon dimensions')
+        raw=self.image(digest)
+        with Image.open(io.BytesIO(raw),formats=['PNG']) as source:
+            if source.size==(width,height): return raw
+            img=source.convert('RGBA')
+        scale=min(width/img.width,height/img.height)
+        size=(max(1,round(img.width*scale)),max(1,round(img.height*scale)))
+        # Pillow resamples RGBA in premultiplied space; no matte,
+        # threshold, crop or colour correction is applied.
+        if size!=img.size: img=img.resize(size,Image.Resampling.LANCZOS)
+        canvas=Image.new('RGBA',(width,height))
+        canvas.paste(img,((width-img.width)//2,(height-img.height)//2))
+        return encode(canvas)

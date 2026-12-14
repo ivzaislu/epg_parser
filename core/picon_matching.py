@@ -1,0 +1,99 @@
+"""Read-only filename suggestions for logical channels.
+
+Exact stored IDs and verified names rank first. Filename suffixes are
+suggestion hints only. Never assign, merge, or learn aliases from them.
+"""
+from collections import defaultdict,Counter
+from pathlib import Path
+import re
+from core.channel_lookup import ChannelIndex
+from core.channel_duplicates import normalized
+from core.channel_groups import clean
+
+COUNTRIES=set('ru by ua kz am ge az uz kg tj md de at ch gb uk us ca fr it es pt pl cz sk hu ro bg rs hr ba si mk me al gr tr il in pk cn jp kr se no dk fi ee lv lt nl be au nz ie ar br mx cl co pe za'.split())
+MAX_CANDIDATES=12
+
+
+def variants(filename):
+    try: stem=clean(Path(filename).stem,160)
+    except ValueError: return []
+    out=[(stem,0)]
+    value=re.sub(r'\s+orig$','',stem,flags=re.I).strip()
+    if value!=stem: out.append((value,1))
+    parts=value.rsplit(None,1)
+    if len(parts)==2 and parts[1].casefold() in COUNTRIES:
+        value=parts[0]
+        out.append((value,2))
+    base=re.sub(r'\s+(?:fhd|uhd|hd|sd|4k|8k)$','',value,flags=re.I).strip()
+    if base and base!=value: out.append((base,3))
+    return out
+
+
+def report(library,groups,query='',status='all',page=1,limit=25):
+    if not isinstance(query,str) or len(query)>200 or status not in ('all','suggested','review','ambiguous','blocked','not_found'):
+        raise ValueError('Invalid search or filter')
+    if type(page) is not int or page<1 or type(limit) is not int or not 1<=limit<=50:
+        raise ValueError('Invalid pagination')
+    summary,images,_=library.index()
+    with groups.store.db() as db:
+        db.execute('BEGIN')
+        index=ChannelIndex(groups,db)
+    matches=defaultdict(dict)
+    lookup_cache={}
+    for digest,img in images.items():
+        if img['status']!='transparent': continue
+        for filename in img['names']:
+            for name,penalty in variants(filename):
+                cache_key=(name,penalty)
+                if cache_key not in lookup_cache:
+                    # For exact original filenames alone, check stored IDs.
+                    # Names and suffix-derived variants remain suggestions.
+                    id_result=index.lookup(tvg_id=name) if penalty==0 else None
+                    name_result=index.lookup(name=name)
+                    lookup_cache[cache_key]=(id_result,name_result)
+                id_result,name_result=lookup_cache[cache_key]
+                for result,is_id in ((id_result,True),(name_result,False)):
+                    if result is None: continue
+                    for c in result['candidates']:
+                        # Disallow a filename-derived regional/time-shift
+                        # disagreement. Other blockers remain visible.
+                        if 'shift_version' in c['blockers']: continue
+                        reasons=[r for r in c['reasons'] if r['level']==('id' if is_id else 'exact')]
+                        if not reasons: continue
+                        verified=any(r['verified'] for r in reasons)
+                        rank=0 if is_id else 1+penalty
+                        certain=(rank<=1 and verified and not c['blockers'] and
+                                 result['candidate_count']==1 and not result['truncated'])
+                        candidate={'sha256':digest,'filename':filename,'matched_name':name,
+                                   'rank':rank,'verified':verified,'certain':certain,
+                                   'blockers':c['blockers'],'width':img['width'],'height':img['height']}
+                        old=matches[c['id']].get(digest)
+                        order=lambda x:(x['rank'],not x['certain'],not x['verified'],x['filename'].casefold(),x['filename'])
+                        if old is None or order(candidate)<order(old):
+                            matches[c['id']][digest]=candidate
+    # A single bitmap can be shared by different channels. Do not treat
+    # a collision as evidence that these channels are identical.
+    owners=Counter(digest for candidates in matches.values() for digest in candidates)
+    rows=[]; counts=Counter()
+    for gid,g in index.groups.items():
+        candidates=sorted(matches[gid].values(),key=lambda x:(x['rank'],not x['verified'],x['sha256']))
+        for c in candidates: c['group_count']=owners[c['sha256']]
+        best=[c for c in candidates if c['rank']==candidates[0]['rank']] if candidates else []
+        if gid in index.held or not g['members'] or any(m.get('missing') for m in g['members']):
+            state='blocked'
+        elif not candidates: state='not_found'
+        elif all(c['blockers'] for c in candidates): state='blocked'
+        elif len(best)>1: state='ambiguous'
+        elif best[0]['certain'] and best[0]['group_count']==1: state='suggested'
+        else: state='review'
+        counts[state]+=1
+        rows.append({'id':gid,'name':g['name'],'revision':g['revision'],'status':state,
+                     'candidate_count':len(candidates),'candidates':candidates[:MAX_CANDIDATES]})
+    q=normalized(query)
+    rows.sort(key=lambda r:(normalized(r['name']),r['id']))
+    rows=[r for r in rows if (status=='all' or status==r['status']) and
+          (not q or q in normalized(r['name']) or q in normalized(r['id']) or
+           any(q in normalized(c['filename']) for c in r['candidates']))]
+    total=len(rows);pages=max(1,(total+limit-1)//limit);page=min(page,pages)
+    return {'library':summary,'counts':dict(counts),'total':total,'page':page,'pages':pages,
+            'items':rows[(page-1)*limit:page*limit]}

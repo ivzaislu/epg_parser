@@ -47,6 +47,7 @@ from core.http_source import wait_request
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
 from core.picon_library import PiconLibrary
+from core.picon_matching import report as picon_match_report
 from core.picon_processing import profile as validate_picon_profile, is_current as picon_is_current
 from core.test_cleanup import remove_demo_data
 from dataclasses import replace, asdict
@@ -1220,11 +1221,22 @@ def get_picon_library(q: str='',status: str='all',page: int=1,limit: int=50):
 
 
 @app.get('/api/picon-library/images/{digest}.png')
-def picon_library_image(digest: str):
-    try: raw=picon_library.image(digest)
+def picon_library_image(digest: str,width: int|None=None,height: int|None=None):
+    try:
+        if width is None and height is None: raw=picon_library.image(digest)
+        elif width is not None and height is not None: raw=picon_library.resized(digest,width,height)
+        else: raise ValueError('Both dimensions required')
     except KeyError: raise HTTPException(404,'Пикон не найден')
-    return Response(raw,media_type='image/png',headers={'Cache-Control':'public, max-age=31536000, immutable',
+    except ValueError as exc: raise HTTPException(400,str(exc))
+    return Response(raw,media_type='image/png',headers={'Cache-Control':
+                    'public, max-age=31536000, immutable' if width is None else 'no-store',
                     'X-Content-Type-Options':'nosniff'})
+
+
+@app.get('/api/picon-library/matches')
+def get_picon_matches(q: str='',status: str='all',page: int=1,limit: int=25):
+    try: return picon_match_report(picon_library,channel_groups,q,status,page,limit)
+    except ValueError as exc: raise HTTPException(400,str(exc))
 
 
 @app.get('/api/picons')

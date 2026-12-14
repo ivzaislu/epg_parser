@@ -30,6 +30,14 @@ assert library['summary']['available'] and library['summary']['files_scanned']>0
 assert library['summary']['transparent']>0 and library['summary']['duplicate_files']>0
 assert len(library['items'])==1
 assert get('/api/picon-library/images/'+library['items'][0]['sha256']+'.png').startswith(b'\x89PNG\r\n\x1a\n')
+import struct
+digest=library['items'][0]['sha256']
+resized=get('/api/picon-library/images/'+digest+'.png?width=400&height=240')
+assert resized.startswith(b'\x89PNG\r\n\x1a\n')
+assert struct.unpack('>II',resized[16:24])==(400,240)
+with urlopen(BASE+'/api/picon-library/matches',timeout=120) as response:
+    picon_matches=json.load(response)
+assert sum(picon_matches['counts'].values())==2
 root = ET.fromstring(get("/epg.xml"))
 assert len(root.findall("channel")) == 2
 assert root.findall("programme")
