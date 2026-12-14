@@ -23,6 +23,13 @@ else:
 assert state["errors"] == 0, state
 assert state["version"] == Path("VERSION").read_text().strip()
 assert b"Modular EPG" in get("/")
+# The bundled ready-made collection is indexed lazily, without rewriting it.
+with urlopen(BASE+'/api/picon-library?limit=1&status=transparent',timeout=120) as response:
+    library=json.load(response)
+assert library['summary']['available'] and library['summary']['files_scanned']>0
+assert library['summary']['transparent']>0 and library['summary']['duplicate_files']>0
+assert len(library['items'])==1
+assert get('/api/picon-library/images/'+library['items'][0]['sha256']+'.png').startswith(b'\x89PNG\r\n\x1a\n')
 root = ET.fromstring(get("/epg.xml"))
 assert len(root.findall("channel")) == 2
 assert root.findall("programme")

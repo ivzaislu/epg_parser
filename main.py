@@ -46,6 +46,7 @@ from core.models import Channel
 from core.http_source import wait_request
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
+from core.picon_library import PiconLibrary
 from core.picon_processing import profile as validate_picon_profile, is_current as picon_is_current
 from core.test_cleanup import remove_demo_data
 from dataclasses import replace, asdict
@@ -72,6 +73,7 @@ playlist_matches=PlaylistMatches(channel_groups)
 playlist_epg=PlaylistEPG(playlist_matches)
 standalone_epg=StandaloneEPG(playlist_matches)
 picons=Picons(store,DATA/'picons')
+picon_library=PiconLibrary(Path(__file__).with_name('picon_220x132'))
 export_cache=ExportCache(store.path,picons.root)
 overview=Overview(store,DATA)
 if not TEST_MODE:
@@ -1210,6 +1212,20 @@ def picon_file(cid: str):
     path,_=picons.get(cid)
     if not path: raise HTTPException(404,'No local picon')
     return FileResponse(path,media_type='image/png',headers={'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'})
+
+@app.get('/api/picon-library')
+def get_picon_library(q: str='',status: str='all',page: int=1,limit: int=50):
+    try: return picon_library.report(q,status,page,limit)
+    except ValueError as exc: raise HTTPException(400,str(exc))
+
+
+@app.get('/api/picon-library/images/{digest}.png')
+def picon_library_image(digest: str):
+    try: raw=picon_library.image(digest)
+    except KeyError: raise HTTPException(404,'Пикон не найден')
+    return Response(raw,media_type='image/png',headers={'Cache-Control':'public, max-age=31536000, immutable',
+                    'X-Content-Type-Options':'nosniff'})
+
 
 @app.get('/api/picons')
 def picon_list():
