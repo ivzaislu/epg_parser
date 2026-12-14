@@ -48,8 +48,8 @@ from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
 from core.picon_library import PiconLibrary
 from core.picon_output import PiconOutput
-from core.picon_assignments import change as change_picon_assignment, AssignmentConflict
-from core.picon_matching import report as picon_match_report
+from core.picon_assignments import change as change_picon_assignment, batch_change as batch_picon_assignment, AssignmentConflict
+from core.picon_matching import report as picon_match_report, bulk_preview as picon_bulk_preview
 from core.picon_processing import profile as validate_picon_profile, is_current as picon_is_current
 from core.test_cleanup import remove_demo_data
 from dataclasses import replace, asdict
@@ -1260,6 +1260,24 @@ def get_picon_matches(q: str='',status: str='all',page: int=1,limit: int=25):
     except ValueError as exc: raise HTTPException(400,str(exc))
 
 
+@app.get('/api/picon-library/bulk-preview')
+def get_picon_bulk_preview(q: str='',status: str='all'):
+    try: return picon_bulk_preview(picon_library,channel_groups,picons,q,status)
+    except ValueError as exc: raise HTTPException(400,str(exc))
+
+
+@app.post('/api/picon-library/assignments/batch')
+async def batch_assign_picons(request: Request):
+    data=await picon_json(request,max_bytes=512*1024)
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    try:
+        disk_guard(settings())
+        return await run_in_threadpool(batch_picon_assignment,picons,picon_library,channel_groups,data)
+    except ValueError as exc: raise HTTPException(400,str(exc))
+    except (OSError,StorageFailure) as exc: raise HTTPException(507,str(exc))
+    finally: lock.release()
+
+
 @app.put('/api/picon-library/assignments/{gid}')
 async def assign_picon(gid: str,request: Request):
     data=await picon_json(request)
@@ -1330,13 +1348,13 @@ def delete_picon(cid: str,request: Request):
     finally: lock.release()
     return {'removed':True}
 
-async def picon_json(request):
+async def picon_json(request,max_bytes=65536):
     if request.headers.get('content-type','').split(';')[0]!='application/json':
         raise HTTPException(415,'JSON required')
     raw=bytearray()
     async for chunk in request.stream():
         raw.extend(chunk)
-        if len(raw)>65536: raise HTTPException(413,'Request too large')
+        if len(raw)>max_bytes: raise HTTPException(413,'Request too large')
     try:
         value=json.loads(raw)
         if not isinstance(value,dict): raise ValueError()

@@ -32,7 +32,7 @@ class AssignmentConflict(RuntimeError):
     pass
 
 
-def change(picons,library,groups,gid,data):
+def change(picons,library,groups,gid,data,*,protect_manual=False):
     from core.group_guard import holds
     from core.channel_time_versions import compatible
     if not isinstance(data,dict) or set(data)!={'digest','revision','expected'}:
@@ -62,7 +62,10 @@ def change(picons,library,groups,gid,data):
             if digest is not None:
                 if gid in holds(db) or not group['members'] or any(m.get('missing') for m in group['members']) or not compatible(group['members']):
                     raise AssignmentConflict('Группа защищена или содержит несовместимые каналы')
-                for cid in current: picons.path(cid,'auto')
+                for cid in current:
+                    picons.path(cid,'auto')
+                    if protect_manual and picons.path(cid,'manual').exists():
+                        raise AssignmentConflict('Существует ручной пикон')
                 path=bound_path(picons.root,digest)
                 if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest()!=digest:
                     picons.atomic_write(path,raw)
@@ -88,3 +91,49 @@ def change(picons,library,groups,gid,data):
                     log.warning('Provider cleanup %s: %s',cid,exc)
                     warnings.append(cid)
         return {'id':gid,'digest':digest,'members':len(current),'removed_files':removed,'cleanup_warnings':warnings}
+
+
+def batch_change(picons,library,groups,data):
+    """Apply explicitly selected, freshly revalidated exact suggestions.
+
+    Each group has its own committed transaction. A stale/failed group
+    cannot delete its provider copies. Return per-group outcomes; never
+    silently replace an existing binding or manually uploaded image.
+    """
+    from core.picon_matching import match_rows,MAX_BATCH
+    if not isinstance(data,dict) or set(data)!={'items'} or not isinstance(data['items'],list) or not 1<=len(data['items'])<=MAX_BATCH:
+        raise ValueError('Select 1–250 exact suggestions')
+    items=data['items']; seen=set()
+    for item in items:
+        if (not isinstance(item,dict) or set(item)!={'id','digest','revision','expected'}
+                or not isinstance(item['id'],str) or not 1<=len(item['id'])<=160
+                or item['id'] in seen or not isinstance(item['digest'],str)
+                or not DIGEST.fullmatch(item['digest'])
+                or type(item['revision']) is not int or item['revision']<0
+                or not isinstance(item['expected'],dict) or not item['expected']
+                or any(not isinstance(k,str) or v is not None for k,v in item['expected'].items())):
+            raise ValueError('Invalid bulk selection')
+        seen.add(item['id'])
+    _,_,rows=match_rows(library,groups,status='suggested',picons=picons)
+    eligible={r['id']:r['bulk_candidate'] for r in rows if r['bulk_candidate']}
+    results=[]
+    for item in items:
+        gid=item['id']
+        if eligible.get(gid)!=item:
+            results.append({'id':gid,'status':'skipped','message':'Предложение изменилось или требует ручной проверки'})
+            continue
+        try:
+            result=change(picons,library,groups,gid,{k:v for k,v in item.items() if k!='id'},protect_manual=True)
+        except (AssignmentConflict,KeyError,ValueError) as exc:
+            results.append({'id':gid,'status':'skipped','message':str(exc)})
+        except (OSError,sqlite3.DatabaseError) as exc:
+            log.warning('Bulk picon assignment %s: %s',gid,exc)
+            results.append({'id':gid,'status':'error','message':'Ошибка сохранения'})
+        else:
+            results.append({**result,'status':'assigned'})
+    return {'assigned':sum(r['status']=='assigned' for r in results),
+            'skipped':sum(r['status']=='skipped' for r in results),
+            'errors':sum(r['status']=='error' for r in results),
+            'removed_files':sum(r.get('removed_files',0) for r in results),
+            'cleanup_warnings':sum(len(r.get('cleanup_warnings',[])) for r in results),
+            'items':results}

@@ -106,7 +106,7 @@ console.log('Profile filtering and pagination tests passed');
     const begin=source.indexOf('async function changeLibraryAssignment('),end=source.indexOf('function providerPictures(',begin);
     assert(begin>=0&&end>begin);
     const calls=[],messages=[];let confirmations=0;
-    const context={confirm:()=>{confirmations++;return false},api:async(url,options)=>{calls.push(JSON.parse(options.body));return {json:async()=>({removed_files:3,cleanup_warnings:[]})}},feedback:message=>messages.push(message),fmt:String,piconSignature:'old',piconMatchPage:1,loadPiconMatches:async()=>{},loadPicons:async()=>{}};
+    const context={piconBulkBusy:false,piconBulkSelected:new Map(),confirm:()=>{confirmations++;return false},api:async(url,options)=>{calls.push(JSON.parse(options.body));return {json:async()=>({removed_files:3,cleanup_warnings:[]})}},feedback:message=>messages.push(message),fmt:String,piconSignature:'old',piconMatchPage:1,loadPiconMatches:async()=>{},loadPicons:async()=>{}};
     const change=vm.runInNewContext(source.slice(begin,end)+';changeLibraryAssignment',context);
     const row={id:'demo.1',name:'Demo',revision:0,expected:{'demo.1':null}},button={disabled:false},digest='a'.repeat(64);
     await change(row,digest,button);

@@ -14,6 +14,7 @@ from core.channel_time_versions import compatible
 
 COUNTRIES=set('ru by ua kz am ge az uz kg tj md de at ch gb uk us ca fr it es pt pl cz sk hu ro bg rs hr ba si mk me al gr tr il in pk cn jp kr se no dk fi ee lv lt nl be au nz ie ar br mx cl co pe za'.split())
 MAX_CANDIDATES=12
+MAX_BATCH=250
 
 
 def variants(filename):
@@ -45,11 +46,9 @@ def provider_previews(picons,group):
     return result
 
 
-def report(library,groups,query='',status='all',page=1,limit=25,*,picons=None):
+def match_rows(library,groups,query='',status='all',*,picons=None):
     if not isinstance(query,str) or len(query)>200 or status not in ('all','suggested','review','ambiguous','blocked','not_found','assigned','partial'):
         raise ValueError('Invalid search or filter')
-    if type(page) is not int or page<1 or type(limit) is not int or not 1<=limit<=50:
-        raise ValueError('Invalid pagination')
     summary,images,_=library.index()
     with groups.store.db() as db:
         db.execute('BEGIN')
@@ -110,17 +109,39 @@ def report(library,groups,query='',status='all',page=1,limit=25,*,picons=None):
         if assigned_digest: state='assigned'
         elif own: state='partial'
         counts[state]+=1
+        bulk=None
+        # A weaker alternative is still an alternative: bulk is stricter
+        # than the ordinary suggested label. Never hide a manual upload.
+        if (state=='suggested' and can_assign and len(candidates)==1 and
+                not summary['truncated'] and picons is not None):
+            try:
+                if not any(picons.path(cid,'manual').exists() for cid in expected):
+                    bulk={'id':gid,'digest':candidates[0]['sha256'],'revision':g['revision'],'expected':expected}
+            except (ValueError,OSError): pass
         rows.append({'id':gid,'name':g['name'],'revision':g['revision'],'status':state,
                      'expected':expected,'assigned_digest':assigned_digest,'can_assign':can_assign,
-                     'candidate_count':len(candidates),'candidates':candidates[:MAX_CANDIDATES]})
+                     'bulk_candidate':bulk,'candidate_count':len(candidates),'candidates':candidates[:MAX_CANDIDATES]})
     q=normalized(query)
     rows.sort(key=lambda r:(normalized(r['name']),r['id']))
     rows=[r for r in rows if (status=='all' or status==r['status']) and
           (not q or q in normalized(r['name']) or q in normalized(r['id']) or
            any(q in normalized(c['filename']) for c in r['candidates']))]
+    return summary,dict(counts),rows
+
+
+def report(library,groups,query='',status='all',page=1,limit=25,*,picons=None):
+    if type(page) is not int or page<1 or type(limit) is not int or not 1<=limit<=50:
+        raise ValueError('Invalid pagination')
+    summary,counts,rows=match_rows(library,groups,query,status,picons=picons)
     total=len(rows);pages=max(1,(total+limit-1)//limit);page=min(page,pages)
     visible=rows[(page-1)*limit:page*limit]
     if picons is not None:
         for row in visible: row['provider_picons']=provider_previews(picons,row)
     return {'library':summary,'counts':dict(counts),'total':total,'page':page,'pages':pages,
             'items':visible}
+
+
+def bulk_preview(library,groups,picons,query='',status='all'):
+    _,_,rows=match_rows(library,groups,query,status,picons=picons)
+    items=[r['bulk_candidate'] for r in rows if r['bulk_candidate']]
+    return {'total':len(items),'limit':MAX_BATCH,'items':items[:MAX_BATCH]}

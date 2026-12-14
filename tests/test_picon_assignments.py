@@ -107,3 +107,27 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(row['provider_picons'],[])
         self.assertEqual(row['status'],'assigned')
         self.assertEqual(len(next(r for r in rows if r['id']=='yandex.2')['provider_picons']),1)
+
+    def test_bulk_exact_selection_rechecks_and_protects_manual(self):
+        from core.picon_assignments import batch_change
+        from core.picon_matching import bulk_preview
+        # Existing News image matches two channels; not eligible in bulk.
+        self.assertEqual(bulk_preview(self.lib,self.groups,self.picons)['items'],[])
+        # Introduce two unique verified ID filenames.
+        folder=self.lib.root
+        for cid,colour in (('1',(100,0,0,255)),('2',(0,100,0,255))):
+            img=Image.new('RGBA',(10,10));img.putpixel((3,3),colour)
+            img.save(folder/('yandex.'+cid+'.png'))
+        (folder/'News.png').unlink()
+        lib=PiconLibrary(folder)
+        preview=bulk_preview(lib,self.groups,self.picons)
+        self.assertEqual(preview['total'],2)
+        self.picons.save('yandex.2',self.raw,'manual')
+        result=batch_change(self.picons,lib,self.groups,{'items':preview['items']})
+        self.assertEqual((result['assigned'],result['skipped'],result['errors']), (1,1,0))
+        self.assertEqual(result['removed_files'],3)
+        self.assertEqual(self.picons.get('yandex.1')[1],'library')
+        self.assertEqual(self.picons.get('yandex.2')[1],'manual')
+        self.assertTrue(self.picons.path('yandex.2','auto').exists())
+        self.assertEqual(batch_change(self.picons,lib,self.groups,{'items':preview['items']})['assigned'],0)
+        with self.assertRaises(ValueError): batch_change(self.picons,lib,self.groups,{'items':[preview['items'][0]]*2})
