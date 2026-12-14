@@ -89,3 +89,12 @@ class RoutingTests(unittest.TestCase):
         values,_=self.route()
         self.assertEqual(values[self.y][old.isoformat()],'Old own')
         self.assertNotIn(old.isoformat(),values[self.t])
+
+
+    def test_legacy_mixed_declared_versions_do_not_route(self):
+        with self.store.db() as db:
+            db.execute("UPDATE channels SET name='Канал +2' WHERE id=?",(self.y,))
+            db.execute("UPDATE channels SET name='Канал +4' WHERE id=?",(self.t,))
+        rows,_=self.route()
+        self.assertEqual(rows[self.y][self.day.isoformat()],'Reserve')
+        self.assertEqual(rows[self.t][self.day.isoformat()],'Primary')

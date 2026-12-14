@@ -433,3 +433,20 @@ class ScheduleEvidenceTests(unittest.TestCase):
             b.append((start,normalized(detailed),detailed,start+seconds,'',''))
             start+=seconds
         self.assertFalse(sequence_proof(evidence(a,b)))
+
+
+    def test_tail_gap_anchor_fraction_excludes_only_the_proven_gap(self):
+        from core.schedule_evidence import auto_evidence
+        a=[(i*7200,normalized(f'Film {i}'),f'Film {i}',(i+1)*7200,'','') for i in range(55)]
+        b=list(a)
+        b[20]=(*b[20][:3],b[20][3]-2400,*b[20][4:])
+        for i in (0,5,10,30,40):
+            title=b[i][2]+'. Дополнение'
+            b[i]=(b[i][0],normalized(title),title,*b[i][3:])
+        s=evidence(a,b)
+        self.assertEqual(s['anchor_count'],49)
+        self.assertEqual(s['duration_explained'],{'tail_gap':1})
+        self.assertEqual(auto_evidence(s,contextual=True),'duration_tail_gap')
+        title=b[45][2]+'. Дополнение'
+        b[45]=(b[45][0],normalized(title),title,*b[45][3:])
+        self.assertFalse(safe_for_auto(evidence(a,b),contextual=True))

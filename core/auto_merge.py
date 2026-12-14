@@ -33,7 +33,9 @@ def identity_blocker(item,groups,config,assignments,*,extension=False):
     if not sources or not sources<={'yandex','tricolor'} or (not extension and len(sources)!=2): return 'source_pair'
     if not ma['name_verified'] or not mb['name_verified']: return 'unverified_name'
     na,nb=normalized(ma['name']),normalized(mb['name'])
-    if not quality_base(na) or not quality_base(nb) or shift(ma['name']) or shift(mb['name']): return 'name_or_shift'
+    sa,sb=shift(ma['name']),shift(mb['name'])
+    if not quality_base(na) or not quality_base(nb) or sa!=sb or len(sa)>1: return 'name_or_shift'
+    if sa and (abs(sa[0])>12 or name_family(na)!=name_family(nb)): return 'name_or_shift'
     if extension and name_family(na)!=name_family(nb): return 'name_or_shift'
     # Custom names/aliases are intentional decisions; require manual review.
     if any(g['custom_name'] or g['aliases'] or g['tvg_ids'] for g in (a,b)): return 'custom_metadata'
@@ -80,11 +82,13 @@ def auto_blocker(item,groups,config,assignments,db,now,*,extension=False):
     s=item['schedule']
     relation=names_relation(ma,mb)
     def qualifies(s):
+        if shift(ma['name']): return variant_proof(s)
         if relation=='variant': return variant_proof(s) or (not extension and renamed_proof(s,observations))
         if relation=='different': return not extension and renamed_proof(s,observations)
         kind=auto_evidence(s,contextual=True)
         return (kind!='review' and (not extension or kind!='sequence')) or pair_evidence.supported(s,observations)
     if not qualifies(s):
+        if shift(ma['name']): return 'shift_version_schedule'
         if relation=='different': return 'renamed_pending' if variant_proof(s) else 'renamed_schedule'
         if relation=='variant': return 'variant_schedule'
         return 'history_pending' if not extension and pair_evidence.strong_content(s) else 'schedule'

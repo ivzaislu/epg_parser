@@ -8,6 +8,7 @@ import unicodedata
 import json
 from datetime import datetime, timezone
 from itertools import combinations
+from core.channel_time_versions import compatible
 
 
 class Conflict(ValueError):
@@ -253,6 +254,8 @@ class ChannelGroups:
         if any(gid not in rows or rows[gid]['revision']!=rev for gid,rev in requested.items()):
             raise Conflict('Состав или версии каналов изменились. Обновите список.')
         groups=[rows[keep]]+[rows[gid] for gid in requested if gid!=keep]
+        if not compatible([m for g in groups for m in g['members']]):
+            raise Conflict('Разные обозначенные часовые версии нельзя объединить.')
         if any(m.get('time_offset_minutes') for g in groups for m in g['members']):
             raise Conflict('Канал с индивидуальной поправкой времени нельзя объединить. Сначала сбросьте поправку.')
         if any(len(g['members'])>1 for g in groups):

@@ -9,6 +9,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from itertools import combinations
 from core.schedule_evidence import analyse
+from core.channel_time_versions import shift,variant_key
 from core.schedule_fingerprints import content_pairs,MAX_CHANNELS
 
 MAX_PAIRS=500
@@ -29,13 +30,6 @@ def quality_base(value):
     return re.sub(r'(?:\s+|\s*[\[(])(?:uhd|hd|sd|4k)[\])]?$','',value).strip()
 
 
-def shift(value):
-    # Explicit +N or a standalone -N, not the hyphen in a channel number.
-    value=normalized(value)
-    matches=re.findall(r'\+\s*(\d{1,2})(?!\d)|(?:^|[\s(])[-−]\s*(\d{1,2})(?!\d)',value)
-    return tuple(sorted({int(a) if a else -int(b) for a,b in matches}))
-
-
 # Explicit, narrow naming families, not a proof of channel identity.
 # Never erase numbers, regions or arbitrary words globally.
 NAME_FAMILIES={
@@ -47,7 +41,7 @@ NAME_FAMILIES={
 
 def name_family(value):
     name=quality_base(normalized(value))
-    return NAME_FAMILIES.get(name,name)
+    return NAME_FAMILIES.get(name,variant_key(name))
 
 
 def eligible(group):
@@ -234,7 +228,7 @@ def scan(channel_groups,query='',now=None,*,db=None,include_members=False):
     def describe(g):
         member=g['members'][0]
         return {'id':g['id'],'revision':g['revision'],'name':g['name'],
-                'source_name':member['name'],'source':member['source']}
+                'source_name':member['name'],'source':member['source'],'declared_shift_hours':list(shift(member['name']))}
     items=[{'left':describe(a),'right':describe(b),'reason':reason,
             'schedule':evidence(a['id'],b['id']),
             'fingerprint':fingerprints.get(tuple(sorted((a['id'],b['id']))))}

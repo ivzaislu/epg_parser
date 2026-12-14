@@ -528,3 +528,26 @@ class AutoMergeTests(unittest.TestCase):
         # A renamed channel may not be found at all without enough exact
         # fingerprints; if found, the sequence may not authorize a merge.
         self.assertFalse(any(p['auto'] for p in self.plan()))
+
+
+    def test_same_declared_shift_requires_strict_utc_match(self):
+        for source,cid,name in [('yandex','1','Same (+2)'),('tricolor','2','Same+2 HD')]:
+            for delta in (-2,-1,0,1):
+                day=self.now.date()+timedelta(days=delta)
+                start=datetime.combine(day,datetime.min.time(),timezone.utc)
+                events=[Programme(start+timedelta(hours=i),f'Show {day.isoformat()} {i}',start+timedelta(hours=i+1)) for i in range(24)]
+                self.store.put(source,Channel(cid,name,name_verified=True),day,events,
+                               cache_scope=collection_scope(self.config['sources'][source]))
+            with self.store.db() as db:
+                db.execute('UPDATE schedule_updates SET updated_at=? WHERE channel=?',((self.now-timedelta(hours=1)).isoformat(),source+'.'+cid))
+        self.assertTrue(self.plan()[0]['auto'])
+        request=self.payload()
+        with self.store.db() as db:
+            db.execute("UPDATE channels SET name='Same+4 HD' WHERE id='tricolor.2'")
+        self.assertFalse(any(p['auto'] for p in self.plan()))
+        with self.assertRaises(Conflict): apply(self.groups,self.config,request,self.now)
+        with self.store.db() as db:
+            db.execute("UPDATE channels SET name='Same+2 HD' WHERE id='tricolor.2'")
+            db.execute("UPDATE programmes SET title='Other broadcast' WHERE channel='tricolor.2' AND start=(SELECT MIN(start) FROM programmes WHERE channel='tricolor.2')")
+        self.assertFalse(self.plan()[0]['auto'])
+        self.assertEqual(self.plan()[0]['auto_blocker'],'shift_version_schedule')

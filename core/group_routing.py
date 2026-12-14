@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from core.progress import collection_scope, effective_scope
 from core.group_guard import holds
+from core.channel_time_versions import compatible
 
 
 def routing_enabled(config):
@@ -33,7 +34,7 @@ class GroupRouter:
     def __call__(self,db,channels,rows):
         # Called inside the same read transaction as the raw snapshot.
         held=holds(db)
-        groups=[g for g in self.groups._list(db) if len(g['members'])>1 and g['id'] not in held]
+        groups=[g for g in self.groups._list(db) if len(g['members'])>1 and g['id'] not in held and compatible(g['members'])]
         if not groups:
             return rows
         assignments={cid:json.loads(raw) for cid,raw in db.execute('SELECT channel,payload FROM channel_regions')} if db.execute(

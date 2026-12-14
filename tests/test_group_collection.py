@@ -77,3 +77,10 @@ class GroupCollectionTests(unittest.TestCase):
         self.assertEqual(self.run_policy(),{'2':'tricolor.1'})
         self.config['group_routing']=False
         self.assertEqual(self.run_policy(),{})
+
+
+    def test_legacy_mixed_declared_versions_do_not_delegate(self):
+        self.groups[0]['members'][0]['name']='Канал +2'
+        self.groups[0]['members'][1]['name']='Канал +4'
+        self.assertEqual(self.run_policy(),{})
+        self.assertEqual(self.calls,[])

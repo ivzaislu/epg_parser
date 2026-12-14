@@ -11,6 +11,7 @@ from core.progress import collection_scope, effective_scope
 from core.export_selection import included
 from core.group_routing import routing_enabled
 from core.group_guard import verification_due
+from core.channel_time_versions import compatible
 
 
 def active(config,known_sources):
@@ -26,7 +27,7 @@ class GroupCollection:
         self.higher={}
         for group in groups:
             members=group['members']
-            if len(members)<2 or group.get('id') in held: continue
+            if len(members)<2 or group.get('id') in held or not compatible(members): continue
             for index,member in enumerate(members):
                 if index and not member.get('missing'):
                     self.higher[member['id']]=[

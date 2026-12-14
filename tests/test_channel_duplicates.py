@@ -103,3 +103,16 @@ class DuplicateTests(unittest.TestCase):
         rows=[group('y.1','Россия 1'),group('t.1','Россия HD'),group('t.2','Россия-24')]
         pairs,_=candidates(rows)
         self.assertEqual([(a['id'],b['id'],r) for a,b,r in pairs],[('t.1','y.1','variant')])
+
+
+    def test_explicit_hour_versions_keep_distinct_keys(self):
+        from core.channel_duplicates import shift,name_family
+        for n in (2,4,7,9):
+            self.assertEqual(shift(f'Канал (+{n})'),(n,))
+            self.assertEqual(name_family(f'Канал (+{n})'),name_family(f'Канал+{n} HD'))
+            self.assertNotEqual(name_family(f'Канал+{n}'),name_family('Канал'))
+        self.assertEqual(shift('Россия-24'),())
+        self.assertEqual(shift('Кино 16+'),())
+        self.assertNotEqual(name_family('Канал+2'),name_family('Канал+4'))
+        pairs,_=candidates([group('y.1','Канал (+2)'),group('t.1','Канал+2 HD'),group('t.2','Канал+4')])
+        self.assertEqual([(a['id'],b['id']) for a,b,_ in pairs],[('t.1','y.1')])

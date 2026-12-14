@@ -10,6 +10,7 @@ from core.channel_duplicates import compare, read_events
 from core.schedule_evidence import analyse, safe_for_auto
 from core.progress import collection_scope, effective_scope
 from core.group_guard import holds, apply_audit
+from core.channel_time_versions import shift
 
 INTERVAL_HOURS=6
 MAX_PAIRS=1000
@@ -32,7 +33,7 @@ def member_config(member,config,regions):
     return {'id':member['id'],'source':source,'enabled':bool(cfg.get('enabled')),
             'excluded':bool(a.get('excluded')),'missing':bool(member.get('missing')),
             'timezone':cfg.get('timezone'),'scope':collection_scope(cfg) if cfg.get('timezone') else None,
-            'interval_hours':int(cfg.get('interval_hours',48))}
+            'interval_hours':int(cfg.get('interval_hours',48)),'declared_shift_hours':list(shift(member.get('name','')))}
 
 
 def fresh_days(db,member,now,start,end):
@@ -69,6 +70,8 @@ def assess(db,left,right,now,start,end,cache):
     def finish(status,reason):
         return {**result,'status':status,'reason':reason}
     if left['missing'] or right['missing']: return finish('insufficient','missing_member')
+    if left.get('declared_shift_hours',[])!=right.get('declared_shift_hours',[]) or len(left.get('declared_shift_hours',[]))>1:
+        return finish('scope','incompatible_broadcast_version')
     if not left['enabled'] or not right['enabled'] or left['excluded'] or right['excluded']:
         return finish('disabled','source_disabled_or_excluded')
     if (not left['timezone'] or left['timezone']!=right['timezone'] or

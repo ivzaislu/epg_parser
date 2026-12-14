@@ -723,7 +723,7 @@ def auto_evidence(s,*,contextual=False):
                 # A long empty tail is weaker than a known comparison
                 # boundary; require a longer period and denser anchors.
                 if (s['overlap_hours']<60 or s['matched']<30 or s.get('anchor_distinct',0)<12
-                        or s.get('anchor_count',0)*10<s['matched']*9): return 'review'
+                        or s.get('anchor_count',0)*10<(s['matched']-1)*9): return 'review'
                 return 'duration_tail_gap'
             return 'duration_boundary'
         return 'review'

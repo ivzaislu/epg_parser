@@ -254,3 +254,18 @@ class ChannelGroupTests(unittest.TestCase):
         saved=self.groups.update(cid,self.data(revision=1,time_offset_minutes=0))
         self.assertNotIn('time_offset_minutes',saved['members'][0])
         self.assertEqual(saved,self.get(cid))
+
+
+    def test_manual_merge_rejects_different_declared_versions(self):
+        with self.store.db() as db:
+            db.execute("UPDATE channels SET name='Канал +2' WHERE id='yandex.29'")
+            db.execute("UPDATE channels SET name='Канал +4' WHERE id='tricolor.18_2x2'")
+        request={'groups':[{'id':'yandex.29','revision':0},{'id':'tricolor.18_2x2','revision':0}],
+                 'keep':'yandex.29','priority':['yandex.29','tricolor.18_2x2']}
+        with self.assertRaises(Conflict): self.groups.merge(request)
+        with self.store.db() as db:
+            db.execute("UPDATE channels SET name='Канал' WHERE id='tricolor.18_2x2'")
+        with self.assertRaises(Conflict): self.groups.merge(request)
+        with self.store.db() as db:
+            db.execute("UPDATE channels SET name='Канал (+2)' WHERE id='tricolor.18_2x2'")
+        self.assertEqual(len(self.groups.merge(request)['members']),2)
