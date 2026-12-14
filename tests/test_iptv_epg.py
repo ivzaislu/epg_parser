@@ -148,7 +148,11 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(q['coverage_percent'],100)
         self.assertEqual(q['fresh_coverage_percent'],50)
         self.assertEqual(q['stale_minutes'],720)
-        self.full_day('yandex.1','News',1,scope='old region')
+        # A real Store.put scope switch deletes all prior days. Simulate
+        # an inconsistent legacy provenance row without replacing its events.
+        with self.store.db() as db:
+            day=(self.now.date()+timedelta(days=1)).isoformat()
+            db.execute("UPDATE schedule_updates SET cache_scope='old region' WHERE channel=? AND day=?",('yandex.1',day))
         q=self.quality_report(pid)['rows'][0]['quality']
         self.assertEqual(q['status'],'unverified')
         self.assertEqual(q['unverified_minutes'],720)
@@ -193,3 +197,22 @@ class ProfileTests(unittest.TestCase):
         q=self.quality_report(pid)['rows'][0]['quality']
         self.assertEqual(q['status'],'incomplete')
         self.assertEqual(q['gap_minutes'],720)
+
+    def test_collection_demand_deduplicates_profiles_and_ignores_unresolved(self):
+        from core.profile_collection import demands
+        a=self.playlist('tvg-id="yandex.1",News','tvg-id="unknown",Other')
+        b=self.playlist('tvg-id="external.news",News','tvg-id="tricolor.2",Sports')
+        self.bind(b,1,'yandex.1')
+        self.epg.update(a,dict(archive_days=0,forward_days=2,revision=0),self.cfg)
+        self.epg.update(b,dict(archive_days=1,forward_days=6,revision=0),self.cfg)
+        self.assertEqual(demands(self.epg,self.cfg,self.cfg['sources']),{'yandex.1':7,'tricolor.2':7})
+        self.cfg['sources']['tricolor']['enabled']=False
+        self.assertEqual(demands(self.epg,self.cfg,self.cfg['sources']),{'yandex.1':7})
+        self.lib.delete(b)
+        self.assertEqual(demands(self.epg,self.cfg,self.cfg['sources']),{'yandex.1':3})
+
+    def test_collection_demand_excludes_output_id_conflict(self):
+        from core.profile_collection import demands
+        pid=self.playlist('tvg-id="shared",News','tvg-id="shared",Sports')
+        self.bind(pid,1,'yandex.1');self.bind(pid,2,'tricolor.2')
+        self.assertEqual(demands(self.epg,self.cfg,self.cfg['sources']),{})

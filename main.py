@@ -18,6 +18,7 @@ import csv
 from core.channel_duplicates import scan as scan_channel_duplicates
 from core.auto_merge import preview as preview_auto_merge, apply as apply_auto_merge, run_periodic, periodic_status, duplicate_diagnostics, periodic_attempt, record_periodic_attempt, idle_readiness
 from core.group_collection import GroupCollection
+from core.profile_collection import demands as profile_demands, prioritize as prioritize_profiles
 from core.merge_statistics import report as merge_statistics
 from core.group_audit import run as run_group_audit, report as group_audit_report
 from core.group_guard import holds, latest_updates
@@ -205,6 +206,13 @@ def collect(names,target=None,manual=False):
         disk_guard(c)
         # Explicit source/channel commands retain their existing semantics.
         group_policy=None
+        needed={}
+        if not target and (not manual or len(names)>1):
+            try:
+                needed=profile_demands(playlist_epg,c,REGISTRY)
+            except Exception:
+                # A profile failure must not stop ordinary collection.
+                log.exception('EPG profile demand unavailable; retaining normal collection queue')
         if c.get('group_collection') is True and not target and not (manual and len(names)==1):
             with store.db() as db:
                 db.execute('BEGIN')
@@ -274,7 +282,7 @@ def collect(names,target=None,manual=False):
                         # that skipping a row avoids a grouped HTTP request.
                         if group_policy and not grouped and REGISTRY[name][1].get('catalogue_mode')=='independent':
                             delegated=group_policy.delegations(name,eligible,regions.all(),recovery.all(),progress.fresh_snapshot,
-                                                               verification_updates=latest_updates(store,name))
+                                                               verification_updates=latest_updates(store,name),protected=needed)
                             stat['delegated_channels']=len(delegated)
                             stat['delegated_ids']=delegated
                             original_queue=eligible if limit is None else eligible[:limit]
@@ -282,6 +290,16 @@ def collect(names,target=None,manual=False):
                             eligible=[ch for ch in eligible if ch.id not in delegated]
                             if delegated: message(f'{name}: резервных каналов не запрошено: {len(delegated)}; актуальное расписание у приоритетных участников',stat)
                         channels=eligible if limit is None else eligible[:limit]
+                        if not manual and not grouped and REGISTRY[name][1].get('catalogue_mode')=='independent' and needed:
+                            # Only finite independent queues can benefit from
+                            # advancement. No additional collection requests.
+                            snapshot={}
+                            if limit is not None and 1<limit<len(eligible) and any(name+'.'+ch.id in needed for ch in eligible):
+                                snapshot=progress.fresh_snapshot(name,cfg)
+                            channels,profile_stat=prioritize_profiles(name,cfg,eligible,limit,needed,assignments,snapshot)
+                            stat.update(profile_stat)
+                            if stat['profile_advanced_ids']:
+                                message(f"{name}: приоритет профилей EPG: {len(stat['profile_advanced_ids'])} каналов продвинуто в текущую очередь",stat)
                         if group_policy and not grouped and REGISTRY[name][1].get('catalogue_mode')=='independent':
                             stat['verification_ids']=[ch.id for ch in channels if ch.id in group_policy.verification_ids]
                             if stat['verification_ids']: message(f"{name}: в обычной очереди резервов для контрольного обновления: {len(stat['verification_ids'])}",stat)

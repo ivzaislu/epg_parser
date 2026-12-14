@@ -56,7 +56,7 @@ class GroupCollection:
             remaining.remove(ready)
         return ordered
 
-    def delegations(self,source,candidates,assignments,recovery,fresh_snapshot,now=None,*,verification_updates=None):
+    def delegations(self,source,candidates,assignments,recovery,fresh_snapshot,now=None,*,verification_updates=None,protected=()):
         """Return {reserve local ID: covering raw ID}; leave all other candidates.
         Freshness is checked against both configured intervals. Same local date
         does not mean same broadcast window in different timezones.
@@ -68,7 +68,7 @@ class GroupCollection:
         self.verification_ids=set()
         for ch in candidates:
             cid=source+'.'+ch.id
-            if cid not in self.higher or (not self.routing and included(cid,source,self.enabled,self.selection)):
+            if cid not in self.higher or (not self.routing and (cid in protected or included(cid,source,self.enabled,self.selection))):
                 continue
             own_assignment=assignments.get(ch.id,{}) if source=='yandex' else {}
             if own_assignment.get('excluded'): continue

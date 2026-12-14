@@ -84,3 +84,12 @@ class GroupCollectionTests(unittest.TestCase):
         self.groups[0]['members'][1]['name']='Канал +4'
         self.assertEqual(self.run_policy(),{})
         self.assertEqual(self.calls,[])
+
+    def test_profile_target_protected_without_routing(self):
+        p=GroupCollection(self.groups,self.config,self.config['sources'],self.selection)
+        self.assertEqual(p.delegations('yandex',self.candidates,{}, {},self.snapshot,self.now,
+                                       protected={'yandex.2':3}),{})
+        self.config['group_routing']=True
+        p=GroupCollection(self.groups,self.config,self.config['sources'],self.selection)
+        self.assertEqual(p.delegations('yandex',self.candidates,{}, {},self.snapshot,self.now,
+                                       protected={'yandex.2':3}),{'2':'tricolor.1'})
