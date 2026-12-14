@@ -5,7 +5,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps, Unidentifie
 MAX_BYTES=2*1024*1024
 MAX_PIXELS=4_000_000
 PROCESSING_VERSION=4
-SIZES={(100,60),(220,132),(400,240),(256,256),(512,512)}
+SIZES={(96,96),(100,60),(220,132),(400,240),(256,256),(512,512)}
 DEFAULT={'width':400,'height':240,'padding':6,'threshold':18,
          'remove_background':True,'remove_inner_background':False,'edge_matte':'off','crop':True,'upscale':False}
 

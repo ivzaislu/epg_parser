@@ -244,8 +244,19 @@ png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!2I5B',1,1,8,6,0,0,0))+chunk
 with urlopen(Request(BASE+'/api/picons/demo.1',data=png,method='PUT',headers={'X-EPG-Upload':'1','Content-Type':'image/png'}),timeout=5) as r:
     assert json.load(r)['picon']=='/picons/demo.1.png'
 assert get('/picons/demo.1.png').startswith(b'\x89PNG')
-assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(400,240)
+assert json.loads(get('/api/picon-output'))=={'width':256,'height':256}
+assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(256,256)
 assert json.loads(get('/api/picon-profile'))['width']==400
+original_before=get('/api/picons/demo.1/original')
+icon_before=ET.fromstring(get('/epg.xml')).find("channel[@id='demo.1']/icon").get('src')
+with urlopen(Request(BASE+'/api/picon-output',data=b'{"width":96,"height":96}',headers={'Content-Type':'application/json'},method='PUT'),timeout=5) as r:
+    assert json.load(r)=={'width':96,'height':96}
+assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(96,96)
+assert get('/api/picons/demo.1/original')==original_before
+icon_after=ET.fromstring(get('/epg.xml')).find("channel[@id='demo.1']/icon").get('src')
+assert icon_after!=icon_before and icon_after.endswith('-96x96')
+assert get(icon_after[len(BASE):])==get('/picons/demo.1.png')
+assert struct.unpack('!2I',get('/api/picon-library/images/'+digest+'.png?width=96&height=96')[16:24])==(96,96)
 assert get('/api/picons/demo.1/original').startswith(b'\x89PNG')
 with urlopen(Request(BASE+'/api/picons/demo.1/preview',data=b'{"width":100,"height":60}',headers={'Content-Type':'application/json'},method='POST'),timeout=5) as r:
     assert struct.unpack('!2I',r.read()[16:24])==(100,60)
@@ -257,7 +268,7 @@ for _ in range(50):
     if not json.loads(get('/api/picons'))['job']['running']: break
     time.sleep(.2)
 else: raise AssertionError('Local processing did not finish')
-assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(100,60)
+assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(96,96)
 assert json.loads(get('/api/picons'))['local']==1
 before=get('/picons/demo.1.png')
 with urlopen(Request(BASE+'/api/picon-background',data=b'{"style":{"preset":"graphite","radius":16}}',headers={'Content-Type':'application/json'},method='PUT'),timeout=5) as r:
@@ -269,7 +280,7 @@ for _ in range(50):
     time.sleep(.2)
 else: raise AssertionError('Background processing did not finish')
 assert get('/picons/demo.1.png')!=before
-assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(100,60)
+assert struct.unpack('!2I',get('/picons/demo.1.png')[16:24])==(96,96)
 icon=ET.fromstring(get('/epg.xml')).find("channel[@id='demo.1']/icon").get('src')
 assert icon.startswith(BASE+'/picons/demo.1.png?v=')
 assert ET.fromstring(gzip.decompress(get('/epg.xml.gz'))).find("channel[@id='demo.1']/icon").get('src')==icon

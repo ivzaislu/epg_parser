@@ -47,6 +47,7 @@ from core.http_source import wait_request
 from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
 from core.picon_library import PiconLibrary
+from core.picon_output import PiconOutput
 from core.picon_matching import report as picon_match_report
 from core.picon_processing import profile as validate_picon_profile, is_current as picon_is_current
 from core.test_cleanup import remove_demo_data
@@ -75,6 +76,7 @@ playlist_epg=PlaylistEPG(playlist_matches)
 standalone_epg=StandaloneEPG(playlist_matches)
 picons=Picons(store,DATA/'picons')
 picon_library=PiconLibrary(Path(__file__).with_name('picon_220x132'))
+picon_output=PiconOutput(store)
 export_cache=ExportCache(store.path,picons.root)
 overview=Overview(store,DATA)
 if not TEST_MODE:
@@ -674,12 +676,13 @@ def prepare_export(request):
     days=cfg.get('archive_days',7)
     now=datetime.now(timezone.utc)
     sources=set(REGISTRY)
-    key=(base,tuple(sorted(sources)),tuple(sorted(active)),
+    output_size=picon_output.size()
+    key=(base,output_size,tuple(sorted(sources)),tuple(sorted(active)),
          json.dumps(selection,sort_keys=True),days,archive_cutoff(days,now),routing_enabled(cfg),
          tuple(sorted((s, str(v.get('region','')),v['timezone'],v['interval_hours']) for s,v in cfg['sources'].items() if s in sources)))
     def build():
         router=GroupRouter(channel_groups,cfg,sources,now) if routing_enabled(cfg) else None
-        raw=store.xml(sources,lambda cid: export_picon(base,cid),remote_channel_icons=False,
+        raw=store.xml(sources,lambda cid: export_picon(base,cid,output_size),remote_channel_icons=False,
                          channel_filter=lambda cid,source: included(cid,source,active,selection),
                          archive_days=days,now=now,router=router,alias_export=AliasExport(channel_groups,sources))
         return raw,router.expires_at if router else None
@@ -873,8 +876,9 @@ def standalone_delete(profile_id: str,revision: int):
 
 def prepare_standalone_epg(request,pid):
     cfg=settings();now=datetime.now(timezone.utc);base=cfg.get('export_base_url','') or str(request.base_url).rstrip('/')
-    context=('standalone',pid,base,archive_cutoff(0,now),json.dumps(cfg,sort_keys=True),tuple(sorted(REGISTRY)))
-    return context,lambda:standalone_epg.xml(pid,cfg,tuple(REGISTRY),now,lambda cid:export_picon(base,cid))
+    output_size=picon_output.size()
+    context=('standalone',pid,base,output_size,archive_cutoff(0,now),json.dumps(cfg,sort_keys=True),tuple(sorted(REGISTRY)))
+    return context,lambda:standalone_epg.xml(pid,cfg,tuple(REGISTRY),now,lambda cid:export_picon(base,cid,output_size))
 
 
 def prepare_named_profile(request,ref):
@@ -983,8 +987,9 @@ async def iptv_epg_options(playlist_id: str,request: Request):
 def prepare_iptv_epg(request,pid):
     cfg=settings();now=datetime.now(timezone.utc);base=cfg.get('export_base_url','') or str(request.base_url).rstrip('/')
     # The database revision covers both assignments and per-playlist options.
-    context=('iptv',pid,base,archive_cutoff(0,now),json.dumps(cfg,sort_keys=True),tuple(sorted(REGISTRY)))
-    return context,lambda:playlist_epg.xml(pid,cfg,tuple(REGISTRY),now,lambda cid:export_picon(base,cid))
+    output_size=picon_output.size()
+    context=('iptv',pid,base,output_size,archive_cutoff(0,now),json.dumps(cfg,sort_keys=True),tuple(sorted(REGISTRY)))
+    return context,lambda:playlist_epg.xml(pid,cfg,tuple(REGISTRY),now,lambda cid:export_picon(base,cid,output_size))
 
 @app.get('/epg/iptv/{playlist_id}.xml')
 @app.get('/epg/iptv/{playlist_id}.xml.gz')
@@ -1120,12 +1125,12 @@ async def split_channel_group(group_id: str,request: Request):
     except KeyError: raise HTTPException(404,'Канал не найден')
     except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
 
-def export_picon(base,cid):
+def export_picon(base,cid,output_size):
     path,_=picons.get(cid)
     if not path: return ''
     try: revision=path.stat().st_mtime_ns
     except FileNotFoundError: return ''
-    return base.rstrip('/')+'/picons/'+cid+'.png?v='+str(revision)
+    return base.rstrip('/')+'/picons/'+cid+'.png?v='+str(revision)+'-'+str(output_size[0])+'x'+str(output_size[1])
 
 def validate_export_base(value):
     if not isinstance(value,str): raise ValueError('URL required')
@@ -1212,7 +1217,10 @@ def picon_file(cid: str):
     known_channel(cid)
     path,_=picons.get(cid)
     if not path: raise HTTPException(404,'No local picon')
-    return FileResponse(path,media_type='image/png',headers={'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'})
+    try: raw=picon_output.render(path)
+    except FileNotFoundError: raise HTTPException(404,'No local picon')
+    except (ValueError,OSError) as exc: raise HTTPException(422,'Invalid local picon') from exc
+    return Response(raw,media_type='image/png',headers={'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'})
 
 @app.get('/api/picon-library')
 def get_picon_library(q: str='',status: str='all',page: int=1,limit: int=50):
@@ -1259,7 +1267,7 @@ def picon_list():
         row.update(kind=kind,processing=processing,background_override=backgrounds.get(row['id']),standard=bool(kind and picon_is_current(processing,current_profile)),**attempts.get(row['id'],{}))
     return {'channels':rows,'total':len(rows),'local':sum(bool(r['picon']) for r in rows),
             'verified_names':sum(r['name_verified'] for r in rows),'profile':current_profile,
-            'standard':sum(r['standard'] for r in rows),'background':picons.background(),
+            'standard':sum(r['standard'] for r in rows),'output':picon_output.report(),'background':picons.background(),
             'custom_background':(picons.root/'custom-background.bin').is_file(),
             'source_ready':bool(cfg.get('enabled')),
             'download_ready':bool(cfg.get('enabled')),
@@ -1305,6 +1313,22 @@ async def picon_json(request):
         if not isinstance(value,dict): raise ValueError()
         return value
     except (ValueError,TypeError): raise HTTPException(400,'Invalid JSON')
+
+@app.get('/api/picon-output')
+def get_picon_output(): return picon_output.report()
+
+
+@app.put('/api/picon-output')
+async def set_picon_output(request: Request):
+    data=await picon_json(request)
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    try:
+        disk_guard(settings())
+        return await run_in_threadpool(picon_output.set,data)
+    except ValueError as exc: raise HTTPException(400,str(exc))
+    except (OSError,StorageFailure) as exc: raise HTTPException(507,str(exc))
+    finally: lock.release()
+
 
 @app.get('/api/picon-profile')
 def get_picon_profile(): return picons.profile()

@@ -11,7 +11,8 @@ import unicodedata
 from pathlib import Path
 from threading import RLock
 from PIL import Image,UnidentifiedImageError
-from core.picon_processing import MAX_BYTES,MAX_PIXELS,SIZES,encode
+from core.picon_processing import MAX_BYTES,MAX_PIXELS
+from core.picon_output import fit_png
 
 MAX_FILES=20000
 MAX_TOTAL_BYTES=512*1024*1024
@@ -123,16 +124,4 @@ class PiconLibrary:
         raise KeyError(digest)
 
     def resized(self,digest,width,height):
-        if (width,height) not in SIZES: raise ValueError('Unsupported picon dimensions')
-        raw=self.image(digest)
-        with Image.open(io.BytesIO(raw),formats=['PNG']) as source:
-            if source.size==(width,height): return raw
-            img=source.convert('RGBA')
-        scale=min(width/img.width,height/img.height)
-        size=(max(1,round(img.width*scale)),max(1,round(img.height*scale)))
-        # Pillow resamples RGBA in premultiplied space; no matte,
-        # threshold, crop or colour correction is applied.
-        if size!=img.size: img=img.resize(size,Image.Resampling.LANCZOS)
-        canvas=Image.new('RGBA',(width,height))
-        canvas.paste(img,((width-img.width)//2,(height-img.height)//2))
-        return encode(canvas)
+        return fit_png(self.image(digest),width,height)

@@ -1026,22 +1026,39 @@ $('xml-url').value=location.origin+'/epg.xml';$('gz-url').value=location.origin+
 document.querySelectorAll('form').forEach(f=>f.addEventListener('submit',async e=>{e.preventDefault();const button=f.querySelector('button');if(button)button.disabled=true;try{await api(f.action,{method:'POST',body:new URLSearchParams(new FormData(f))});if(new URL(f.action).pathname==='/settings-common'||new URL(f.action).pathname.startsWith('/settings/')){location.reload();return}feedback('Команда принята');await loadSources();await refresh()}catch(err){feedback(err.message)}finally{if(button)button.disabled=false;$('start').disabled=!dashboardConnected||!!status.running||!!status.picons_running;$('stop').disabled=!dashboardConnected||!!status.paused;renderSources()}}));
 
 
+let piconOutputSize='256x256',piconOutputLoaded=false;
 function libraryImageUrl(digest){
-    const size=$('picon-library-size').value;
     const base='/api/picon-library/images/'+digest+'.png';
-    if(!size)return base;
-    const [w,h]=size.split('x');return base+'?width='+w+'&height='+h
+    const [w,h]=piconOutputSize.split('x');return base+'?width='+w+'&height='+h
 }
+function applyPiconOutput(value){
+    if(!value)return;
+    const size=value.width+'x'+value.height;
+    if(!piconOutputLoaded||size!==piconOutputSize){
+        piconOutputSize=size;piconOutputLoaded=true;
+        $('picon-output-size').value=size;
+        for(const node of document.querySelectorAll('[data-library-digest]')){
+            const url=libraryImageUrl(node.dataset.libraryDigest);
+            if(node.tagName==='IMG')node.src=url;else node.href=url
+        }
+    }
+    $('picon-output-status').textContent='Текущая выдача: '+value.width+'×'+value.height+' · все локальные пиконы, все профили.'
+}
+$('picon-output-save').onclick=async()=>{
+    const button=$('picon-output-save'),[width,height]=$('picon-output-size').value.split('x').map(Number);
+    button.disabled=true;
+    try{
+        const response=await api('/api/picon-output',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({width,height})});
+        applyPiconOutput(await response.json());$('picon-output-size').value=piconOutputSize;
+        piconSignature='';await loadPicons();feedback('Единый размер выдачи сохранён')
+    }catch(e){feedback(e.message)}
+    finally{button.disabled=false}
+};
 function libraryPicture(row){
     const wrap=el('span',undefined,'picon-preview'),img=el('img');
     img.src=libraryImageUrl(row.sha256);img.alt='';img.loading='lazy';img.dataset.libraryDigest=row.sha256;wrap.append(img);return wrap
 }
-$('picon-library-size').onchange=()=>{
-    for(const node of document.querySelectorAll('[data-library-digest]')){
-        const url=libraryImageUrl(node.dataset.libraryDigest);
-        if(node.tagName==='IMG')node.src=url;else node.href=url
-    }
-};
+
 let piconMatchPage=1,piconMatchBusy=false,piconMatchQuery='',piconMatchFilter='all';
 async function loadPiconMatches(page=1){
     if(piconMatchBusy)return;
@@ -1089,7 +1106,7 @@ async function loadPiconLibrary(page=1){
             const tr=el('tr'),pic=el('td'),names=el('td'),info=el('td');
             if(row.sha256){
                 pic.append(libraryPicture(row));
-                const download=el('a','Сохранить PNG');download.href=libraryImageUrl(row.sha256);download.download=row.names[0];download.dataset.libraryDigest=row.sha256;pic.append(download)
+                const download=el('a','Сохранить PNG');download.href=libraryImageUrl(row.sha256);download.download=row.names[0];download.dataset.libraryDigest=row.sha256;const original=el('a','Исходный PNG');original.href='/api/picon-library/images/'+row.sha256+'.png';original.download=row.names[0];pic.append(download,original)
             }else pic.textContent='—';
             for(const name of row.names)names.append(el('div',name));
             if(row.name_count>row.names.length)names.append(el('small','Всего имён: '+fmt(row.name_count),'muted'));
@@ -1106,9 +1123,9 @@ $('picon-library-prev').onclick=()=>loadPiconLibrary(piconLibraryPage-1);
 $('picon-library-next').onclick=()=>loadPiconLibrary(piconLibraryPage+1);
 let piconData=[],piconSignature='',piconLoading=false,profileLoaded=false,backgroundLoaded=false,previewUrl='',previewSeq=0;
 const selectedPicons=new Set();
-function piconImg(c){const wrap=el('span',undefined,'picon-preview');if(c?.picon&&c.picon.startsWith('/picons/')){const img=el('img');img.src=c.picon+(c.processing?.last_processed_at?'?v='+encodeURIComponent(c.processing.last_processed_at):'');img.alt='';img.loading='lazy';img.onerror=()=>wrap.replaceChildren(el('span','—'));wrap.append(img)}else wrap.textContent='—';return wrap}
+function piconImg(c){const wrap=el('span',undefined,'picon-preview');if(c?.picon&&c.picon.startsWith('/picons/')){const img=el('img');img.src=c.picon+'?size='+piconOutputSize+(c.processing?.last_processed_at?'&v='+encodeURIComponent(c.processing.last_processed_at):'');img.alt='';img.loading='lazy';img.onerror=()=>wrap.replaceChildren(el('span','—'));wrap.append(img)}else wrap.textContent='—';return wrap}
 function renderPicons(){const q=$('picon-search').value.toLowerCase(),f=$('picon-filter').value,src=$('picon-list-source').value,body=$('picon-rows');body.replaceChildren();const rows=piconData.filter(c=>(!src||c.source===src||c.id.startsWith(src+'.'))&&(c.name+' '+c.id).toLowerCase().includes(q)&&(!f||(f==='missing'?!c.picon:c.kind===f)));$('picons-fold-count').textContent=fmt(piconData.length)+' каналов';for(const c of paginate('picons',rows,$('picons-pager'),renderPicons)){const tr=el('tr'),pick=el('td'),pic=el('td'),name=el('td'),state=el('td'),actions=el('td');const check=el('input');check.type='checkbox';check.checked=selectedPicons.has(c.id);check.disabled=!c.picon;check.setAttribute('aria-label','Выбрать '+c.name);check.onchange=()=>{if(check.checked)selectedPicons.add(c.id);else selectedPicons.delete(c.id);selectionCount()};pick.append(check);pic.append(piconImg(c));name.append(el('b',c.name),el('div',c.id+(c.name_verified?'':' · название не подтверждено'),'muted'));state.append(el('div',c.kind==='manual'?'Ручной':c.kind==='auto'?'Автоматический':'Нет локального пикона'),el('small',c.result||''));if(c.picon){const m=c.processing||{};state.append(el('div',m.width?m.width+'×'+m.height+(m.bg_removed?' · фон удалён':'')+(c.standard?' · стандарт':' · вне профиля'):'Старый пикон, не обработан','muted'));if(m.legacy_original)state.append(el('small','Исходник — ранее сохранённый PNG'));if(c.background_override)state.append(el('small','Индивидуальный фон: '+c.background_override.preset))}const input=el('input');input.type='file';input.accept='image/png,image/jpeg,image/webp';input.hidden=true;const upload=el('button',c.picon?'Заменить':'Загрузить','secondary');upload.onclick=()=>input.click();input.onchange=async()=>{if(!input.files.length)return;try{const file=input.files[0];if(file.size>2097152)throw Error('Максимум 2 МиБ');await api('/api/picons/'+encodeURIComponent(c.id),{method:'PUT',headers:{'X-EPG-Upload':'1','Content-Type':file.type||'application/octet-stream'},body:file});piconSignature='';await loadPicons();feedback('Пикон сохранён')}catch(e){feedback(e.message)}};actions.append(input,upload);if(c.picon){const preview=el('button','Предпросмотр','secondary');preview.onclick=()=>comparePicon(c);const restore=el('button','Восстановить исходник','secondary');restore.onclick=()=>{if(confirm('Восстановить исходное изображение для '+c.name+'?'))runProcessing('restore',[c.id])};actions.append(preview,restore);const remove=el('button','Удалить','secondary');remove.onclick=async()=>{if(!confirm('Удалить локальный пикон '+c.name+'?'))return;try{await api('/api/picons/'+encodeURIComponent(c.id),{method:'DELETE',headers:{'X-EPG-Upload':'1'}});piconSignature='';await loadPicons()}catch(e){feedback(e.message)}};actions.append(remove)}tr.append(pick,pic,name,state,actions);body.append(tr)}}
-async function loadPicons(){if(piconLoading)return;piconLoading=true;try{const d=await json('/api/picons');$('picon-total').textContent=fmt(d.total);$('picon-local').textContent=fmt(d.local);$('picon-missing').textContent=fmt(d.total-d.local);if(!profileLoaded){applyProfile(d.profile);profileLoaded=true}if(!backgroundLoaded){applyBackground(d.background);backgroundLoaded=true}$('processing-coverage').textContent='По текущему профилю: '+fmt(d.standard)+' / '+fmt(d.local);const j=d.job;$('picon-job').textContent=(j.running?'В работе: ':'')+(j.message||'Нет запусков')+' · '+j.done+'/'+j.selected+' · '+(j.processing?'обработано ':j.names_only?'названий уточнено ':'пиконов сохранено ')+j.saved+' · не найдено '+j.missing+' · ошибок '+j.errors+' · URL распознано '+(j.recognized||0)+' · названий подтверждено '+(j.names_updated||0);$('picon-progress').max=j.selected||1;$('picon-progress').value=j.done;const source=$('picon-source').value,ready=d.download_sources?.[source]||{};$('picon-start').disabled=j.running||!!status.running||!ready.download_ready;$('names-start').disabled=source!=='yandex'||j.running||!!status.running||!ready.source_ready;const readiness=$('picon-download-status');readiness.replaceChildren();if(ready.download_ready){readiness.textContent='Источник включён · автозагрузка '+(ready.auto_picons?'включена':'выключена')}else{readiness.append(document.createTextNode('Источник выключен. Откройте '));const link=el('a','настройки источника');link.href='#sources';link.onclick=()=>{$('source-picker').value=source;showSource()};readiness.append(link)}for(const id of ['profile-save','process-all','process-outdated','process-selected','background-save','background-all','background-selected','background-reset-selected','background-upload'])$(id).disabled=j.running||!!status.running;$('name-coverage').textContent='Подтверждённые названия: '+fmt(d.verified_names)+' / '+fmt(d.total);const sig=JSON.stringify(d.channels);if(sig!==piconSignature){piconData=d.channels;piconSignature=sig;for(const cid of selectedPicons)if(!piconData.some(c=>c.id===cid&&c.picon))selectedPicons.delete(cid);selectionCount();renderPicons()}}finally{piconLoading=false}}
+async function loadPicons(){if(piconLoading)return;piconLoading=true;try{const d=await json('/api/picons');applyPiconOutput(d.output);$('picon-total').textContent=fmt(d.total);$('picon-local').textContent=fmt(d.local);$('picon-missing').textContent=fmt(d.total-d.local);if(!profileLoaded){applyProfile(d.profile);profileLoaded=true}if(!backgroundLoaded){applyBackground(d.background);backgroundLoaded=true}$('processing-coverage').textContent='По текущему профилю: '+fmt(d.standard)+' / '+fmt(d.local);const j=d.job;$('picon-job').textContent=(j.running?'В работе: ':'')+(j.message||'Нет запусков')+' · '+j.done+'/'+j.selected+' · '+(j.processing?'обработано ':j.names_only?'названий уточнено ':'пиконов сохранено ')+j.saved+' · не найдено '+j.missing+' · ошибок '+j.errors+' · URL распознано '+(j.recognized||0)+' · названий подтверждено '+(j.names_updated||0);$('picon-progress').max=j.selected||1;$('picon-progress').value=j.done;const source=$('picon-source').value,ready=d.download_sources?.[source]||{};$('picon-start').disabled=j.running||!!status.running||!ready.download_ready;$('names-start').disabled=source!=='yandex'||j.running||!!status.running||!ready.source_ready;const readiness=$('picon-download-status');readiness.replaceChildren();if(ready.download_ready){readiness.textContent='Источник включён · автозагрузка '+(ready.auto_picons?'включена':'выключена')}else{readiness.append(document.createTextNode('Источник выключен. Откройте '));const link=el('a','настройки источника');link.href='#sources';link.onclick=()=>{$('source-picker').value=source;showSource()};readiness.append(link)}for(const id of ['profile-save','process-all','process-outdated','process-selected','background-save','background-all','background-selected','background-reset-selected','background-upload'])$(id).disabled=j.running||!!status.running;$('name-coverage').textContent='Подтверждённые названия: '+fmt(d.verified_names)+' / '+fmt(d.total);const sig=JSON.stringify([d.output,d.channels]);if(sig!==piconSignature){piconData=d.channels;piconSignature=sig;for(const cid of selectedPicons)if(!piconData.some(c=>c.id===cid&&c.picon))selectedPicons.delete(cid);selectionCount();renderPicons()}}finally{piconLoading=false}}
 for(const id of ['picon-search','picon-filter','picon-list-source'])$(id).addEventListener('input',()=>{resetListPage('picons');renderPicons()});$('picon-refresh').onclick=()=>{piconSignature='';loadPicons().catch(e=>feedback(e.message))};$('picon-start').onclick=async()=>{try{await api('/api/picons/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:$('picon-source').value,limit:Number($('picon-limit').value),interval:Number($('picon-interval').value)})});await loadPicons();await refresh()}catch(e){feedback(e.message)}};
 
 let iptvBusy=false,iptvPreview=null,iptvFile=null,iptvView=null,iptvViewId=null;
