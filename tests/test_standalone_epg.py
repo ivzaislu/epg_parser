@@ -162,3 +162,53 @@ class StandaloneTests(unittest.TestCase):
         self.assertEqual(library.slug(p['id']),'lunatv')
         self.assertEqual(library.original(p['id']),raw)
         self.assertEqual(self.iptv.xml(p['id'],self.config,self.config['sources'],self.now)[0],before)
+
+    def import_preview(self,*entries,revision=1):
+        from core.profile_import import preview
+        raw=('#EXTM3U\n'+'\n'.join('#EXTINF:-1 '+e+'\nhttps://example.invalid/private-token' for e in entries)+'\n').encode()
+        return preview(self.epg,self.pid,raw,revision)
+
+    def test_import_preview_read_only_and_append(self):
+        self.store.confirm_name(self.b,'Sports')
+        self.save([self.entry(self.a,'old.news')],name='LunaTV',forward_days=2)
+        before=self.epg.xml(self.pid,self.config,self.config['sources'],self.now)[0]
+        data=self.import_preview('tvg-id="tricolor.2",Sports','tvg-id="old.news",News',
+                                 'tvg-id="unknown",Unknown',revision=2)
+        self.assertEqual([r['status'] for r in data['rows']],['matched_id','existing','not_found'])
+        self.assertTrue(data['rows'][0]['preselected'])
+        self.assertNotIn('private-token',str(data))
+        self.assertEqual(self.epg.xml(self.pid,self.config,self.config['sources'],self.now)[0],before)
+        self.assertEqual(self.library.list(),[])
+        row=data['rows'][0]
+        self.save([self.entry(self.a,'old.news',None),self.entry(row['group_id'],row['output_id'],row['revision'])],
+                  revision=2,name='LunaTV',forward_days=2)
+        report=self.report()
+        self.assertEqual(report['slug'],'lunatv')
+        self.assertEqual(report['options']['forward_days'],2)
+        self.assertEqual({r['output_id'] for r in report['rows']},{'old.news','tricolor.2'})
+        again=self.import_preview('tvg-id="tricolor.2",Sports',revision=3)
+        self.assertEqual(again['rows'][0]['status'],'existing')
+        self.assertFalse(again['rows'][0]['selectable'])
+
+    def test_import_preview_conflicts_and_explicit_names(self):
+        self.store.confirm_name(self.b,'Sports')
+        data=self.import_preview('tvg-id="shared",News','tvg-id="shared",Sports',
+                                 'tvg-id="sport.external",Sports','tvg-id="another.sport",Sports',
+                                 'tvg-id="another.sport",Sports','tvg-id="yandex.1",News')
+        self.assertEqual([r['status'] for r in data['rows']],
+                         ['output_conflict','output_conflict','suggested','suggested','duplicate','matched_id'])
+        self.assertFalse(data['rows'][0]['selectable'])
+        self.assertTrue(data['rows'][2]['selectable'])
+        self.assertTrue(data['rows'][2]['multiple_ids'])
+        self.assertFalse(data['rows'][2]['preselected'])
+        self.assertTrue(data['rows'][-1]['preselected'])
+        with self.assertRaises(Conflict): self.import_preview('tvg-id="yandex.1",News',revision=0)
+        self.assertEqual(self.report()['channels'],0)
+
+    def test_import_preview_preserves_existing_ids_and_guards(self):
+        self.store.confirm_name(self.b,'Sports')
+        self.save([self.entry(self.a,'old.news')])
+        data=self.import_preview('tvg-id="new.news",News','tvg-id="old.news",Sports',
+                                 'tvg-id="tricolor.2" tvg-shift="2",Sports',revision=2)
+        self.assertEqual([r['status'] for r in data['rows']],['existing_group_conflict','existing_id_conflict','blocked'])
+        self.assertFalse(any(r['selectable'] for r in data['rows']))

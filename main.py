@@ -33,6 +33,7 @@ from core.iptv_playlists import PlaylistLibrary, parse as parse_playlist, MAX_BY
 from core.iptv_matches import PlaylistMatches
 from core.iptv_epg import PlaylistEPG
 from core.standalone_epg import StandaloneEPG
+from core.profile_import import preview as preview_profile_import
 from core.recovery import Recovery
 from core.overview import Overview
 from core.quality import Quality
@@ -825,6 +826,19 @@ def standalone_report(profile_id: str,request: Request):
         base=export_base(request)+'/epg/profiles/'+quote(result['slug'],safe='')+'.xml'
         return playlist_json({**result,'xml_url':base,'gzip_url':base+'.gz'})
     except KeyError: raise HTTPException(404,'Профиль не найден')
+
+
+@app.post('/api/epg/profiles/{profile_id}/import-preview')
+async def standalone_import_preview(profile_id: str,request: Request,revision: int):
+    payload=bytearray()
+    async for chunk in request.stream():
+        if len(payload)+len(chunk)>MAX_PLAYLIST_BYTES: raise HTTPException(413,'Файл больше 4 МиБ')
+        payload.extend(chunk)
+    try:
+        return playlist_json(await run_in_threadpool(preview_profile_import,standalone_epg,profile_id,bytes(payload),revision))
+    except KeyError: raise HTTPException(404,'Профиль не найден')
+    except ChannelGroupConflict as exc: raise HTTPException(409,str(exc))
+    except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
 
 
 @app.put('/api/epg/profiles/{profile_id}')

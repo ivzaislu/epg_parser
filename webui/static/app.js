@@ -1072,6 +1072,89 @@ $('iptv-confirm-names').onclick=async()=>{
 };
 let standaloneCurrent=null,standaloneDraft=new Map(),standaloneCatalogue=[],standaloneBusy=false,standaloneDirty=false;
 const standalonePath='/api/epg/profiles';
+let standaloneImport=null,standaloneImportSelected=new Set();
+function clearStandaloneImport(){
+    standaloneImport=null;standaloneImportSelected.clear();
+    $('standalone-import-file').value='';$('standalone-import-result').hidden=true;$('standalone-import-status').textContent='';
+    $('standalone-import-rows').replaceChildren();resetListPage('standalone-import')
+}
+const standaloneImportLabels={invalid_output_id:'ID нельзя сохранить без изменения',output_conflict:'Конфликт ID внутри M3U',existing:'Уже в профиле',existing_group_conflict:'Канал уже имеет другой ID',existing_id_conflict:'ID занят другим каналом',duplicate:'Повтор записи'};
+function importLabel(status){return standaloneImportLabels[status]||iptvMatchLabels[status]||status}
+function renderStandaloneImport(){
+    if(!standaloneImport)return;
+    const data=standaloneImport,filter=$('standalone-import-filter').value,body=$('standalone-import-rows');
+    body.replaceChildren();
+    const rows=data.rows.filter(r=>filter==='all'||(filter==='selectable'?r.selectable:!r.selectable));
+    for(const r of paginate('standalone-import',rows,$('standalone-import-pager'),renderStandaloneImport)){
+        const tr=el('tr'),pick=el('td'),info=el('td'),target=el('td'),state=el('td');
+        if(r.selectable){
+            const check=document.createElement('input');check.type='checkbox';check.checked=standaloneImportSelected.has(r.index);
+            check.setAttribute('aria-label','Добавить '+r.name);check.onchange=()=>{
+                if(check.checked)standaloneImportSelected.add(r.index);else standaloneImportSelected.delete(r.index);
+                updateStandaloneImportCount()
+            };pick.append(check)
+        }
+        info.append(el('b',r.name||'Без названия'),el('small',r.output_id||'Без ID'));
+        if(r.name_fallback)info.append(el('small','ID из названия'));
+        if(r.group_name)target.append(el('b',r.group_name),el('small',r.group_id));
+        else for(const c of r.candidates)target.append(el('small',c.name+' · '+c.id));
+        state.append(el('span',importLabel(r.status)));
+        if(r.multiple_ids)state.append(el('small','Несколько ID одного канала — выберите один'));
+        tr.append(pick,info,target,state);body.append(tr)
+    }
+    updateStandaloneImportCount()
+}
+function updateStandaloneImportCount(){
+    if(!standaloneImport)return;
+    const d=standaloneImport;
+    $('standalone-import-status').textContent=fmt(d.total)+' записей · '+Object.entries(d.counts).map(([k,v])=>importLabel(k)+': '+fmt(v)).join(' · ')+' · Отмечено '+fmt(standaloneImportSelected.size)+' · Свободно '+fmt(d.remaining);
+    $('standalone-import-add').disabled=!standaloneImportSelected.size;
+}
+$('standalone-import-file').onchange=()=>{
+    standaloneImport=null;standaloneImportSelected.clear();$('standalone-import-result').hidden=true;$('standalone-import-status').textContent=''
+};
+$('standalone-import-preview').onclick=async()=>{
+    if(standaloneBusy||iptvBusy||!standaloneCurrent)return;
+    const file=$('standalone-import-file').files[0];if(!file)return;
+    if(standaloneDirty){$('standalone-import-status').textContent='Сначала сохраните изменения профиля';return}
+    if(file.size>4*1024*1024){$('standalone-import-status').textContent='Файл больше 4 МиБ';return}
+    standaloneBusy=true;standaloneImport=null;standaloneImportSelected.clear();$('standalone-import-result').hidden=true;
+    const id=standaloneCurrent.id,rev=standaloneCurrent.options.revision;
+    $('standalone-import-file').disabled=true;$('standalone-import-preview').disabled=true;
+    $('standalone-import-status').textContent='Подбор по локальной базе EPG…';
+    try{
+        const data=await (await api(standalonePath+'/'+encodeURIComponent(id)+'/import-preview?revision='+rev,{method:'POST',body:file})).json();
+        if(standaloneCurrent?.id!==id||standaloneDirty){$('standalone-import-status').textContent='Профиль изменён. Повторите подбор после сохранения.';return}
+        standaloneImport=data;standaloneImportSelected=new Set(data.rows.filter(r=>r.preselected).map(r=>r.index));
+        $('standalone-import-filter').value='all';$('standalone-import-result').hidden=false;resetListPage('standalone-import');renderStandaloneImport()
+    }catch(e){$('standalone-import-status').textContent=e.message}
+    finally{standaloneBusy=false;$('standalone-import-file').disabled=false;$('standalone-import-preview').disabled=false}
+};
+$('standalone-import-filter').onchange=()=>{resetListPage('standalone-import');renderStandaloneImport()};
+$('standalone-import-names').onclick=()=>{
+    if(!standaloneImport||standaloneBusy)return;
+    for(const r of standaloneImport.rows)if(r.selectable&&!r.multiple_ids&&['suggested','format_suggested'].includes(r.status))standaloneImportSelected.add(r.index);
+    renderStandaloneImport()
+};
+$('standalone-import-clear').onclick=()=>{standaloneImportSelected.clear();renderStandaloneImport()};
+$('standalone-import-cancel').onclick=clearStandaloneImport;
+$('standalone-import-add').onclick=()=>{
+    if(!standaloneImport||!standaloneCurrent||standaloneBusy)return;
+    const status=$('standalone-import-status');
+    if(standaloneDirty||standaloneImport.profile_id!==standaloneCurrent.id||standaloneImport.revision!==standaloneCurrent.options.revision){status.textContent='Профиль изменён. Сохраните изменения и повторите подбор.';return}
+    const rows=standaloneImport.rows.filter(r=>r.selectable&&standaloneImportSelected.has(r.index));
+    const groups=new Set(standaloneDraft.keys()),ids=new Set([...standaloneDraft.values()].map(r=>r.output_id.normalize('NFKC').toLowerCase()));
+    if(!rows.length)return;
+    if(rows.length+standaloneDraft.size>500){status.textContent='Максимум 500 каналов. Снимите часть отметок.';return}
+    for(const r of rows){
+        const id=r.output_id.normalize('NFKC').toLowerCase();
+        if(groups.has(r.group_id)||ids.has(id)){status.textContent='Повтор канала или ID: '+r.output_id+'. Выберите только одну запись.';return}
+        groups.add(r.group_id);ids.add(id)
+    }
+    for(const r of rows)standaloneDraft.set(r.group_id,{group_id:r.group_id,output_id:r.output_id,revision:r.revision,name:r.group_name,status:'new'});
+    standaloneDirty=true;clearStandaloneImport();renderStandalone();
+    $('standalone-import-status').textContent='Добавлено в черновик: '+fmt(rows.length)+'. Нажмите «Сохранить профиль».';
+};
 const standaloneStatus=(text)=>{$('standalone-status').textContent=text};
 function standaloneLink(root,name,url,href){
     const row=el('div',undefined,'export-row'),title=el('span',name),input=el('input'),copy=el('button','Копировать','secondary'),link=el('a','Открыть','btn secondary');
@@ -1096,7 +1179,7 @@ async function loadStandaloneList(){
     }
     if(!rows.length)host.append(el('p','Нет профилей. Выберите способ подбора и создайте первый профиль.','muted'));
 }
-function closeManualProfile(){standaloneCurrent=null;standaloneDirty=false;$('standalone-editor').hidden=true}
+function closeManualProfile(){standaloneCurrent=null;standaloneDirty=false;clearStandaloneImport();$('standalone-editor').hidden=true}
 function closeImportedProfile(){iptvView=null;iptvViewId=null;resetPlaylistMatches();renderPlaylist()}
 async function openImportedProfile(id,name){
     if(iptvBusy||!standaloneCanClose())return;
@@ -1123,7 +1206,7 @@ async function openStandalone(id,force=false){
     standaloneBusy=true;standaloneStatus('Загрузка профиля…');
     try{
         const [p,c]=await Promise.all([json(standalonePath+'/'+encodeURIComponent(id)),json('/api/channel-groups')]);
-        closeImportedProfile();standaloneCurrent=p;standaloneCatalogue=c.channels;standaloneDraft=new Map(p.rows.map(r=>[r.group_id,{group_id:r.group_id,output_id:r.output_id,revision:null,name:r.name,status:r.status,quality:r.quality}]));
+        closeImportedProfile();clearStandaloneImport();standaloneCurrent=p;standaloneCatalogue=c.channels;standaloneDraft=new Map(p.rows.map(r=>[r.group_id,{group_id:r.group_id,output_id:r.output_id,revision:null,name:r.name,status:r.status,quality:r.quality}]));
         standaloneDirty=false;$('standalone-name').value=p.name;$('standalone-past').value=p.options.archive_days;$('standalone-future').value=p.options.forward_days;
         $('standalone-search').value='';$('standalone-editor').hidden=false;
         const links=$('standalone-links');links.replaceChildren();
@@ -1174,7 +1257,7 @@ function renderStandalone(){
 $('standalone-search').oninput=renderStandalone;
 $('standalone-add-filter').onclick=()=>{if(standaloneBusy)return;const rows=standaloneCandidates();if(rows.length+standaloneDraft.size>500){standaloneStatus('Уточните фильтр: максимум 500 каналов');return}if(rows.length&&confirm('Добавить '+rows.length+' каналов по фильтру?')){for(const g of rows)addStandalone(g);renderStandalone()}};
 for(const id of ['standalone-name','standalone-past','standalone-future'])$(id).oninput=()=>{standaloneDirty=true};
-$('standalone-close').onclick=()=>{if(standaloneCanClose()){standaloneCurrent=null;standaloneDirty=false;$('standalone-editor').hidden=true}};
+$('standalone-close').onclick=()=>{if(standaloneCanClose())closeManualProfile()};
 $('standalone-refresh').onclick=async()=>{try{await loadStandaloneList();if(standaloneCurrent&&!standaloneDirty)await openStandalone(standaloneCurrent.id)}catch(e){standaloneStatus(e.message)}};
 $('standalone-create').onclick=async()=>{
     if(iptvBusy||!standaloneCanClose())return;standaloneBusy=true;
@@ -1194,7 +1277,7 @@ $('standalone-save').onclick=async()=>{
 $('standalone-delete').onclick=async()=>{
     if(standaloneBusy||!standaloneCurrent||!confirm('Удалить профиль и его отдельные адреса XMLTV?'))return;
     standaloneBusy=true;
-    try{await api(standalonePath+'/'+standaloneCurrent.id+'?revision='+standaloneCurrent.options.revision,{method:'DELETE'});standaloneCurrent=null;standaloneDirty=false;$('standalone-editor').hidden=true;await loadStandaloneList();standaloneStatus('Профиль удалён')}
+    try{await api(standalonePath+'/'+standaloneCurrent.id+'?revision='+standaloneCurrent.options.revision,{method:'DELETE'});closeManualProfile();await loadStandaloneList();standaloneStatus('Профиль удалён')}
     catch(e){standaloneStatus(e.message)}finally{standaloneBusy=false}
 };
 

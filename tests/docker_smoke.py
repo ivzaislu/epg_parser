@@ -77,8 +77,17 @@ with urlopen(Request(BASE+'/api/epg/profiles',data=b'{"name":"Manual Smoke"}',
     manual=json.load(response)
 assert manual['slug']=='manual-smoke'
 manual_path='/api/epg/profiles/'+manual['id']
+preview_m3u=b'#EXTM3U\n#EXTINF:-1 tvg-id="demo.1",\nhttps://example.invalid/private-token\n'
+with urlopen(Request(BASE+manual_path+'/import-preview?revision='+str(manual['revision']),
+                     data=preview_m3u,method='POST'),timeout=5) as response:
+    suggestion=json.load(response)
+    assert response.headers.get('Cache-Control')=='no-store'
+assert suggestion['total']==1 and suggestion['rows'][0]['preselected']
+assert 'private-token' not in json.dumps(suggestion)
+assert json.loads(get(manual_path))['channels']==0
+row=suggestion['rows'][0]
 payload={'name':'Manual Smoke','archive_days':3,'forward_days':7,'revision':manual['revision'],
-         'entries':[{'group_id':'demo.1','output_id':'demo.1','revision':0}]}
+         'entries':[{'group_id':row['group_id'],'output_id':row['output_id'],'revision':row['revision']}]}
 with urlopen(Request(BASE+manual_path,data=json.dumps(payload).encode(),
                      headers={'Content-Type':'application/json'},method='PUT'),timeout=5) as response:
     manual=json.load(response)
