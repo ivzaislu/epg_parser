@@ -91,3 +91,15 @@ class DuplicateTests(unittest.TestCase):
         self.assertEqual([(a['id'],b['id']) for a,b,_ in pairs],[('t.2','y.2')])
         self.assertEqual(meta['total_candidates'],1)
         self.assertFalse(meta['truncated'])
+
+
+    def test_narrow_name_families_do_not_remove_regions_or_numbers(self):
+        from core.channel_duplicates import name_family
+        self.assertEqual(name_family('Россия HD'),name_family('Россия 1'))
+        self.assertEqual(name_family('Первый'),name_family('Первый канал HD'))
+        self.assertEqual(name_family('Спас'),name_family('Спас ТВ'))
+        for name in ('Россия-24','Россия - Культура','Россия 1 +2','Россия 1 Урал'):
+            self.assertNotEqual(name_family(name),name_family('Россия 1'))
+        rows=[group('y.1','Россия 1'),group('t.1','Россия HD'),group('t.2','Россия-24')]
+        pairs,_=candidates(rows)
+        self.assertEqual([(a['id'],b['id'],r) for a,b,r in pairs],[('t.1','y.1','variant')])

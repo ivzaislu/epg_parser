@@ -7,7 +7,7 @@ import json
 from collections import Counter
 from itertools import combinations
 from datetime import datetime,timedelta,timezone
-from core.channel_duplicates import scan,normalized,shift,quality_base,read_events,compare
+from core.channel_duplicates import scan,normalized,shift,quality_base,read_events,compare,name_family
 from core.schedule_evidence import safe_for_auto, auto_evidence, analyse
 from core.group_audit import contiguous
 from zoneinfo import ZoneInfo
@@ -32,7 +32,8 @@ def identity_blocker(item,groups,config,assignments,*,extension=False):
     if not sources or not sources<={'yandex','tricolor'} or (not extension and len(sources)!=2): return 'source_pair'
     if not ma['name_verified'] or not mb['name_verified']: return 'unverified_name'
     na,nb=normalized(ma['name']),normalized(mb['name'])
-    if not quality_base(na) or quality_base(na)!=quality_base(nb) or shift(ma['name']) or shift(mb['name']): return 'name_or_shift'
+    if not quality_base(na) or not quality_base(nb) or shift(ma['name']) or shift(mb['name']): return 'name_or_shift'
+    if extension and name_family(na)!=name_family(nb): return 'name_or_shift'
     # Custom names/aliases are intentional decisions; require manual review.
     if any(g['custom_name'] or g['aliases'] or g['tvg_ids'] for g in (a,b)): return 'custom_metadata'
     ca=config.get('sources',{}).get(ma['source'],{})
@@ -45,6 +46,29 @@ def identity_blocker(item,groups,config,assignments,*,extension=False):
     return None
 
 
+def names_relation(ma,mb):
+    a,b=(quality_base(normalized(m['name'])) for m in (ma,mb))
+    if a==b: return 'same'
+    return 'variant' if name_family(a)==name_family(b) else 'different'
+
+
+def variant_proof(s):
+    # A recognized naming variant gets no automatic privilege unless
+    # essentially the entire independently collected schedule agrees.
+    return (safe_for_auto(s) and s['percent']==100 and s['overlap_hours']>=48
+            and s['duration_known']==s['duration_agree']==s['matched']
+            and s.get('anchor_count',0)>=20 and s.get('anchor_distinct',0)>=8
+            and s.get('median_start_delta_seconds') is not None and s['median_start_delta_seconds']<=60
+            and s.get('p95_start_delta_seconds') is not None and s['p95_start_delta_seconds']<=180)
+
+
+def renamed_proof(s,observations):
+    # Unrelated names can share a syndicated schedule temporarily. Require
+    # independent observations AND stronger current evidence than for
+    # same-name contextual matching.
+    return len(observations)>=pair_evidence.REQUIRED and variant_proof(s)
+
+
 def auto_blocker(item,groups,config,assignments,db,now,*,extension=False):
     blocked=identity_blocker(item,groups,config,assignments,extension=extension)
     if blocked: return blocked
@@ -53,7 +77,14 @@ def auto_blocker(item,groups,config,assignments,db,now,*,extension=False):
     ca,cb=(config['sources'][m['source']] for m in (ma,mb))
     observations=[] if extension else pair_evidence.read(db,(a,b),config,now)
     s=item['schedule']
-    if not safe_for_auto(s,contextual=True) and not pair_evidence.supported(s,observations):
+    relation=names_relation(ma,mb)
+    def qualifies(s):
+        if relation=='variant': return variant_proof(s) or (not extension and renamed_proof(s,observations))
+        if relation=='different': return not extension and renamed_proof(s,observations)
+        return safe_for_auto(s,contextual=True) or pair_evidence.supported(s,observations)
+    if not qualifies(s):
+        if relation=='different': return 'renamed_pending' if variant_proof(s) else 'renamed_schedule'
+        if relation=='variant': return 'variant_schedule'
         return 'history_pending' if not extension and pair_evidence.strong_content(s) else 'schedule'
     # Historical programmes are no longer refreshed by the normal queue.
     # Require the correct scope for every contributing day; a stale past
@@ -90,7 +121,7 @@ def auto_blocker(item,groups,config,assignments,db,now,*,extension=False):
         if len(days)<2: return 'fresh_overlap'
         x,y=(read_events(db,m['id'],start,end,details=True,days=days) for m in (ma,mb))
         proof=analyse(x,y,compare([r[:3] for r in x],[r[:3] for r in y]),window_end=end.timestamp())
-        if not safe_for_auto(proof,contextual=True) and not pair_evidence.supported(proof,observations): return 'fresh_overlap'
+        if not qualifies(proof): return 'fresh_overlap'
     return None
 
 
@@ -117,7 +148,9 @@ def duplicate_diagnostics(channel_groups,config,query='',now=None):
             if not identity_blocker(item,groups,config,assignments):
                 obs=pair_evidence.read(db,tuple(groups[i] for i in pair_id(item)),config,now)
                 item['history']=pair_evidence.view(obs)
-                if item['evidence']=='review' and pair_evidence.supported(item['schedule'],obs): item['evidence']='history'
+                relation=names_relation(*(groups[i]['members'][0] for i in pair_id(item)))
+                if relation!='same' and item['auto_blocker'] is None: item['evidence']='renamed_history' if relation=='different' else 'name_variant'
+                elif item['evidence']=='review' and pair_evidence.supported(item['schedule'],obs): item['evidence']='history'
         return report
 
 
@@ -134,18 +167,24 @@ def components(neighbors):
         yield tuple(sorted(seen))
 
 
-def component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,ignored,channel_groups):
-    if not 2<=len(ids)<=MAX_COMPONENT or any(i in held for i in ids): return None
+def component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,ignored,channel_groups,*,diagnostics=None):
+    def fail(reason,pair=(),schedule=None):
+        if diagnostics is not None:
+            diagnostics.update({'reason':reason,'raw_ids':list(pair),'percent':schedule.get('percent') if schedule else None})
+        return None
+    if not 2<=len(ids)<=MAX_COMPONENT: return fail('component_size')
+    if any(i in held for i in ids): return fail('held')
     selected=[groups[i] for i in ids]
     established=[g for g in selected if len(g['members'])>1]
-    if len(ids)==2 and len(established)<2: return None
+    if len(ids)==2 and len(established)<2: return fail('pair_only')
     members=[m for g in selected for m in g['members']]
-    if (len(members)>MAX_COMPONENT or any(not g['members'] or g['id'] not in {m['id'] for m in g['members']} for g in selected)
-            or any(m.get('missing') for m in members)):
-        return None
-    if {m['source'] for m in members}!={'tricolor','yandex'}: return None
+    if len(members)>MAX_COMPONENT: return fail('component_size')
+    if (any(not g['members'] or g['id'] not in {m['id'] for m in g['members']} for g in selected)
+            or any(m.get('missing') for m in members)): return fail('missing_member')
+    if {m['source'] for m in members}!={'tricolor','yandex'}: return fail('source_pair')
     pairs=list(combinations(ids,2))
-    if any(p not in edges for p in pairs): return None
+    for p in pairs:
+        if p not in edges: return fail('missing_link',p)
     items=[]
     start=(now-timedelta(days=2)).replace(hour=0,minute=0,second=0,microsecond=0)
     end=(now+timedelta(days=2)).replace(hour=0,minute=0,second=0,microsecond=0)
@@ -155,7 +194,9 @@ def component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,igno
         return {'id':m['id'],'members':[m],'custom_name':'','aliases':[],'tvg_ids':[]}
     def validate(u,x,v,y,item=None):
         p=tuple(sorted((x['id'],y['id'])))
-        if p in excluded: return False
+        if p in excluded:
+            fail('excluded_link',p)
+            return False
         if item is None:
             # Previously confirmed group members are omitted by the scan;
             # verify their current raw schedules independently as well.
@@ -164,16 +205,21 @@ def component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,igno
             left,right=(events[rid] for rid in p)
             s=analyse(left,right,compare([r[:3] for r in left],[r[:3] for r in right]),window_end=end.timestamp())
             item={'left':{'id':p[0]},'right':{'id':p[1]},'schedule':s}
-        if not safe_for_auto(item['schedule']): return False
+        if not safe_for_auto(item['schedule']):
+            fail('schedule',p,item['schedule'])
+            return False
         virtual={x['id']:raw_group(u,x),y['id']:raw_group(v,y)}
-        return auto_blocker(item,virtual,config,assignments,db,now,extension=True) is None
+        blocked=auto_blocker(item,virtual,config,assignments,db,now,extension=True)
+        if blocked: fail(blocked,p,item['schedule'])
+        return blocked is None
     for p in pairs:
         u,v=(groups[i] for i in p)
         for x in u['members']:
             for y in v['members']:
                 raw_pair=tuple(sorted((x['id'],y['id'])))
                 item=edges[p].get(raw_pair)
-                if not item or not validate(u,x,v,y,item): return None
+                if not item: return fail('excluded_link' if raw_pair in excluded else 'missing_link',raw_pair)
+                if not validate(u,x,v,y,item): return None
                 items.append(item)
     for u in established:
         for x,y in combinations(u['members'],2):
@@ -190,7 +236,7 @@ def component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,igno
     try:
         channel_groups._merged_aliases([groups[i] for i in group_order])
         channel_groups._union([groups[i] for i in group_order],'tvg_ids')
-    except ValueError: return None
+    except ValueError: return fail('alias_limit')
     # Show the weakest pair, not the most favourable result.
     item=min(items,key=lambda i:(i['schedule']['percent'],i['schedule']['matched'],pair_id(i)))
     s=item['schedule']
@@ -252,6 +298,10 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
                 if len(a['members'])!=1 or len(b['members'])!=1: continue
                 item=next(iter(items.values()))
                 if identity_blocker(item,groups,config,assignments): continue
+                # A nonmatching name does not justify recording weak
+                # schedules as positive evidence.
+                if names_relation(a['members'][0],b['members'][0])=='different' and not pair_evidence.strong_content(item['schedule']):
+                    continue
                 obs,added=pair_evidence.observe(db,(a,b),config,now)
                 new_observations+=int(added)
     if not report['truncated']:
@@ -297,7 +347,9 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
             except ValueError: continue
             s=item['schedule']
             evidence_kind=auto_evidence(s,contextual=True)
-            if evidence_kind=='review' and pair_evidence.supported(s,observations): evidence_kind='history'
+            if auto and not extension and names_relation(a['members'][0],b['members'][0])!='same':
+                evidence_kind='renamed_history' if names_relation(a['members'][0],b['members'][0])=='different' else 'name_variant'
+            elif evidence_kind=='review' and pair_evidence.supported(s,observations): evidence_kind='history'
             plans.append({'ids':list(ids),'groups':[{'id':i,'revision':groups[i]['revision']} for i in ids],
                           'keep':keep,'priority':order,'name':groups[keep]['name'],
                           'percent':s['percent'],'matched':s['matched'],'exact_percent':s['exact_percent'],
@@ -305,11 +357,15 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
                           'episode_detail_matches':s.get('episode_detail_matches',0),'duration_explained':s.get('duration_explained',{}),'evidence':evidence_kind,'history':pair_evidence.view(observations),'parts_left':s.get('parts_left',0),'parts_right':s.get('parts_right',0),'reason':item['reason'],'fingerprint':item.get('fingerprint'),
                           'extension':extension,'auto':auto,'auto_blocker':blocker,
                           'refuted_alternatives':sum(ignored[i] for i in ids)})
+    component_failures={}
     if not report['truncated']:
         for ids in components(neighbors):
             if len(ids)<2: continue
-            plan=component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,ignored,channel_groups)
+            detail={}
+            plan=component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,ignored,channel_groups,diagnostics=detail)
             if plan: plans.append(plan)
+            elif detail and detail['reason']!='pair_only':
+                for i in ids: component_failures[i]=detail
     plans.sort(key=lambda p:(not p['auto'],-p['percent'],p['keep']))
     selected=plans[:MAX_BATCH]
     # A multi-channel operation represents every internal pair, not only
@@ -335,6 +391,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
         review.append({'ids':list(ids),'groups':[{'id':g['id'],'name':g['name'],'revision':g['revision']} for g in (a,b)],
                        'raw_ids':list(pair_id(item)), 'reason':reason,'match_reason':item['reason'],
                        'competitors':[{'id':i,'name':groups[i]['name']} for i in rivals[:12]],'competitor_count':len(rivals),
+                       'component_blocker':component_failures.get(ids[0]) if reason in ('ambiguous','group_review') else None,
                        'status':s['status'],'percent':s['percent'],'matched':s['matched'],'overlap_hours':s['overlap_hours'],
                        'shift':s['shift'],'shift_left':item['left'],'shift_right':item['right'],
                        'manual':all(g['members'] and all(not m.get('missing') for m in g['members']) for g in (a,b))

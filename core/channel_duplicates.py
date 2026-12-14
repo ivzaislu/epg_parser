@@ -36,6 +36,20 @@ def shift(value):
     return tuple(sorted({int(a) if a else -int(b) for a,b in matches}))
 
 
+# Explicit, narrow naming families, not a proof of channel identity.
+# Never erase numbers, regions or arbitrary words globally.
+NAME_FAMILIES={
+    'россия':'россия 1','россия 1':'россия 1','россия-1':'россия 1',
+    'первый':'первый канал','первый канал':'первый канал',
+    'спас':'спас тв','спас тв':'спас тв',
+}
+
+
+def name_family(value):
+    name=quality_base(normalized(value))
+    return NAME_FAMILIES.get(name,name)
+
+
 def eligible(group):
     return (len(group['members'])==1 and group['id']==group['members'][0]['id']
             and not group['members'][0].get('missing'))
@@ -53,6 +67,8 @@ def candidates(groups,query='',limit=MAX_PAIRS,*,excluded=(),owners=None):
             buckets[n].add(gid)
             base=quality_base(n)
             if base: buckets[base].add(gid)
+            family=name_family(n)
+            if family: buckets[family].add(gid)
     q=normalized(query)
     searchable={gid:normalized(' '.join([gid,g['name'],g['members'][0]['name'],*g['aliases']]))
                 for gid,g in groups.items()}
@@ -78,8 +94,10 @@ def candidates(groups,query='',limit=MAX_PAIRS,*,excluded=(),owners=None):
             if sa!=sb and (sa or sb):
                 shift_conflicts.add((a,b))
                 continue
-            reason='name' if exact[a]&exact[b] else 'quality'
-            if (a,b) not in pairs or reason=='name':
+            reason=('name' if exact[a]&exact[b] else
+                    'quality' if {quality_base(n) for n in exact[a]}&{quality_base(n) for n in exact[b]} else 'variant')
+            rank={'name':0,'quality':1,'variant':2}
+            if (a,b) not in pairs or rank[reason]<rank[pairs[a,b]]:
                 pairs[a,b]=reason
     ordered=sorted(pairs,key=lambda p:(pairs[p]!='name',groups[p[0]]['members'][0]['source']==groups[p[1]]['members'][0]['source'],p))
     return [(groups[a],groups[b],pairs[a,b]) for a,b in ordered[:limit]],{

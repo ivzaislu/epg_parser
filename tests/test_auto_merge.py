@@ -374,3 +374,38 @@ class AutoMergeTests(unittest.TestCase):
         with self.store.db() as db:
             db.execute("UPDATE programmes SET title='Different' WHERE channel='yandex.1'")
         self.assertFalse(any(p.get('combination') for p in self.plan()))
+
+
+    def test_known_name_variants_require_long_strict_schedule(self):
+        for source,cid,name in [('yandex','1','Россия 1'),('tricolor','2','Россия HD')]:
+            for delta in (-2,-1,0,1):
+                day=self.now.date()+timedelta(days=delta)
+                start=datetime.combine(day,datetime.min.time(),timezone.utc)
+                events=[Programme(start+timedelta(hours=i),f'Show {i}',start+timedelta(hours=i+1)) for i in range(24)]
+                self.store.put(source,Channel(cid,name,name_verified=True),day,events,
+                               cache_scope=collection_scope(self.config['sources'][source]))
+            with self.store.db() as db:
+                db.execute('UPDATE schedule_updates SET updated_at=? WHERE channel=?',((self.now-timedelta(hours=1)).isoformat(),source+'.'+cid))
+        p=self.plan()[0]
+        self.assertTrue(p['auto'])
+        self.assertEqual(p['evidence'],'name_variant')
+        self.assertEqual(p['reason'],'variant')
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET title='Regional news' WHERE channel='yandex.1' AND start=(SELECT MIN(start) FROM programmes WHERE channel='yandex.1')")
+        self.assertFalse(self.plan()[0]['auto'])
+
+    def test_unrelated_names_require_history(self):
+        self.put('yandex','1','Belros')
+        self.put('tricolor','2','Soyuzny')
+        p=self.plan()[0]
+        self.assertFalse(p['auto'])
+        self.assertEqual(p['auto_blocker'],'renamed_schedule')
+        self.assertEqual(p['history']['count'],0)
+
+    def test_component_exposes_problem_pair(self):
+        self.put('yandex','3','Same',age=72)
+        report=preview(self.groups,self.config,self.now)
+        self.assertFalse(report['plans'])
+        for r in report['review']:
+            self.assertEqual(r['component_blocker']['reason'],'stale_data')
+            self.assertIn('yandex.3',r['component_blocker']['raw_ids'])
