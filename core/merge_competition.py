@@ -64,6 +64,33 @@ def incompatible_slots(left,right):
     return count,len(titles)
 
 
+def incompatible_long_intervals(left,right):
+    """Independent negative evidence for long, tightly overlapping slots.
+
+    When starts differ by over five minutes, demand a unique reciprocal
+    interval, no plausible title among any overlapping or nearby records,
+    and disjoint title words. No inferred shift or positive matching.
+    """
+    def candidates(row,opposing):
+        if duration(row) is None or duration(row)<1800: return []
+        return [i for i,r in enumerate(opposing) if duration(r) is not None
+                and min(row[3],r[3])-max(row[0],r[0])>=.85*max(duration(row),duration(r))]
+    def plausible(row,opposing):
+        return any(title_relation(row[2],r[2]) is not None
+                   for r in opposing if abs(row[0]-r[0])<=600 or
+                   (duration(r) is not None and row[0]<r[3] and r[0]<row[3]))
+    count=0; titles=set()
+    for i,x in enumerate(left):
+        matches=candidates(x,right)
+        if len(matches)!=1: continue
+        j=matches[0]; y=right[j]
+        if candidates(y,left)!=[i] or plausible(x,right) or plausible(y,left): continue
+        if not words(x) or not words(y) or words(x)&words(y): continue
+        count+=1
+        titles.add((title_key(x[2]),title_key(y[2])))
+    return count,len(titles)
+
+
 def classify_edges(edges,groups,config,assignments,db,now,held):
     """Separate different content and different timelines, on fresh data.
     Every cross-member pair must support the same classification. An
@@ -105,6 +132,12 @@ def classify_edges(edges,groups,config,assignments,db,now,held):
         arows=[r for r in left if begin<=r[0]<=finish]
         brows=[r for r in right if begin<=r[0]<=finish]
         slots,distinct=incompatible_slots(arows,brows)
+        if slots>=8 and distinct>=8 and slots*4>=min(len(arows),len(brows)):
+            return 'different',0
+        # Only run this bounded fallback after fresh, dense, low-score
+        # evidence. Do not combine counts from the two proof methods.
+        if max(len(arows),len(brows))>500: return None
+        slots,distinct=incompatible_long_intervals(arows,brows)
         return ('different',0) if slots>=8 and distinct>=8 and slots*4>=min(len(arows),len(brows)) else None
     for ids,items in edges.items():
         if any(i in held for i in ids): continue

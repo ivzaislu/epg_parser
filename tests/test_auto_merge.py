@@ -566,3 +566,62 @@ class AutoMergeTests(unittest.TestCase):
             db.execute("UPDATE programmes SET title='Other broadcast' WHERE channel='tricolor.2' AND start=(SELECT MIN(start) FROM programmes WHERE channel='tricolor.2')")
         self.assertFalse(self.plan()[0]['auto'])
         self.assertEqual(self.plan()[0]['auto_blocker'],'shift_version_schedule')
+
+    def test_group_sequence_combination_requires_all_fresh_links(self):
+        # Both established groups are internally strict. Across providers
+        # titles differ in detail but the diverse actual timeline agrees.
+        start=self.now.replace(hour=0,minute=0,second=0)-timedelta(days=2)
+        for source,cid in [('yandex','1'),('yandex','3'),('tricolor','2'),('tricolor','4')]:
+            t=start; events={}
+            i=0
+            while t<start+timedelta(days=4):
+                stop=t+timedelta(minutes=[20,25,30,35,40,45,50,55][i%8])
+                title=f'Цикл передач {i%13}'
+                if source=='yandex' and i%4!=0: title+=f'. Выпуск о городе {i}'
+                events.setdefault(t.date(),[]).append(Programme(t,title,stop))
+                t=stop; i+=1
+            for day,rows in events.items():
+                self.store.put(source,Channel(cid,'Same',name_verified=True),day,rows,
+                               cache_scope=collection_scope(self.config['sources'][source]))
+            with self.store.db() as db:
+                db.execute('UPDATE schedule_updates SET updated_at=? WHERE channel=?',
+                           ((self.now-timedelta(hours=1)).isoformat(),source+'.'+cid))
+        for ids in (['yandex.1','yandex.3'],['tricolor.2','tricolor.4']):
+            self.groups.merge({'groups':[{'id':i,'revision':0} for i in ids],'keep':ids[0],'priority':ids})
+        report=preview(self.groups,self.config,self.now)
+        p=report['plans'][0]
+        self.assertTrue(p['auto'])
+        self.assertEqual(p['evidence'],'group_sequence')
+        self.assertEqual(len(p['group_sequence_pairs']),4)
+        self.assertEqual(p['pair_count'],6)
+        payload=self.payload()
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET title='Regional news' WHERE channel='yandex.3' AND start=(SELECT MIN(start) FROM programmes WHERE channel='yandex.3')")
+        self.assertFalse(self.plan())
+        with self.assertRaises(Conflict): apply(self.groups,self.config,payload,self.now)
+        self.assertEqual(len(self.groups.all()),2)
+
+    def test_long_interval_negative_evidence_requires_unrelated_titles(self):
+        from core.merge_competition import incompatible_long_intervals,incompatible_slots
+        left=[(i*7200,'',f'Film {i}',(i+1)*7200,'','') for i in range(24)]
+        right=[(i*7200+420,'',f'Show {i}',(i+1)*7200+420,'','') for i in range(24)]
+        self.assertEqual(incompatible_slots(left,right),(0,0))
+        self.assertEqual(incompatible_long_intervals(left,right),(24,24))
+        right=[(r[0],'',left[i][2],r[3],'','') for i,r in enumerate(right)]
+        self.assertEqual(incompatible_long_intervals(left,right),(0,0))
+
+    def test_long_interval_negative_evidence_still_requires_fresh_data(self):
+        self.put('yandex','3','Same')
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET title=replace(title,'Show','Film'), start=datetime(start,'+7 minutes'), stop=datetime(stop,'+7 minutes') WHERE channel='yandex.3'")
+            # read_events expects UTC ISO timestamps.
+            db.execute("UPDATE programmes SET start=replace(start,' ','T')||'+00:00',stop=replace(stop,' ','T')||'+00:00' WHERE channel='yandex.3'")
+        report=preview(self.groups,self.config,self.now)
+        self.assertEqual(report['refuted_competitors'],2)
+        self.assertTrue(report['plans'][0]['auto'])
+        with self.store.db() as db:
+            db.execute('UPDATE schedule_updates SET updated_at=? WHERE channel=?',
+                       ((self.now-timedelta(hours=72)).isoformat(),'yandex.3'))
+        report=preview(self.groups,self.config,self.now)
+        self.assertEqual(report['refuted_competitors'],0)
+        self.assertFalse(report['plans'])
