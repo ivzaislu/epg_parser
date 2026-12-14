@@ -71,6 +71,10 @@ class AutoMergeTests(unittest.TestCase):
     def test_ambiguity_and_atomic_failure(self):
         data=self.payload()
         self.put('yandex','3','Same')
+        # A near-identical third candidate with one genuine substitution
+        # remains unresolved, rather than a fully confirmed group.
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET title='Regional news' WHERE channel='yandex.3' AND start=(SELECT MIN(start) FROM programmes WHERE channel='yandex.3')")
         self.assertEqual(self.plan(),[])
         with self.assertRaises(Conflict): apply(self.groups,self.config,data,self.now)
         self.assertEqual(len(self.groups.all()),3)
@@ -155,6 +159,10 @@ class AutoMergeTests(unittest.TestCase):
 
     def test_ambiguous_pairs_are_visible(self):
         self.put('yandex','3','Same')
+        # A near-identical third candidate with one genuine substitution
+        # remains unresolved, rather than a fully confirmed group.
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET title='Regional news' WHERE channel='yandex.3' AND start=(SELECT MIN(start) FROM programmes WHERE channel='yandex.3')")
         result=preview(self.groups,self.config,self.now)
         self.assertFalse(result['plans'])
         self.assertEqual(len(result['review']),3)
@@ -278,9 +286,60 @@ class AutoMergeTests(unittest.TestCase):
 
     def test_competing_exact_pair_remains_ambiguous_with_identified_rival(self):
         self.put('yandex','3','Same')
+        # A near-identical third candidate with one genuine substitution
+        # remains unresolved, rather than a fully confirmed group.
+        with self.store.db() as db:
+            db.execute("UPDATE programmes SET title='Regional news' WHERE channel='yandex.3' AND start=(SELECT MIN(start) FROM programmes WHERE channel='yandex.3')")
         report=preview(self.groups,self.config,self.now)
         self.assertFalse(report['plans'])
         self.assertEqual(report['refuted_competitors'],0)
         row=next(r for r in report['review'] if r['ids']==['tricolor.2','yandex.1'])
         self.assertEqual(row['competitors'],[{'id':'yandex.3','name':'Same'}])
         self.assertEqual(row['competitor_count'],1)
+
+
+    def test_complete_component_merges_all_three_atomically(self):
+        self.put('yandex','3','Same HD')
+        before=self.store.snapshot(now=self.now)
+        report=preview(self.groups,self.config,self.now)
+        self.assertEqual(report['candidate_count'],3)
+        self.assertEqual(report['component_plans'],1)
+        self.assertFalse(report['review'])
+        p=report['plans'][0]
+        self.assertTrue(p['auto'])
+        self.assertEqual(p['pair_count'],3)
+        self.assertEqual(p['ids'],['tricolor.2','yandex.1','yandex.3'])
+        result=apply(self.groups,self.config,self.payload(),self.now)
+        self.assertEqual(len(result),1)
+        self.assertEqual(len(result[0]['members']),3)
+        self.assertEqual(result[0]['primary'],'tricolor.2')
+        self.assertEqual(self.store.snapshot(now=self.now),before)
+        self.groups.undo_merge(self.groups.merge_history()[0]['id'])
+        self.assertEqual(len(self.groups.all()),3)
+        self.assertFalse(self.plan())
+
+    def test_component_requires_all_links_and_freshness(self):
+        self.put('yandex','3','Same')
+        self.groups.exclude({'ids':['yandex.1','yandex.3'],'excluded':True})
+        self.assertFalse(self.plan())
+        self.groups.exclude({'ids':['yandex.1','yandex.3'],'excluded':False})
+        payload=self.payload()
+        self.assertEqual(len(payload['plans'][0]['ids']),3)
+        self.put('yandex','3','Same',age=72)
+        self.assertFalse(self.plan())
+        with self.assertRaises(Conflict): apply(self.groups,self.config,payload,self.now)
+        self.assertEqual(len(self.groups.all()),3)
+
+    def test_component_periodic_and_same_source_only(self):
+        self.put('yandex','3','Same')
+        self.config['auto_channel_merge']=True
+        self.assertEqual(run_periodic(self.groups,self.config,self.now)['merged'],1)
+        self.assertEqual(len(self.groups.all()[0]['members']),3)
+
+    def test_same_source_only_component_not_automatic(self):
+        with self.store.db() as db:
+            db.execute("DELETE FROM programmes WHERE channel='tricolor.2'")
+            db.execute("DELETE FROM channels WHERE id='tricolor.2'")
+        self.put('yandex','3','Same')
+        self.put('yandex','4','Same')
+        self.assertFalse(self.plan())

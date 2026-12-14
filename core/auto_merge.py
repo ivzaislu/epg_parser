@@ -5,6 +5,7 @@ recomputed under the same SQLite write transaction before mutation.
 """
 import json
 from collections import Counter
+from itertools import combinations
 from datetime import datetime,timedelta,timezone
 from core.channel_duplicates import scan,normalized,shift,quality_base,read_events,compare
 from core.schedule_evidence import safe_for_auto, auto_evidence, analyse
@@ -17,6 +18,7 @@ from core import pair_evidence
 from core.merge_competition import rejected_edges
 
 MAX_BATCH=50
+MAX_COMPONENT=8
 
 
 def pair_id(item):
@@ -119,6 +121,57 @@ def duplicate_diagnostics(channel_groups,config,query='',now=None):
         return report
 
 
+def components(neighbors):
+    """Connected components of the complete, non-refuted candidate graph."""
+    remaining=set(neighbors)
+    while remaining:
+        pending=[min(remaining)]; seen=set()
+        while pending:
+            i=pending.pop()
+            if i in seen: continue
+            seen.add(i);pending.extend(neighbors[i]-seen)
+        remaining-=seen
+        yield tuple(sorted(seen))
+
+
+def component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,ignored,channel_groups):
+    # Only new groups of singletons; never join established groups here.
+    if not 3<=len(ids)<=MAX_COMPONENT or any(i in held for i in ids): return None
+    selected=[groups[i] for i in ids]
+    if any(len(g['members'])!=1 or g['id']!=g['members'][0]['id'] or g['members'][0].get('missing') for g in selected):
+        return None
+    if {g['members'][0]['source'] for g in selected}!={'tricolor','yandex'}: return None
+    pairs=list(combinations(ids,2))
+    if any(p in excluded or p not in edges for p in pairs): return None
+    items=[]
+    for p in pairs:
+        item=edges[p].get(p)
+        if not item or not safe_for_auto(item['schedule']): return None
+        # Same-source evidence is permissible only inside a fully validated
+        # cross-source component, with the original identity/scope rules.
+        if auto_blocker(item,groups,config,assignments,db,now,extension=True): return None
+        items.append(item)
+    order=sorted(ids,key=lambda i:(groups[i]['members'][0]['source']!='tricolor',i))
+    keep=order[0]
+    try:
+        channel_groups._merged_aliases([groups[i] for i in order])
+        channel_groups._union([groups[i] for i in order],'tvg_ids')
+    except ValueError: return None
+    # Show the weakest pair, not the most favourable result.
+    item=min(items,key=lambda i:(i['schedule']['percent'],i['schedule']['matched'],pair_id(i)))
+    s=item['schedule']
+    return {'ids':list(ids),'groups':[{'id':i,'revision':groups[i]['revision']} for i in ids],
+            'keep':keep,'priority':order,'name':groups[keep]['name'],
+            'percent':s['percent'],'matched':s['matched'],'exact_percent':s['exact_percent'],
+            'format_matches':s['format_matches'],'detail_matches':s.get('detail_matches',0),
+            'episode_detail_matches':s.get('episode_detail_matches',0),
+            'duration_explained':s.get('duration_explained',{}),'evidence':'component',
+            'history':pair_evidence.view([]),'parts_left':s.get('parts_left',0),'parts_right':s.get('parts_right',0),
+            'reason':item['reason'],'fingerprint':item.get('fingerprint'),'extension':False,
+            'auto':True,'auto_blocker':None,'refuted_alternatives':sum(ignored[i] for i in ids),
+            'pair_count':len(pairs)}
+
+
 def preview(channel_groups,config,now=None,*,db=None,record=False):
     now=(now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     if db is None:
@@ -218,10 +271,17 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
                           'episode_detail_matches':s.get('episode_detail_matches',0),'duration_explained':s.get('duration_explained',{}),'evidence':evidence_kind,'history':pair_evidence.view(observations),'parts_left':s.get('parts_left',0),'parts_right':s.get('parts_right',0),'reason':item['reason'],'fingerprint':item.get('fingerprint'),
                           'extension':extension,'auto':auto,'auto_blocker':blocker,
                           'refuted_alternatives':sum(ignored[i] for i in ids)})
+    if not report['truncated']:
+        for ids in components(neighbors):
+            if len(ids)<3: continue
+            plan=component_plan(ids,edges,groups,config,assignments,db,now,held,excluded,ignored,channel_groups)
+            if plan: plans.append(plan)
     plans.sort(key=lambda p:(not p['auto'],-p['percent'],p['keep']))
     selected=plans[:MAX_BATCH]
-    planned={tuple(p['ids']) for p in selected}
-    eligible_ids={tuple(p['ids']) for p in plans}
+    # A multi-channel operation represents every internal pair, not only
+    # its complete ID tuple. Do not list those pairs again in review.
+    planned={pair for p in selected for pair in combinations(p['ids'],2)}
+    eligible_ids={pair for p in plans for pair in combinations(p['ids'],2)}
     ranks={'strong':0,'uncertain':1,'insufficient':2,'different':3}
     review=[]
     for ids,items in edges.items():
@@ -250,7 +310,7 @@ def preview(channel_groups,config,now=None,*,db=None,record=False):
     blockers.update(r['reason'] for r in review)
     return {'plans':selected,'total':len(plans),'new_observations':new_observations,'blockers':dict(blockers),'truncated':report['truncated'] or len(plans)>MAX_BATCH,
             'scan_truncated':report['truncated'],'review':review,'candidate_count':len(edges),
-            'refuted_competitors':len(rejected),
+            'refuted_competitors':len(rejected),'component_plans':sum(len(p['ids'])>2 for p in selected),
             'exclusions':[list(x) for x in channel_groups.exclusions(db)]}
 
 
@@ -259,9 +319,9 @@ def apply(channel_groups,config,data,now=None):
         raise ValueError('Некорректная операция')
     requested=data['plans']
     if not isinstance(requested,list) or not 1<=len(requested)<=MAX_BATCH:
-        raise ValueError('Выберите от 1 до 50 пар')
+        raise ValueError('Выберите от 1 до 50 операций')
     if any(not isinstance(x,dict) or set(x)!={'ids','groups','keep','priority'} or
-           not isinstance(x['ids'],list) or len(x['ids'])!=2 or
+           not isinstance(x['ids'],list) or not 2<=len(x['ids'])<=MAX_COMPONENT or
            any(not isinstance(i,str) for i in x['ids']) for x in requested):
         raise ValueError('Некорректный план')
     with channel_groups.store.db() as db:
