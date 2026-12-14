@@ -9,6 +9,8 @@ import re
 from core.channel_lookup import ChannelIndex
 from core.channel_duplicates import normalized
 from core.channel_groups import clean
+from core.picon_assignments import bindings,group_state
+from core.channel_time_versions import compatible
 
 COUNTRIES=set('ru by ua kz am ge az uz kg tj md de at ch gb uk us ca fr it es pt pl cz sk hu ro bg rs hr ba si mk me al gr tr il in pk cn jp kr se no dk fi ee lv lt nl be au nz ie ar br mx cl co pe za'.split())
 MAX_CANDIDATES=12
@@ -30,7 +32,7 @@ def variants(filename):
 
 
 def report(library,groups,query='',status='all',page=1,limit=25):
-    if not isinstance(query,str) or len(query)>200 or status not in ('all','suggested','review','ambiguous','blocked','not_found'):
+    if not isinstance(query,str) or len(query)>200 or status not in ('all','suggested','review','ambiguous','blocked','not_found','assigned','partial'):
         raise ValueError('Invalid search or filter')
     if type(page) is not int or page<1 or type(limit) is not int or not 1<=limit<=50:
         raise ValueError('Invalid pagination')
@@ -38,6 +40,7 @@ def report(library,groups,query='',status='all',page=1,limit=25):
     with groups.store.db() as db:
         db.execute('BEGIN')
         index=ChannelIndex(groups,db)
+        assigned=bindings(db)
     matches=defaultdict(dict)
     lookup_cache={}
     for digest,img in images.items():
@@ -86,8 +89,15 @@ def report(library,groups,query='',status='all',page=1,limit=25):
         elif len(best)>1: state='ambiguous'
         elif best[0]['certain'] and best[0]['group_count']==1: state='suggested'
         else: state='review'
+        expected=group_state(g,assigned)
+        own={d for d in expected.values() if d}
+        assigned_digest=next(iter(own)) if len(own)==1 and all(expected.values()) else None
+        can_assign=gid not in index.held and bool(g['members']) and not any(m.get('missing') for m in g['members']) and compatible(g['members'])
+        if assigned_digest: state='assigned'
+        elif own: state='partial'
         counts[state]+=1
         rows.append({'id':gid,'name':g['name'],'revision':g['revision'],'status':state,
+                     'expected':expected,'assigned_digest':assigned_digest,'can_assign':can_assign,
                      'candidate_count':len(candidates),'candidates':candidates[:MAX_CANDIDATES]})
     q=normalized(query)
     rows.sort(key=lambda r:(normalized(r['name']),r['id']))

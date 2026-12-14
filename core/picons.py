@@ -8,6 +8,7 @@ import json
 from threading import RLock
 from core.picon_processing import profile, process, preview_original, DEFAULT, encode, decode
 from core.picon_background import style, compose
+from core.picon_assignments import init_bindings, bound_path
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
@@ -50,7 +51,9 @@ class Picons:
             (self.root/kind).mkdir(parents=True,exist_ok=True)
             (self.root/'originals'/kind).mkdir(parents=True,exist_ok=True)
             (self.root/'layers'/kind).mkdir(parents=True,exist_ok=True)
+        (self.root/'library').mkdir(parents=True,exist_ok=True)
         with store.db() as c:
+            init_bindings(c)
             c.execute("""CREATE TABLE IF NOT EXISTS picon_attempts(
                 channel TEXT NOT NULL, scope TEXT NOT NULL,
                 attempted_at TEXT NOT NULL, result TEXT NOT NULL,
@@ -77,6 +80,11 @@ class Picons:
 
     def get(self,cid):
         if not ID.fullmatch(cid): return None,None
+        with self.store.db() as db:
+            row=db.execute('SELECT digest FROM picon_bindings WHERE channel=?',(cid,)).fetchone()
+        if row:
+            path=bound_path(self.root,row[0])
+            if path and path.is_file(): return path,'library'
         for kind in ('manual','auto'):
             p=self.path(cid,kind)
             if p.is_file(): return p,kind
@@ -162,6 +170,8 @@ class Picons:
 
     def save(self,cid,data,kind='manual'):
         with self.local_lock:
+            if self.get(cid)[1]=='library':
+                raise ValueError('Сначала снимите назначение из собственной библиотеки')
             target=self.path(cid,kind)
             encoded,meta=process(data,self.profile())
             # Original bytes are retained, never served as untrusted raw content.
@@ -185,8 +195,9 @@ class Picons:
 
     def preview(self,cid,settings=None,original=False,background=None):
         with self.local_lock:
-            _,kind=self.get(cid)
+            path,kind=self.get(cid)
             if not kind: raise ValueError('No local picon')
+            if kind=='library': return path.read_bytes()
             data,_=self.source(cid,kind)
             return preview_original(data) if original else self.composite(process(data,settings)[0],style(background) if background is not None else self.background(cid))
 
@@ -228,6 +239,7 @@ class Picons:
                 c.execute('DELETE FROM picon_attempts WHERE channel=?',(cid,))
                 c.execute('DELETE FROM picon_processing WHERE channel=?',(cid,))
                 c.execute('DELETE FROM picon_backgrounds WHERE channel=?',(cid,))
+                c.execute('DELETE FROM picon_bindings WHERE channel=?',(cid,))
 
     def select(self,ids,scope,interval,limit,now=None):
         now=now or datetime.now(timezone.utc)

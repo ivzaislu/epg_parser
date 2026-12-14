@@ -284,7 +284,8 @@ icon=root.find("channel[@id='demo.1']/icon").get('src')
 assert icon.startswith('http://testserver/picons/demo.1.png?v='),icon
 assert root.find("channel[@id='demo.2']/icon") is None
 assert root.find('programme/icon').get('src')=='https://example.org/programme.png'
-assert client.get(icon).content==main.picons.path('demo.1','auto').read_bytes()
+assert Image.open(io.BytesIO(client.get(icon).content)).size==(256,256)
+assert client.get(icon).content==main.picon_output.render(main.picons.path('demo.1','auto'))
 assert ET.fromstring(gzip.decompress(client.get('/epg.xml.gz').content)).find("channel[@id='demo.1']/icon").get('src')==icon
 for bad in ('ftp://host','https://user:pass@host','https://host:99999','https://host/?x=1','https://host/#frag'):
     assert client.put('/api/export',json={'base_url':bad}).status_code==400,bad

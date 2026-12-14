@@ -48,6 +48,7 @@ from core.images import image_url
 from core.picons import Picons, CDN, MAX_BYTES, ID
 from core.picon_library import PiconLibrary
 from core.picon_output import PiconOutput
+from core.picon_assignments import change as change_picon_assignment, AssignmentConflict
 from core.picon_matching import report as picon_match_report
 from core.picon_processing import profile as validate_picon_profile, is_current as picon_is_current
 from core.test_cleanup import remove_demo_data
@@ -1126,11 +1127,12 @@ async def split_channel_group(group_id: str,request: Request):
     except (ValueError,TypeError) as exc: raise HTTPException(400,str(exc))
 
 def export_picon(base,cid,output_size):
-    path,_=picons.get(cid)
+    path,kind=picons.get(cid)
     if not path: return ''
     try: revision=path.stat().st_mtime_ns
     except FileNotFoundError: return ''
-    return base.rstrip('/')+'/picons/'+cid+'.png?v='+str(revision)+'-'+str(output_size[0])+'x'+str(output_size[1])
+    token=path.stem if kind=='library' else str(revision)
+    return base.rstrip('/')+'/picons/'+cid+'.png?v='+token+'-'+str(output_size[0])+'x'+str(output_size[1])
 
 def validate_export_base(value):
     if not isinstance(value,str): raise ValueError('URL required')
@@ -1247,6 +1249,20 @@ def get_picon_matches(q: str='',status: str='all',page: int=1,limit: int=25):
     except ValueError as exc: raise HTTPException(400,str(exc))
 
 
+@app.put('/api/picon-library/assignments/{gid}')
+async def assign_picon(gid: str,request: Request):
+    data=await picon_json(request)
+    if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
+    try:
+        disk_guard(settings())
+        return await run_in_threadpool(change_picon_assignment,picons,picon_library,channel_groups,gid,data)
+    except AssignmentConflict as exc: raise HTTPException(409,str(exc))
+    except KeyError: raise HTTPException(404,'Канал или изображение не найдены')
+    except ValueError as exc: raise HTTPException(400,str(exc))
+    except (OSError,StorageFailure) as exc: raise HTTPException(507,str(exc))
+    finally: lock.release()
+
+
 @app.get('/api/picons')
 def picon_list():
     cfgs=settings()['sources']
@@ -1264,7 +1280,7 @@ def picon_list():
     for row in rows:
         _,kind=picons.get(row['id'])
         processing=meta.get((row['id'],kind),{})
-        row.update(kind=kind,processing=processing,background_override=backgrounds.get(row['id']),standard=bool(kind and picon_is_current(processing,current_profile)),**attempts.get(row['id'],{}))
+        row.update(kind=kind,processing=processing,background_override=backgrounds.get(row['id']),standard=bool(kind=='library' or (kind and picon_is_current(processing,current_profile))),**attempts.get(row['id'],{}))
     return {'channels':rows,'total':len(rows),'local':sum(bool(r['picon']) for r in rows),
             'verified_names':sum(r['name_verified'] for r in rows),'profile':current_profile,
             'standard':sum(r['standard'] for r in rows),'output':picon_output.report(),'background':picons.background(),
@@ -1297,7 +1313,9 @@ def delete_picon(cid: str,request: Request):
     known_channel(cid)
     if request.headers.get('x-epg-upload')!='1': raise HTTPException(400,'Upload header required')
     if not lock.acquire(blocking=False): raise HTTPException(409,'Дождитесь окончания сбора или обработки')
-    try: picons.remove(cid)
+    try:
+        if picons.get(cid)[1]=='library': raise HTTPException(409,'Снимите назначение в разделе подбора пиконов')
+        picons.remove(cid)
     finally: lock.release()
     return {'removed':True}
 
@@ -1402,6 +1420,7 @@ async def process_picons(request: Request):
         if any(cid not in known for cid in ids): raise HTTPException(404,'Unknown channel')
         tasks=[]
         for cid in sorted(known if mode in ('all','outdated','background') else set(ids)):
+            if picons.get(cid)[1]=='library': continue
             for kind in ('manual','auto'):
                 if not ID.fullmatch(cid) or not picons.path(cid,kind).is_file(): continue
                 if mode=='restore' and picons.get(cid)[1]!=kind: continue
