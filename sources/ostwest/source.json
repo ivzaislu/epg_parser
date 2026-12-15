@@ -11,7 +11,8 @@
     "enabled": false,
     "timezone": "Europe/Berlin",
     "interval_hours": 24,
-    "delay": 3
+    "delay": 3,
+    "inherit_interval": false
   },
   "fields": {
     "delay": {

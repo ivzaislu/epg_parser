@@ -131,3 +131,20 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(meta['channel_id'],'1')
         self.assertFalse(self.config['sources']['ostwest']['enabled'])
         self.assertEqual(module.Source(self.config['sources']['ostwest']).channels()[0].id,'1')
+
+
+    def test_single_default_interval_respects_saved_settings(self):
+        default=self.config['sources']['ostwest']
+        self.assertEqual(default['interval_hours'],24)
+        self.assertFalse(default['inherit_interval'])
+        self.assertTrue(default['inherit_days_forward'])
+        self.assertEqual(default['days_forward'],4)
+        for previous,expected,inherit in [
+            ({'interval_hours':12,'inherit_interval':False},12,False),
+            ({'interval_hours':48,'inherit_interval':True},9,True),
+            ({'interval_hours':9},9,True),
+            ({'interval_hours':12},12,False),
+        ]:
+            cfg=merged_config({'interval_hours':9,'sources':{'ostwest':previous}},self.registry)['sources']['ostwest']
+            self.assertEqual(cfg['interval_hours'],expected)
+            self.assertEqual(cfg['inherit_interval'],inherit)

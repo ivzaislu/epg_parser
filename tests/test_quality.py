@@ -59,3 +59,21 @@ class QualityTests(unittest.TestCase):
         self.assertEqual(len(reopened.history('demo')),2)
         self.assertEqual(reopened.latest(['demo'])['demo']['errors'],1)
         self.assertEqual(reopened.report('demo',self.cfg,self.now)['last_success'],stamp)
+
+
+    def test_publication_success_is_not_full_coverage(self):
+        from core.diagnostics import publication_success
+        stamp=self.now.isoformat()
+        stat={'collection_completed':True,'success':6,'reused':0,'skipped':2,
+              'missing_schedule_days':2,'unavailable_schedule_days':0,'errors':0,'expected':8}
+        self.assertTrue(publication_success(stat))
+        for change in ({'collection_completed':False},{'errors':1},
+                       {'unavailable_schedule_days':1},{'skipped':3},
+                       {'expected':9},{'success':0,'missing_schedule_days':8,'skipped':8}):
+            self.assertFalse(publication_success(dict(stat,**change)))
+        self.q.finish('ostwest',dict(stat,last_run=stamp,last_success=None,last_publication_success=stamp))
+        q=self.q.report('ostwest',self.cfg,self.now)
+        self.assertIsNone(q['last_success'])
+        self.assertEqual(q['last_publication_success'],stamp)
+        self.q.finish('ostwest',dict(stat,last_run=stamp,last_success=None,last_publication_success=stamp,errors=1))
+        self.assertEqual(self.q.latest(['ostwest'])['ostwest']['last_publication_success'],stamp)

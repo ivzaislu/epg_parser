@@ -41,3 +41,18 @@ def finish(result,interrupted=False):
     result['status']=status
     result['partial_reason']=partial_reason(result)
     return result
+
+
+def publication_success(stat):
+    """A completed run with data and only explicit publication-limit skips.
+
+    Do not equate this with complete coverage or a successful empty page.
+    The existing last_success metric retains its full-coverage meaning.
+    """
+    saved=stat.get('success',0)
+    reused=stat.get('reused',0)
+    missing=stat.get('missing_schedule_days',0)
+    return bool(stat.get('collection_completed') and saved>0
+                and not stat.get('errors') and not stat.get('unavailable_schedule_days')
+                and stat.get('skipped',0)==missing
+                and saved+reused+missing==stat.get('expected',0))

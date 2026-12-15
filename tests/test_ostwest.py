@@ -151,3 +151,47 @@ class OstWestTests(unittest.TestCase):
                 store.put('ostwest',channel,day,days[day])
             with store.db() as db:
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM programmes WHERE channel='ostwest.1'").fetchone()[0],8)
+
+
+    def test_logical_group_and_library_picon_xmltv(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from xml.etree import ElementTree as ET
+        from PIL import Image
+        from core.store import Store
+        from core.channel_groups import ChannelGroups
+        from core.picons import Picons
+        from core.picon_library import PiconLibrary
+        from core.picon_matching import report
+        from core.picon_assignments import change
+        from core.picon_output import PiconOutput
+        from core.models import Channel
+        from io import BytesIO
+        days,_,_=parse_html(fixture(),ZoneInfo('Europe/Berlin'))
+        day=date(2026,12,14)
+        now=datetime(2026,12,14,tzinfo=timezone.utc)
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            store=Store(root/'db')
+            groups=ChannelGroups(store)
+            picons=Picons(store,root/'picons')
+            folder=root/'collection';folder.mkdir()
+            image=Image.new('RGBA',(220,132));image.putpixel((0,0),(255,255,255,255))
+            image.save(folder/'OstWest.png')
+            library=PiconLibrary(folder)
+            store.put('ostwest',Channel('1','OstWest',name_verified=True),day,days[day])
+            store.put('yandex',Channel('1','OstWest',name_verified=True),day,days[day])
+            group=groups.merge({'groups':[{'id':'ostwest.1','revision':0},{'id':'yandex.1','revision':0}],
+                                'keep':'ostwest.1','priority':['ostwest.1','yandex.1']})
+            row=next(r for r in report(library,groups,picons=picons)['items'] if r['id']=='ostwest.1')
+            digest=library.report()['items'][0]['sha256']
+            change(picons,library,groups,'ostwest.1',{'digest':digest,'revision':row['revision'],'expected':row['expected']})
+            self.assertEqual(picons.get('ostwest.1'),picons.get('yandex.1'))
+            output=PiconOutput(store)
+            path,_=picons.get('ostwest.1')
+            self.assertEqual(Image.open(BytesIO(output.render(path))).size,(256,256))
+            xml=ET.fromstring(store.xml({'ostwest'},now=now,picon_url=picons.url))
+            self.assertEqual(xml.find('channel').get('id'),'ostwest.1')
+            self.assertEqual(xml.find('channel/icon').get('src'),'/picons/ostwest.1.png')
+            self.assertEqual(len(xml.findall('programme')),2)
+            self.assertTrue(all(p.get('channel')=='ostwest.1' for p in xml.findall('programme')))

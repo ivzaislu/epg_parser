@@ -38,7 +38,7 @@ from core.recovery import Recovery
 from core.overview import Overview
 from core.quality import Quality
 from core.progress import Progress, collection_scope
-from core.diagnostics import new_result, mark as mark_day, finish as finish_diagnostic
+from core.diagnostics import new_result, mark as mark_day, finish as finish_diagnostic, publication_success
 from core.channel_regions import Regions, CITIES, effective, channel_link
 from core.catalogues import Catalogues, bundled_channels, bundled_snapshot, validate_rows, MAX_BYTES as MAX_CATALOGUE_BYTES
 from sources.yandex import VERIFIED_REGIONS
@@ -243,6 +243,8 @@ def collect(names,target=None,manual=False):
                 recovery.clear(name)
             previous=state['sources'].get(name,{})
             stat={'running':True,'last_run':None,'last_success':previous.get('last_success'),'channels':0,'expected':0,'success':0,'errors':0,'skipped':0,'reused':0,'skipped_channels':0,'skipped_unrequested':0,'missing_schedule_days':0,'unavailable_schedule_days':0,'channels_with_data':0,'completed_channels':0,'messages':[]}
+            single=is_single(REGISTRY[name][1])
+            if single: stat['last_publication_success']=previous.get('last_publication_success')
             state['sources'][name]=stat
             source=None; inline=None; diagnostic=None; channel=None; channel_cfg=cfg
             completed=False
@@ -260,7 +262,6 @@ def collect(names,target=None,manual=False):
                     if installed:
                         assignments=regions.all()
                         message(f'{name}: проверенные региональные привязки: {", ".join(installed)}',stat)
-                single=is_single(REGISTRY[name][1])
                 grouped=not single and getattr(source,'grouped',False) is True
                 if grouped or hasattr(source,'cancelled'): source.cancelled=halted
                 if name in ('yandex','tricolor') and cfg.get('auto_picons') is True:
@@ -475,6 +476,9 @@ def collect(names,target=None,manual=False):
                     if not target:
                         if completed and not halted(): recovery.clear(name)
                         stat['collection_completed']=completed and not halted()
+                        if single:
+                            stat['publication_success']=publication_success(stat)
+                            if stat['publication_success']: stat['last_publication_success']=stat['last_run']
                         quality.finish(name,stat)
                 except (sqlite3.DatabaseError,OSError) as exc:
                     paused.set(); message(f'История не сохранена: {exc}',stat)
@@ -1957,6 +1961,11 @@ def source_panel(name,meta,cfg):
             <p class="muted">{info}</p>
             <div class="actions">{controls}<a class="btn source-export-link" href="/api/catalogues/{key}/download">Экспорт JSON</a></div>
             {editor}</article>'''
+    single_note=''
+    if is_single(meta):
+        single_note='<p class="muted">Часовой пояс должен соответствовать времени публикации. Изменение настройки не исправляет автоматически уже сохранённые передачи. При расхождении проверьте эфир и расписание.</p>'
+        url=image_url(meta.get('schedule_url',''))
+        if url: single_note+=f'<p><a href="{esc(url)}" target="_blank" rel="noopener noreferrer">Официальная программа передач ↗</a></p>'
     mode_label={'independent':'Индивидуальный сбор','grouped':'Групповой сбор','single':'Один телеканал · '+esc(name+'.'+str(meta.get('channel_id','')))}.get(mode,'Модуль EPG')
     return f'''<section class="source-workspace" data-source="{key}">
       <header class="source-workspace-head"><div><h2>{title}</h2><small>{mode_label}</small></div>
@@ -1964,6 +1973,7 @@ def source_panel(name,meta,cfg):
       <div class="source-layout">
         <article class="panel source-settings-panel"><h3>Настройки модуля</h3>
           <p class="muted">Общие параметры находятся в разделе <a href="#settings">Настройки</a>.</p>
+          {single_note}
           <form action="/settings/{key}" class="source-module-form" method="post">
             {settings_groups}<div class="source-save"><button>Сохранить настройки</button></div>
           </form>
@@ -2006,7 +2016,8 @@ def dashboard(request: Request):
         catalogue=catalogues.get(name,sc)
         if not catalogue['channels']:
             catalogue=bundled_snapshot(module,sc) or {'channels':[]}
-        candidates={name+'.'+str(ch['id']) for ch in catalogue['channels']}
+        candidates=({name+'.'+str(meta['channel_id'])} if is_single(meta) else
+                    {name+'.'+str(ch['id']) for ch in catalogue['channels']})
         next_run=None
         if name in allowed and not paused.is_set() and not st.get('running'):
             if rec:
@@ -2018,7 +2029,8 @@ def dashboard(request: Request):
                         'channels_with_schedule':len(saved),
                         'catalogue_channels':len(candidates) if candidates else None,
                         'covered_catalogue_channels':len(saved & candidates) if candidates else None,
-                        'last_run':st.get('last_run'),'next_run':next_run,'recovery':rec})
+                        'last_run':st.get('last_run'),'next_run':next_run,'recovery':rec,
+                        'last_publication_success':st.get('last_publication_success')})
     export=export_info(request)
     export.update(export_cache.info(lambda: prepare_export(request)))
     system=system_info()

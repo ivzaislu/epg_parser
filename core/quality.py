@@ -96,4 +96,5 @@ class Quality:
             'gaps_over_5min':gaps,'overlaps':overlaps,'unknown_stops':unknown_stops,
             'stale_channel_days':stale,'unknown_freshness_channel_days':unknown_freshness,
             'last_run':recent[0]['last_run'] if recent else None,
-            'last_success':recent[0].get('last_success') if recent else None}
+            'last_success':recent[0].get('last_success') if recent else None,
+            'last_publication_success':recent[0].get('last_publication_success') if recent else None}

@@ -109,6 +109,12 @@ function renderSources(){
         const stateLabel=!dashboardConnected?'Нет связи':!s.config.enabled?'Выключен':st.running?'Сбор данных':rec?.blocked?'Защитная остановка':rec?.retry_at?'Ожидает повтор':status.paused?'Приостановлен':'Ожидание';
         card.querySelector('.source-state').textContent=stateLabel;
         const values=[['Последний запуск',dateLabel(st.last_run)],['Интервал',s.config.interval_hours+' ч'],['Дней вперёд',s.config.days_forward]];
+        if(s.catalogue_mode==='single'){
+            values.push(['Каналов',1],['Часовой пояс',s.config.timezone],
+                ['Последний сбор опубликованных дней без ошибок',dateLabel(st.last_publication_success)]);
+            if(st.expected)values.push(['Сохранено / запрошено',fmt(st.success)+' / '+fmt(st.expected)],
+                ['Нет публикации',fmt(st.missing_schedule_days||0)],['Недоступные дни',fmt(st.unavailable_schedule_days||0)],['Ошибки',fmt(st.errors||0)]);
+        }
         if(rec?.retry_at)values.push(['Повтор',dateLabel(rec.retry_at)]);
         for(const [label,value] of values)metrics.append(el('dt',label),el('dd',value));
         live.replaceChildren(metrics);

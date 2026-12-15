@@ -90,7 +90,8 @@ def merged_config(raw, registry):
         previous=saved.get(name,{})
         cfg.update(previous)
         for field,flag in (('days_forward','inherit_days_forward'),('interval_hours','inherit_interval')):
-            cfg[flag]=previous.get(flag,previous.get(field,result[field])==result[field]) is True
+            inherited=previous[field]==result[field] if field in previous else meta.get('defaults',{}).get(flag,True)
+            cfg[flag]=previous.get(flag,inherited) is True
             if cfg[flag]:
                 cfg[field]=result[field]
         cfg['module'] = f'sources.{name}'
