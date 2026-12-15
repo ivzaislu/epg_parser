@@ -1,0 +1,30 @@
+name: Live EPG - Yandex
+on:
+  workflow_dispatch:
+    inputs:
+      authorized:
+        description: Confirm permission for automated source access and data use
+        type: boolean
+        default: false
+        required: true
+  schedule:
+    - cron: '27 5 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: live-yandex
+  cancel-in-progress: false
+jobs:
+  live:
+    if: (github.event_name == 'workflow_dispatch' && inputs.authorized) || (github.event_name == 'schedule' && vars.EPG_LIVE_AUTHORIZED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      EPG_LIVE_AUTHORIZED: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m tests.live_yandex

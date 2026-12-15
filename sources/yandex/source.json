@@ -1,0 +1,46 @@
+{
+  "title": "Яндекс",
+  "notice": "Глобальный sitemap и расписания отдельных каналов проверены. Доступность полного каталога не гарантируется. По умолчанию тестируется один канал.",
+  "defaults": {
+    "enabled": false,
+    "timezone": "Europe/Moscow",
+    "region": "213",
+    "delay": 2,
+    "auto_picons": false,
+    "all_channels": false,
+    "test_channel_limit": 1
+  },
+  "fields": {
+    "region": {
+      "label": "Регион",
+      "type": "region"
+    },
+    "delay": {
+      "label": "Пауза между запросами, сек.",
+      "type": "int",
+      "min": 2,
+      "max": 120
+    },
+    "auto_picons": {
+      "label": "Автоматически скачивать отсутствующие пиконы при сборе EPG",
+      "type": "bool"
+    },
+    "test_channel_limit": {
+      "label": "Количество тестовых каналов (1–50)",
+      "type": "int",
+      "min": 1,
+      "max": 50
+    },
+    "all_channels": {
+      "label": "Собирать весь обнаруженный каталог (вместо тестового лимита)",
+      "type": "bool"
+    }
+  },
+  "schema": 1,
+  "id": "yandex",
+  "catalogue_mode": "independent",
+  "host": "https://tv.yandex.ru",
+  "schedule_url": "https://tv.yandex.ru{path}?date={date}",
+  "discovery_url": "https://tv.yandex.ru/{region}",
+  "sitemap_url": "https://tv.yandex.ru/sitemap.xml"
+}
